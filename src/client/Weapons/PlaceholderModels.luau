@@ -1,0 +1,137 @@
+--!strict
+-- Grey-box first-person models built from plain blocks: no meshes, textures or
+-- outside assets. Real models replace these in M4. Offsets are in studs,
+-- relative to where the weapon is held (x right, y up, -z forward).
+
+local PlaceholderModels = {}
+
+export type PartSpec = {
+	name: string,
+	size: Vector3,
+	offset: Vector3,
+	color: Color3,
+}
+
+export type ModelSpec = {
+	hold: CFrame, -- position relative to the camera when at rest
+	adsHold: CFrame, -- position when aiming: the sight's top sits on the screen centre
+	muzzle: Vector3, -- barrel tip, relative to the weapon (for flash and tracers)
+	parts: { PartSpec },
+}
+
+local METAL = Color3.fromRGB(45, 47, 50)
+local POLYMER = Color3.fromRGB(70, 66, 58)
+local SLEEVE = Color3.fromRGB(85, 92, 80)
+local GLOVE = Color3.fromRGB(35, 35, 35)
+
+local function part(name: string, size: Vector3, offset: Vector3, color: Color3): PartSpec
+	return { name = name, size = size, offset = offset, color = color }
+end
+
+local function withArms(parts: { PartSpec }, gripZ: number, supportZ: number): { PartSpec }
+	local all = table.clone(parts)
+	table.insert(
+		all,
+		part("RightArm", Vector3.new(0.35, 0.35, 1.6), Vector3.new(0.15, -0.35, gripZ + 0.8), SLEEVE)
+	)
+	table.insert(all, part("RightHand", Vector3.new(0.3, 0.3, 0.3), Vector3.new(0, -0.25, gripZ), GLOVE))
+	table.insert(
+		all,
+		part("LeftArm", Vector3.new(0.35, 0.35, 1.8), Vector3.new(-0.45, -0.35, supportZ + 0.9), SLEEVE)
+	)
+	table.insert(all, part("LeftHand", Vector3.new(0.3, 0.3, 0.3), Vector3.new(-0.05, -0.2, supportZ), GLOVE))
+	return all
+end
+
+local SPECS: { [string]: ModelSpec } = {
+	WardenM5 = {
+		hold = CFrame.new(0.55, -0.6, -1.4),
+		adsHold = CFrame.new(0, -0.27, -1.1), -- sight top is 0.27 above the receiver centre
+		muzzle = Vector3.new(0, 0.05, -1.55),
+		parts = withArms({
+			part("Receiver", Vector3.new(0.22, 0.32, 1.4), Vector3.zero, METAL),
+			part("Barrel", Vector3.new(0.09, 0.09, 0.9), Vector3.new(0, 0.05, -1.1), METAL),
+			part("Handguard", Vector3.new(0.2, 0.22, 0.7), Vector3.new(0, 0, -0.75), POLYMER),
+			part("Magazine", Vector3.new(0.16, 0.5, 0.28), Vector3.new(0, -0.38, -0.2), POLYMER),
+			part("Grip", Vector3.new(0.16, 0.38, 0.2), Vector3.new(0, -0.3, 0.35), POLYMER),
+			part("Stock", Vector3.new(0.18, 0.28, 0.6), Vector3.new(0, -0.05, 0.95), POLYMER),
+			part("Sight", Vector3.new(0.08, 0.1, 0.25), Vector3.new(0, 0.22, -0.1), METAL),
+		}, 0.35, -0.75),
+	},
+	Vexa9 = {
+		hold = CFrame.new(0.5, -0.55, -1.25),
+		adsHold = CFrame.new(0, -0.24, -1.0),
+		muzzle = Vector3.new(0, 0.04, -1.0),
+		parts = withArms({
+			part("Receiver", Vector3.new(0.2, 0.3, 1.0), Vector3.zero, METAL),
+			part("Barrel", Vector3.new(0.08, 0.08, 0.4), Vector3.new(0, 0.04, -0.7), METAL),
+			part("Magazine", Vector3.new(0.12, 0.55, 0.18), Vector3.new(0, -0.4, -0.15), POLYMER),
+			part("Grip", Vector3.new(0.15, 0.36, 0.2), Vector3.new(0, -0.28, 0.25), POLYMER),
+			part("Stock", Vector3.new(0.1, 0.22, 0.55), Vector3.new(0, -0.02, 0.75), METAL),
+			part("Sight", Vector3.new(0.07, 0.09, 0.2), Vector3.new(0, 0.19, -0.05), METAL),
+		}, 0.25, -0.5),
+	},
+	HammerLMG = {
+		hold = CFrame.new(0.6, -0.68, -1.5),
+		adsHold = CFrame.new(0, -0.32, -1.2),
+		muzzle = Vector3.new(0, 0.05, -2.0),
+		parts = withArms({
+			part("Receiver", Vector3.new(0.28, 0.38, 1.6), Vector3.zero, METAL),
+			part("Barrel", Vector3.new(0.12, 0.12, 1.1), Vector3.new(0, 0.05, -1.35), METAL),
+			part("BoxMagazine", Vector3.new(0.35, 0.4, 0.4), Vector3.new(-0.05, -0.4, -0.1), POLYMER),
+			part("Grip", Vector3.new(0.16, 0.38, 0.2), Vector3.new(0, -0.32, 0.4), POLYMER),
+			part("Stock", Vector3.new(0.2, 0.32, 0.65), Vector3.new(0, -0.05, 1.05), POLYMER),
+			part("Bipod", Vector3.new(0.3, 0.1, 0.1), Vector3.new(0, -0.15, -1.3), METAL),
+			part("Sight", Vector3.new(0.08, 0.12, 0.3), Vector3.new(0, 0.26, -0.1), METAL),
+		}, 0.4, -0.9),
+	},
+	Halberd338 = {
+		hold = CFrame.new(0.55, -0.62, -1.5),
+		adsHold = CFrame.new(0, -0.38, -0.9), -- eye behind the scope block
+		muzzle = Vector3.new(0, 0.04, -2.2),
+		parts = withArms({
+			part("Receiver", Vector3.new(0.2, 0.28, 1.5), Vector3.zero, METAL),
+			part("Barrel", Vector3.new(0.09, 0.09, 1.4), Vector3.new(0, 0.04, -1.45), METAL),
+			part("Scope", Vector3.new(0.16, 0.16, 0.9), Vector3.new(0, 0.3, -0.15), METAL),
+			part("Bolt", Vector3.new(0.18, 0.06, 0.06), Vector3.new(0.15, 0.08, 0.2), METAL),
+			part("Grip", Vector3.new(0.15, 0.35, 0.2), Vector3.new(0, -0.27, 0.4), POLYMER),
+			part("Stock", Vector3.new(0.18, 0.32, 0.75), Vector3.new(0, -0.08, 1.05), POLYMER),
+			part("Magazine", Vector3.new(0.14, 0.22, 0.25), Vector3.new(0, -0.22, -0.15), METAL),
+		}, 0.4, -0.85),
+	},
+	Breaker12 = {
+		hold = CFrame.new(0.55, -0.62, -1.4),
+		adsHold = CFrame.new(0, -0.22, -1.1),
+		muzzle = Vector3.new(0, 0.06, -1.7),
+		parts = withArms({
+			part("Receiver", Vector3.new(0.22, 0.3, 1.0), Vector3.zero, METAL),
+			part("Barrel", Vector3.new(0.12, 0.12, 1.2), Vector3.new(0, 0.06, -1.1), METAL),
+			part("Tube", Vector3.new(0.1, 0.1, 1.0), Vector3.new(0, -0.08, -1.0), METAL),
+			part("Pump", Vector3.new(0.18, 0.18, 0.4), Vector3.new(0, -0.08, -0.85), POLYMER),
+			part("Grip", Vector3.new(0.15, 0.36, 0.2), Vector3.new(0, -0.28, 0.35), POLYMER),
+			part("Stock", Vector3.new(0.18, 0.3, 0.65), Vector3.new(0, -0.06, 0.85), POLYMER),
+			part("Bead", Vector3.new(0.04, 0.04, 0.04), Vector3.new(0, 0.15, -1.6), METAL),
+		}, 0.35, -0.85),
+	},
+	P9Service = {
+		hold = CFrame.new(0.45, -0.55, -1.2),
+		adsHold = CFrame.new(0, -0.16, -1.15), -- front sight top is 0.16 above the slide centre
+		muzzle = Vector3.new(0, 0, -0.4),
+		parts = withArms({
+			part("Slide", Vector3.new(0.16, 0.2, 0.75), Vector3.zero, METAL),
+			part("Frame", Vector3.new(0.15, 0.12, 0.6), Vector3.new(0, -0.15, 0.03), POLYMER),
+			part("Grip", Vector3.new(0.15, 0.45, 0.24), Vector3.new(0, -0.35, 0.25), POLYMER),
+			part("FrontSight", Vector3.new(0.04, 0.06, 0.04), Vector3.new(0, 0.13, -0.33), METAL),
+		}, 0.25, 0.2),
+	},
+}
+
+function PlaceholderModels.get(id: string): ModelSpec
+	local spec = SPECS[id]
+	if not spec then
+		error(`no placeholder model for weapon {id}`, 2)
+	end
+	return spec
+end
+
+return PlaceholderModels

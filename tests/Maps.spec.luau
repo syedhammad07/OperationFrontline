@@ -1,0 +1,137 @@
+--!strict
+-- Builds both grey-box maps outside Studio (Lune's Roblox instances) and
+-- checks what can be checked without physics: they build, each team has six
+-- spawn points inside the play area, every spawn stands on ground with room
+-- for a body (no wall or prop overlapping it), and the part count stays modest.
+-- Walkability, sightlines and balance still need a play test in Studio.
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local roblox = require("@lune/roblox")
+local T = require("./lib/TestKit")
+
+local MAX_PARTS = 2000
+local BODY_SAMPLE_HEIGHTS = { 1, 2.5, 4, 5.5 } -- above the spawn point, feet to head
+local GROUND_PROBE = 0.75 -- below the spawn point
+
+local globals = {
+	Instance = roblox.Instance,
+	Vector3 = roblox.Vector3,
+	Vector2 = roblox.Vector2,
+	CFrame = roblox.CFrame,
+	Color3 = roblox.Color3,
+	Enum = roblox.Enum,
+	math = math,
+	table = table,
+	string = string,
+	typeof = typeof,
+	type = type,
+	error = error,
+	tostring = tostring,
+	ipairs = ipairs,
+	pairs = pairs,
+}
+
+local function loadModule(path: string, extra: { [string]: any }): any
+	-- luau.load copies the environment's own keys, so merge rather than inherit.
+	local env = table.clone(globals) :: { [string]: any }
+	for key, value in extra do
+		env[key] = value
+	end
+	return luau.load(fs.readFile(path), { debugName = path, environment = env })()
+end
+
+local MapKit = loadModule("src/server/Maps/MapKit.luau", {})
+
+local function loadMap(path: string): any
+	return loadModule(path, {
+		script = { Parent = { MapKit = MapKit } },
+		require = function(module: any)
+			return module
+		end,
+	})
+end
+
+local function inside(part: any, point: any): boolean
+	local localPoint = part.CFrame:PointToObjectSpace(point)
+	local half = part.Size / 2
+	return math.abs(localPoint.X) < half.X
+		and math.abs(localPoint.Y) < half.Y
+		and math.abs(localPoint.Z) < half.Z
+end
+
+local function solidParts(map: any): { any }
+	local parts = {}
+	for _, item in map:GetDescendants() do
+		if item:IsA("BasePart") and item.CanCollide and item.Parent.Name ~= "Spawns" then
+			table.insert(parts, item)
+		end
+	end
+	return parts
+end
+
+for _, path in { "src/server/Maps/VessenQuay.luau", "src/server/Maps/Saltworks.luau" } do
+	local mapModule = loadMap(path)
+	T.describe(`Map {mapModule.displayName}`, function()
+		local map = roblox.Instance.new("Model")
+		local built, problem = pcall(mapModule.build, map)
+
+		T.it("builds without errors", function()
+			if not built then
+				error(problem)
+			end
+		end)
+
+		if not built then
+			return
+		end
+		local spawnFolder = map:FindFirstChild("Spawns")
+		local spawns = if spawnFolder then spawnFolder:GetChildren() else {}
+		local solids = solidParts(map)
+
+		T.it("has six spawn points per team", function()
+			local counts: { [string]: number } = {}
+			for _, point in spawns do
+				local team = point:GetAttribute("Team") or "none"
+				counts[team] = (counts[team] or 0) + 1
+			end
+			T.equal(counts.Alpha, 6)
+			T.equal(counts.Bravo, 6)
+		end)
+
+		T.it("keeps every spawn clear of walls and props, standing on ground", function()
+			for _, point in spawns do
+				local position = point.CFrame.Position
+				for _, height in BODY_SAMPLE_HEIGHTS do
+					local sample = position + roblox.Vector3.new(0, height, 0)
+					for _, part in solids do
+						if inside(part, sample) then
+							error(`spawn at {position} overlaps {part:GetFullName()} at height {height}`)
+						end
+					end
+				end
+				local onGround = false
+				for _, part in solids do
+					if inside(part, position - roblox.Vector3.new(0, GROUND_PROBE, 0)) then
+						onGround = true
+						break
+					end
+				end
+				T.equal(onGround, true)
+			end
+		end)
+
+		T.it("keeps the part count modest", function()
+			local count = 0
+			for _, item in map:GetDescendants() do
+				if item:IsA("BasePart") then
+					count += 1
+				end
+			end
+			T.equal(count < MAX_PARTS, true)
+			print(`        {mapModule.displayName}: {count} parts`)
+		end)
+	end)
+end
+
+return T.finish()

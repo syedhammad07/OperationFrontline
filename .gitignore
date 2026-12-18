@@ -1,0 +1,21 @@
+# Studio place files are built from source; keep them out of git
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxm
+*.rbxmx
+!assets/**/*.rbxm
+!assets/**/*.rbxmx
+
+# Tool output
+sourcemap.json
+roblox.d.luau
+# ...except the pinned definitions the type check uses (luau-lsp 1.71.0)
+!types/roblox.d.luau
+globalTypes.d.luau
+
+# Secrets: Open Cloud API keys must never be committed
+.env
+*.key
+build/

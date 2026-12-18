@@ -1,0 +1,144 @@
+--!strict
+-- Shared grey-box UI style: dark translucent panels, one font family and a
+-- small set of colours, so every M3 screen looks consistent until the
+-- designed interface arrives in M6. Also reads the replicated match state.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local UiKit = {}
+
+UiKit.TEXT = Color3.fromRGB(235, 235, 230)
+UiKit.MUTED = Color3.fromRGB(160, 160, 155)
+UiKit.PANEL = Color3.fromRGB(16, 18, 20)
+UiKit.ACCENT = Color3.fromRGB(255, 200, 60)
+UiKit.ALLY = Color3.fromRGB(90, 160, 255)
+UiKit.ENEMY = Color3.fromRGB(255, 120, 70)
+UiKit.FONT = Enum.Font.GothamMedium
+UiKit.FONT_BOLD = Enum.Font.GothamBold
+
+function UiKit.screen(name: string, order: number): ScreenGui
+	local gui = Instance.new("ScreenGui")
+	gui.Name = name
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = order
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	return gui
+end
+
+function UiKit.panel(parent: Instance, name: string, size: UDim2, position: UDim2, anchor: Vector2?): Frame
+	local frame = Instance.new("Frame")
+	frame.Name = name
+	frame.Size = size
+	frame.Position = position
+	frame.AnchorPoint = anchor or Vector2.new(0.5, 0.5)
+	frame.BackgroundColor3 = UiKit.PANEL
+	frame.BackgroundTransparency = 0.25
+	frame.BorderSizePixel = 0
+	frame.Parent = parent
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = frame
+	return frame
+end
+
+function UiKit.text(
+	parent: Instance,
+	name: string,
+	size: UDim2,
+	position: UDim2,
+	textSize: number,
+	align: Enum.TextXAlignment?
+): TextLabel
+	local label = Instance.new("TextLabel")
+	label.Name = name
+	label.Size = size
+	label.Position = position
+	label.BackgroundTransparency = 1
+	label.Font = UiKit.FONT
+	label.TextSize = textSize
+	label.TextColor3 = UiKit.TEXT
+	label.TextStrokeTransparency = 0.7
+	label.TextXAlignment = align or Enum.TextXAlignment.Center
+	label.RichText = true
+	label.Text = ""
+	label.Parent = parent
+	return label
+end
+
+-- A button that also frees the mouse while it is visible (Modal), which
+-- first-person mode otherwise keeps locked to the centre.
+function UiKit.button(
+	parent: Instance,
+	name: string,
+	size: UDim2,
+	position: UDim2,
+	onClick: () -> ()
+): TextButton
+	local button = Instance.new("TextButton")
+	button.Name = name
+	button.Size = size
+	button.Position = position
+	button.BackgroundColor3 = Color3.fromRGB(40, 44, 48)
+	button.BackgroundTransparency = 0.1
+	button.BorderSizePixel = 0
+	button.AutoButtonColor = true
+	button.Font = UiKit.FONT
+	button.TextSize = 16
+	button.TextColor3 = UiKit.TEXT
+	button.Modal = true
+	button.Parent = parent
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = button
+	button.Activated:Connect(function()
+		onClick()
+	end)
+	return button
+end
+
+function UiKit.escape(text: string): string
+	return (string.gsub(string.gsub(string.gsub(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"))
+end
+
+function UiKit.now(): number
+	return Workspace:GetServerTimeNow()
+end
+
+-- "m:ss" for a number of seconds.
+function UiKit.clock(seconds: number): string
+	local whole = math.max(0, math.ceil(seconds))
+	return string.format("%d:%02d", whole // 60, whole % 60)
+end
+
+-- The replicated match folder, or nil on the test range (no match runs there;
+-- the server reads the same Workspace attribute). Otherwise waits as long as
+-- it takes, so a slow join still binds the match screens.
+function UiKit.matchFolder(): Folder?
+	if Workspace:GetAttribute("OF_TestRange") == true then
+		return nil
+	end
+	local folder: Instance? = ReplicatedStorage:FindFirstChild("Match")
+	while folder == nil do
+		ReplicatedStorage.ChildAdded:Wait()
+		folder = ReplicatedStorage:FindFirstChild("Match")
+	end
+	return if folder and folder:IsA("Folder") then folder else nil
+end
+
+function UiKit.myTeam(): string?
+	local team = Players.LocalPlayer.Team
+	return if team then team.Name else nil
+end
+
+-- Colour for a team name from the local player's point of view.
+function UiKit.teamColour(team: string?): Color3
+	if team == nil then
+		return UiKit.TEXT
+	end
+	return if team == UiKit.myTeam() then UiKit.ALLY else UiKit.ENEMY
+end
+
+return UiKit

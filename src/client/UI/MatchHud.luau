@@ -1,0 +1,164 @@
+--!strict
+-- In-match overlay (GDD, One match): the timer and team score bar at the top,
+-- the phase ("Warm-up", "Waiting for players"), the kill feed at the top
+-- right, a respawn countdown, a spawn-protection note, and a banner when
+-- progress is not being saved. Grey box; the designed HUD arrives in M6.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
+local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local UiKit = require(script.Parent.UiKit)
+
+local MatchHud = {}
+
+local FEED_LIMIT = 5
+local FEED_SECONDS = 6
+local PHASE_TEXT: { [string]: string } = {
+	Waiting = "WAITING FOR PLAYERS",
+	WarmUp = "WARM-UP",
+	Live = "",
+	Results = "MATCH OVER",
+	Vote = "VOTE FOR THE NEXT MAP",
+}
+
+type FeedEntry = { label: TextLabel, expiresAt: number }
+
+local player = Players.LocalPlayer
+local feed: { FeedEntry } = {}
+local feedFrame: Frame
+local topLabel: TextLabel
+local phaseLabel: TextLabel
+local centreLabel: TextLabel
+local bannerLabel: TextLabel
+
+local function coloured(name: string?, team: string?): string
+	if not name then
+		return ""
+	end
+	local colour = UiKit.teamColour(team)
+	return `<font color="#{colour:ToHex()}">{UiKit.escape(name)}</font>`
+end
+
+local function onKillFeed(
+	killerName: unknown,
+	killerTeam: unknown,
+	victimName: unknown,
+	victimTeam: unknown,
+	weaponId: unknown,
+	headshot: unknown
+)
+	if typeof(victimName) ~= "string" then
+		return
+	end
+	local weapon = if typeof(weaponId) == "string" then Registry.get(weaponId) else nil
+	local how = if weapon then weapon.displayName else "died"
+	if headshot == true then
+		how ..= " ✛"
+	end
+	local killerText = if typeof(killerName) == "string"
+		then coloured(killerName, if typeof(killerTeam) == "string" then killerTeam else nil) .. "  "
+		else ""
+	local label =
+		UiKit.text(feedFrame, "Entry", UDim2.new(1, 0, 0, 22), UDim2.new(), 15, Enum.TextXAlignment.Right)
+	label.Text = `{killerText}<font color="#a0a09b">[{UiKit.escape(how)}]</font>  {coloured(
+		victimName,
+		if typeof(victimTeam) == "string" then victimTeam else nil
+	)}`
+	label.LayoutOrder = math.floor(os.clock() * 1000)
+	table.insert(feed, { label = label, expiresAt = os.clock() + FEED_SECONDS })
+	while #feed > FEED_LIMIT do
+		local oldest = table.remove(feed, 1)
+		if oldest then
+			oldest.label:Destroy()
+		end
+	end
+end
+
+local function scoreLine(match: Folder): string
+	local teams = string.split(tostring(match:GetAttribute("Teams") or ""), ",")
+	local mine = UiKit.myTeam()
+	local parts = {}
+	-- Own team first, so "ours – theirs" reads the same for everyone.
+	table.sort(teams, function(a, b)
+		return a == mine and b ~= mine
+	end)
+	for _, team in teams do
+		if team ~= "" then
+			local score = match:GetAttribute(`Score_{team}`) or 0
+			table.insert(parts, `<font color="#{UiKit.teamColour(team):ToHex()}">{score}</font>`)
+		end
+	end
+	return table.concat(parts, "  –  ")
+end
+
+local function update(match: Folder)
+	local phase = tostring(match:GetAttribute("Phase") or "Waiting")
+	local endsAt = match:GetAttribute("PhaseEndsAt")
+	local timeLeft = if typeof(endsAt) == "number" then UiKit.clock(endsAt - UiKit.now()) else "--:--"
+	local limit = match:GetAttribute("ScoreLimit")
+	topLabel.Text =
+		`{scoreLine(match)}    <b>{timeLeft}</b>    <font color="#a0a09b">first to {limit or "?"}</font>`
+	phaseLabel.Text = PHASE_TEXT[phase] or ""
+	local respawnAt = player:GetAttribute("RespawnAt")
+	local character = player.Character
+	if typeof(respawnAt) == "number" then
+		centreLabel.Text =
+			`Respawning in {math.max(0, math.ceil(respawnAt - UiKit.now()))}  ·  B: choose weapons`
+	elseif character and character:GetAttribute("SpawnProtected") then
+		centreLabel.Text = "Spawn protection"
+	else
+		centreLabel.Text = ""
+	end
+	local saving = player:GetAttribute("SaveStatus")
+	bannerLabel.Visible = saving == "Off"
+	bannerLabel.Text = `Progress is not being saved: {UiKit.escape(
+		tostring(player:GetAttribute("SaveMessage") or "unknown reason")
+	)}`
+	local clock = os.clock()
+	for index = #feed, 1, -1 do
+		if feed[index].expiresAt <= clock then
+			local expired = table.remove(feed, index)
+			if expired then
+				expired.label:Destroy()
+			end
+		end
+	end
+end
+
+function MatchHud.start()
+	local gui = UiKit.screen("MatchHud", 5)
+	topLabel = UiKit.text(gui, "Top", UDim2.fromOffset(520, 30), UDim2.new(0.5, -260, 0, 12), 22)
+	phaseLabel = UiKit.text(gui, "Phase", UDim2.fromOffset(520, 24), UDim2.new(0.5, -260, 0, 44), 16)
+	phaseLabel.TextColor3 = UiKit.ACCENT
+	centreLabel = UiKit.text(gui, "Centre", UDim2.fromOffset(520, 28), UDim2.new(0.5, -260, 0.62, 0), 20)
+	bannerLabel = UiKit.text(gui, "SaveBanner", UDim2.new(1, 0, 0, 26), UDim2.new(0, 0, 1, -30), 15)
+	bannerLabel.BackgroundTransparency = 0.2
+	bannerLabel.BackgroundColor3 = Color3.fromRGB(120, 40, 30)
+	bannerLabel.Visible = false
+	feedFrame = Instance.new("Frame")
+	feedFrame.Name = "KillFeed"
+	feedFrame.BackgroundTransparency = 1
+	feedFrame.Size = UDim2.fromOffset(420, FEED_LIMIT * 24)
+	feedFrame.Position = UDim2.new(1, -436, 0, 16)
+	feedFrame.Parent = gui
+	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 2)
+	layout.Parent = feedFrame
+	Remotes.event("KillFeed").OnClientEvent:Connect(onKillFeed)
+	task.spawn(function()
+		local match = UiKit.matchFolder()
+		if not match then
+			gui.Enabled = false -- test range: no match
+			return
+		end
+		RunService.RenderStepped:Connect(function()
+			update(match)
+		end)
+	end)
+end
+
+return MatchHud

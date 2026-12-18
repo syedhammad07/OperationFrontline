@@ -1,0 +1,101 @@
+--!strict
+-- One place that names every remote. The server creates them once at start-up;
+-- clients wait for them. Payload rules for each remote live with its server
+-- handler, which validates every field before doing anything (GDD, Security).
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Remotes = {}
+
+-- EquipSlot: client -> server (slot: "Primary" | "Secondary", seq: integer);
+--            server -> client (seq: integer, equippedSlot: string) as the reply,
+--            and unprompted after a respawn resets the loadout.
+-- Fire:      client -> server (shotId: integer, origin: Vector3, directions: { Vector3 }, firedAt: number);
+--            one direction per pellet (one for bullets, up to 12 for shotguns)
+-- Hit:       client -> server (shotId: integer, pellet: integer, part: BasePart, position: Vector3)
+-- Reload:    client -> server (action: "start" | "cancel"; the equipped weapon)
+-- HitConfirm: server -> client (shotId: integer, zone: string, damage: number, killed: boolean)
+-- AmmoSync:  server -> client (weaponId: string, magazine: integer, reserve: integer)
+--            when the server's count disagrees with a shot the client sent.
+-- ChooseWeapon: client -> server (slot: "Primary" | "Secondary", weaponId: string);
+--            takes effect at the next spawn. The server mirrors the choice in
+--            the player attributes LoadoutPrimary / LoadoutSecondary.
+-- KillFeed:  server -> all clients (killerName: string?, killerTeam: string?,
+--            victimName: string, victimTeam: string?, weaponId: string?, headshot: boolean)
+-- MatchResults: server -> one client (results: table, see MatchService.resultsFor)
+-- MapVote:   server -> all clients (choices: { { id: string, name: string } }, endsAt: number);
+--            client -> server (choice: integer 1..3)
+-- ShotRelay (unreliable, cosmetic only): server -> other clients
+--            (shooter: Player | Model (a bot), origin: Vector3, directions: { Vector3 }, weaponId: string)
+-- Match state (phase, timer, scores, roster) is replicated as attributes on
+-- ReplicatedStorage.Match, not through remotes.
+export type EventName =
+	"EquipSlot"
+	| "Fire"
+	| "Hit"
+	| "Reload"
+	| "HitConfirm"
+	| "AmmoSync"
+	| "ChooseWeapon"
+	| "KillFeed"
+	| "MatchResults"
+	| "MapVote"
+export type UnreliableName = "ShotRelay"
+
+local EVENT_NAMES: { EventName } = {
+	"EquipSlot",
+	"Fire",
+	"Hit",
+	"Reload",
+	"HitConfirm",
+	"AmmoSync",
+	"ChooseWeapon",
+	"KillFeed",
+	"MatchResults",
+	"MapVote",
+}
+local UNRELIABLE_NAMES: { UnreliableName } = { "ShotRelay" }
+local FOLDER_NAME = "Remotes"
+local WAIT_TIMEOUT_SECONDS = 30
+
+function Remotes.createAll()
+	assert(RunService:IsServer(), "only the server creates remotes")
+	assert(not ReplicatedStorage:FindFirstChild(FOLDER_NAME), "remotes were already created")
+	local folder = Instance.new("Folder")
+	folder.Name = FOLDER_NAME
+	for _, name in EVENT_NAMES do
+		local remote = Instance.new("RemoteEvent")
+		remote.Name = name
+		remote.Parent = folder
+	end
+	for _, name in UNRELIABLE_NAMES do
+		local remote = Instance.new("UnreliableRemoteEvent")
+		remote.Name = name
+		remote.Parent = folder
+	end
+	folder.Parent = ReplicatedStorage
+end
+
+local function find(name: string): Instance
+	local folder = ReplicatedStorage:WaitForChild(FOLDER_NAME, WAIT_TIMEOUT_SECONDS)
+	assert(folder, "the Remotes folder never appeared; did the server start?")
+	local remote = folder:WaitForChild(name, WAIT_TIMEOUT_SECONDS)
+	assert(remote, `remote {name} is missing`)
+	return remote
+end
+
+function Remotes.event(name: EventName): RemoteEvent
+	local remote = find(name)
+	assert(remote:IsA("RemoteEvent"), `remote {name} is not a RemoteEvent`)
+	return remote
+end
+
+-- Unreliable remotes may drop or reorder messages: cosmetic use only.
+function Remotes.unreliable(name: UnreliableName): UnreliableRemoteEvent
+	local remote = find(name)
+	assert(remote:IsA("UnreliableRemoteEvent"), `remote {name} is not an UnreliableRemoteEvent`)
+	return remote
+end
+
+return Remotes

@@ -1,0 +1,104 @@
+--!strict
+-- Loads one map at a time into Workspace.Map. Each map module builds its
+-- geometry plus a "Spawns" folder of invisible parts tagged with a Team
+-- attribute ("Alpha", "Bravo", or none for free-for-all). The match service
+-- asks for the vote choices and loads the winner between matches.
+
+local Workspace = game:GetService("Workspace")
+
+local Saltworks = require(script.Parent.Saltworks)
+local VessenQuay = require(script.Parent.VessenQuay)
+
+local MapService = {}
+
+export type MapModule = {
+	read id: string,
+	read displayName: string,
+	read build: (map: Model) -> (),
+}
+
+export type SpawnPoint = {
+	read cframe: CFrame,
+	read team: string?,
+}
+
+local MAP_NAME = "Map"
+local SPAWNS_FOLDER = "Spawns"
+
+local MAPS: { MapModule } = { VessenQuay, Saltworks }
+local byId: { [string]: MapModule } = {}
+for _, map in MAPS do
+	byId[map.id] = map
+end
+
+local currentId: string? = nil
+local spawnCache: { SpawnPoint } = {}
+
+function MapService.ids(): { string }
+	local ids = {}
+	for _, map in MAPS do
+		table.insert(ids, map.id)
+	end
+	return ids
+end
+
+function MapService.displayName(id: string): string
+	local map = byId[id]
+	return if map then map.displayName else id
+end
+
+function MapService.current(): string?
+	return currentId
+end
+
+local function readSpawns(model: Model): { SpawnPoint }
+	local points: { SpawnPoint } = {}
+	local folder = model:FindFirstChild(SPAWNS_FOLDER)
+	if not folder then
+		warn(`[MapService] map {model.Name} has no {SPAWNS_FOLDER} folder`)
+		return points
+	end
+	for _, part in folder:GetChildren() do
+		if part:IsA("BasePart") then
+			local team = part:GetAttribute("Team")
+			table.insert(
+				points,
+				{ cframe = part.CFrame, team = if typeof(team) == "string" then team else nil }
+			)
+		end
+	end
+	return points
+end
+
+-- Replaces the current map. Returns false (keeping the old map) if building fails.
+function MapService.load(id: string): boolean
+	local map = byId[id]
+	if not map then
+		warn(`[MapService] unknown map {id}`)
+		return false
+	end
+	local model = Instance.new("Model")
+	model.Name = MAP_NAME
+	local ok, message = pcall(map.build, model)
+	if not ok then
+		warn(`[MapService] building {id} failed: {message}`)
+		model:Destroy()
+		return false
+	end
+	local old = Workspace:FindFirstChild(MAP_NAME)
+	if old then
+		old:Destroy()
+	end
+	model:SetAttribute("MapId", id)
+	model:SetAttribute("DisplayName", map.displayName)
+	model.Parent = Workspace
+	currentId = id
+	spawnCache = readSpawns(model)
+	return true
+end
+
+function MapService.spawns(): { SpawnPoint }
+	return spawnCache
+end
+
+return MapService
