@@ -11,6 +11,8 @@ local Validate = {}
 Validate.MAX_PELLETS = 12
 Validate.MAX_COORDINATE = 1e5 -- studs; maps are far smaller
 Validate.MAX_VOTE_CHOICES = 3
+Validate.MAX_ATTACHMENTS = 5 -- Attachments.MAX_GAMEPLAY
+Validate.MAX_ATTACHMENT_ID_LENGTH = 24 -- Attachments.MAX_ID_LENGTH
 local MAX_ID = 2 ^ 31
 local MAX_SEQUENCE = 2 ^ 31
 local MAX_WEAPON_ID_LENGTH = 40
@@ -153,6 +155,42 @@ function Validate.chooseWeapon(slot: unknown, weaponId: unknown): (Slot?, string
 		return nil, nil
 	end
 	return cleanSlot, id
+end
+
+local function isWord(value: unknown, maxLength: number): boolean
+	if typeof(value) ~= "string" then
+		return false
+	end
+	local text = value :: string
+	return #text > 0 and #text <= maxLength and string.find(text, "[^%w_]") == nil
+end
+
+-- ChooseAttachments: a weapon id and a plain list of 0..5 attachment ids.
+-- Whether the attachments exist and fit is checked by Attachments.build.
+function Validate.chooseAttachments(weaponId: unknown, ids: unknown): (string?, { string }?)
+	if not isWord(weaponId, MAX_WEAPON_ID_LENGTH) then
+		return nil, nil
+	end
+	if typeof(ids) ~= "table" or getmetatable(ids :: any) ~= nil then
+		return nil, nil
+	end
+	local list = ids :: { [any]: any }
+	local count = 0
+	for _ in list do
+		count += 1
+		if count > Validate.MAX_ATTACHMENTS then
+			return nil, nil
+		end
+	end
+	local clean: { string } = {}
+	for index = 1, count do
+		local item = list[index]
+		if not isWord(item, Validate.MAX_ATTACHMENT_ID_LENGTH) then
+			return nil, nil -- also catches gaps and non-numeric keys
+		end
+		clean[index] = item
+	end
+	return weaponId :: string, clean
 end
 
 function Validate.vote(choice: unknown): number?

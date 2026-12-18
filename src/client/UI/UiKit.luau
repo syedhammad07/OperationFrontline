@@ -7,6 +7,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local AudioController = require(script.Parent.Parent.Audio.AudioController)
+
 local UiKit = {}
 
 UiKit.TEXT = Color3.fromRGB(235, 235, 230)
@@ -93,7 +95,11 @@ function UiKit.button(
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 4)
 	corner.Parent = button
+	button.MouseEnter:Connect(function()
+		AudioController.ui("Hover")
+	end)
 	button.Activated:Connect(function()
+		AudioController.ui("Select")
 		onClick()
 	end)
 	return button

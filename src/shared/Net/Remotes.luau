@@ -21,13 +21,18 @@ local Remotes = {}
 -- ChooseWeapon: client -> server (slot: "Primary" | "Secondary", weaponId: string);
 --            takes effect at the next spawn. The server mirrors the choice in
 --            the player attributes LoadoutPrimary / LoadoutSecondary.
+-- ChooseAttachments: client -> server (weaponId: string, attachmentIds: { string });
+--            takes effect at the next spawn. The server mirrors the choice in
+--            the player attribute AttChosen_<weaponId>, and the attachments
+--            fitted for the current life in AttActive_<weaponId>.
 -- KillFeed:  server -> all clients (killerName: string?, killerTeam: string?,
 --            victimName: string, victimTeam: string?, weaponId: string?, headshot: boolean)
 -- MatchResults: server -> one client (results: table, see MatchService.resultsFor)
 -- MapVote:   server -> all clients (choices: { { id: string, name: string } }, endsAt: number);
 --            client -> server (choice: integer 1..3)
 -- ShotRelay (unreliable, cosmetic only): server -> other clients
---            (shooter: Player | Model (a bot), origin: Vector3, directions: { Vector3 }, weaponId: string)
+--            (shooter: Player | Model (a bot), origin: Vector3, directions: { Vector3 }, weaponId: string,
+--            suppressed: boolean?) -- suppressed shots sound quieter and carry less far
 -- Match state (phase, timer, scores, roster) is replicated as attributes on
 -- ReplicatedStorage.Match, not through remotes.
 export type EventName =
@@ -38,6 +43,7 @@ export type EventName =
 	| "HitConfirm"
 	| "AmmoSync"
 	| "ChooseWeapon"
+	| "ChooseAttachments"
 	| "KillFeed"
 	| "MatchResults"
 	| "MapVote"
@@ -51,6 +57,7 @@ local EVENT_NAMES: { EventName } = {
 	"HitConfirm",
 	"AmmoSync",
 	"ChooseWeapon",
+	"ChooseAttachments",
 	"KillFeed",
 	"MatchResults",
 	"MapVote",

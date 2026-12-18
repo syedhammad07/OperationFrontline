@@ -13,6 +13,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Attachments = require(ReplicatedStorage.Shared.Weapons.Attachments)
 local CameraController = require(script.Parent.Parent.Camera.CameraController)
 local DefaultLoadout = require(ReplicatedStorage.Shared.Weapons.DefaultLoadout)
 local FireControl = require(ReplicatedStorage.Shared.Combat.FireControl)
@@ -58,7 +59,28 @@ local function chosenSlots(): Loadout.Slots
 	return { Primary = primary, Secondary = secondary }
 end
 
-local loadout = Loadout.new(chosenSlots(), Registry.get, os.clock())
+-- The weapon as the server fitted it for this life (AttActive_<id>), built by
+-- the same shared function the server uses; cached per attachment text.
+local fittedCache: { [string]: WeaponConfig.Config } = {}
+local function fitted(id: string): WeaponConfig.Config?
+	local base = Registry.get(id)
+	if not base then
+		return nil
+	end
+	local text = player:GetAttribute(`AttActive_{id}`)
+	if typeof(text) ~= "string" or text == "" then
+		return base
+	end
+	local key = `{id}:{text}`
+	local cached = fittedCache[key]
+	if not cached then
+		cached = Attachments.build(base, Attachments.decode(text)) or base
+		fittedCache[key] = cached
+	end
+	return cached
+end
+
+local loadout = Loadout.new(chosenSlots(), fitted, os.clock())
 local fireStates: { [string]: FireControl.State } = {}
 local recoil = Recoil.new()
 local adsProgress = 0
@@ -68,7 +90,7 @@ local sequence = 0
 local remotes: { equip: RemoteEvent?, reload: RemoteEvent? } = {}
 
 local function equippedConfig(): WeaponConfig.Config
-	return Registry.get(Loadout.equippedId(loadout)) :: WeaponConfig.Config
+	return fitted(Loadout.equippedId(loadout)) :: WeaponConfig.Config
 end
 
 local function fireStateFor(config: WeaponConfig.Config): FireControl.State
@@ -86,7 +108,7 @@ end
 local function switchTo(slot: Slot)
 	local config = equippedConfig()
 	fireStates[config.id] = FireControl.cancelReload(fireStateFor(config)) -- switching cancels a reload
-	loadout = Loadout.requestSwitch(loadout, slot, Registry.get, os.clock())
+	loadout = Loadout.requestSwitch(loadout, slot, fitted, os.clock())
 	ViewModel.show(Loadout.equippedId(loadout))
 end
 
@@ -103,12 +125,13 @@ local function onAmmoSync(weaponId: unknown, magazine: unknown, reserve: unknown
 	if typeof(weaponId) ~= "string" or typeof(magazine) ~= "number" or typeof(reserve) ~= "number" then
 		return
 	end
-	local config = Registry.get(weaponId)
+	local config = fitted(weaponId)
 	if not config then
 		return
 	end
 	local synced: any = table.clone(fireStateFor(config))
-	synced.magazine = math.clamp(math.floor(magazine), 0, config.magazineSize + 1)
+	local most = config.magazineSize + (if config.noChamberedRound then 0 else 1)
+	synced.magazine = math.clamp(math.floor(magazine), 0, most)
 	synced.reserve = math.max(0, math.floor(reserve))
 	fireStates[weaponId] = synced
 end
@@ -258,7 +281,7 @@ end
 local function onCharacter(character: Model)
 	alive = false
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	loadout = Loadout.new(chosenSlots(), Registry.get, os.clock())
+	loadout = Loadout.new(chosenSlots(), fitted, os.clock())
 	table.clear(fireStates)
 	recoil = Recoil.new()
 	adsProgress = 0
@@ -283,12 +306,21 @@ function WeaponController.start()
 		task.spawn(onCharacter, player.Character)
 	end
 	player.CharacterAdded:Connect(onCharacter)
+	-- The server's attachment attributes can land just after the respawn: a
+	-- weapon still untouched since then restarts with the fitted magazine.
+	player.AttributeChanged:Connect(function(name: string)
+		local id = string.match(name, "^AttActive_([%w_]+)$")
+		local state = id and fireStates[id]
+		if id and state and not state.reload and state.nextShotAt == -math.huge then
+			fireStates[id] = nil -- never fired this life (FireControl.new starts at -huge)
+		end
+	end)
 	-- After the camera effects, so the weapon follows the final camera position.
 	RunService:BindToRenderStep("OF_ViewModel", Enum.RenderPriority.Camera.Value + 2, render)
 end
 
 function WeaponController.handling(): MovementState.WeaponHandling
-	return Loadout.handling(loadout, Registry.get)
+	return Loadout.handling(loadout, fitted)
 end
 
 function WeaponController.isAiming(): boolean

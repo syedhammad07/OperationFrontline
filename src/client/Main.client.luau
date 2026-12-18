@@ -11,6 +11,7 @@ if not game:IsLoaded() then
 end
 
 local Client = script.Parent
+local AudioController = require(Client.Audio.AudioController)
 local CameraController = require(Client.Camera.CameraController)
 local Hud = require(Client.UI.Hud)
 local InputController = require(Client.Input.InputController)
@@ -28,6 +29,7 @@ MovementController.start()
 CameraController.start()
 Hud.start()
 Projectiles.start()
+AudioController.start()
 WeaponController.start()
 -- Match screens (they switch themselves off on the test range).
 MatchHud.start()

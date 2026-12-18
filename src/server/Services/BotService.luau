@@ -14,6 +14,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Damage = require(ReplicatedStorage.Shared.Combat.Damage)
+local FireControl = require(ReplicatedStorage.Shared.Combat.FireControl)
 local HitZones = require(ReplicatedStorage.Shared.Combat.HitZones)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
@@ -79,7 +80,6 @@ local CALL_SIGNS = {
 	"Onyx",
 	"Pike",
 }
-local WEAPON_IDS = { "WardenM5", "Vexa9", "HammerLMG", "Breaker12", "Halberd338" }
 
 local bots: { Bot } = {}
 local active = false
@@ -94,9 +94,8 @@ end
 
 local function weaponPool(): { WeaponConfig.Config }
 	local pool = {}
-	for _, id in WEAPON_IDS do
-		local config = Registry.get(id)
-		if config and config.slot == "Primary" then
+	for _, config in Registry.all() do
+		if config.slot == "Primary" then
 			table.insert(pool, config)
 		end
 	end
@@ -417,7 +416,7 @@ local function think(bot: Bot, t: number)
 				bot.burstLeft = random:NextInteger(BURST_MIN, BURST_MAX)
 				bot.nextShotAt = t + random:NextNumber(BURST_PAUSE_MIN, BURST_PAUSE_MAX)
 			else
-				bot.nextShotAt = t + 60 / bot.weapon.fireRateRpm
+				bot.nextShotAt = t + 1 / FireControl.sustainedShotsPerSecond(bot.weapon)
 			end
 		end
 		return

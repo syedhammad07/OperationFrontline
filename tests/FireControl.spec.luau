@@ -4,6 +4,7 @@
 -- the server (ammo it tracks), so they are tested once here.
 
 local FireControl = require("../src/shared/Combat/FireControl")
+local RateLimiter = require("../src/shared/Net/RateLimiter")
 local Registry = require("../src/shared/Weapons/Registry")
 local WeaponConfig = require("../src/shared/Weapons/WeaponConfig")
 local T = require("./lib/TestKit")
@@ -235,6 +236,115 @@ T.describe("FireControl.serverConsume", function()
 			T.equal(after.magazine, 30) -- 31 loaded, one fired
 		end
 	)
+end)
+
+T.describe("FireControl.sustainedShotsPerSecond (server fire-rate budget)", function()
+	T.it("is the plain rate for automatic and semi-automatic weapons", function()
+		T.near(FireControl.sustainedShotsPerSecond(WARDEN), 750 / 60, 1e-9)
+		T.near(FireControl.sustainedShotsPerSecond(P9), 450 / 60, 1e-9)
+	end)
+
+	T.it(
+		"counts the pause after each burst, so burst weapons can't fire at the in-burst rate (KI-014)",
+		function()
+			local ridgeback = Registry.get("RidgebackBR") :: WeaponConfig.Config
+			local interval = 60 / ridgeback.fireRateRpm
+			local count = ridgeback.burstCount :: number
+			local cycle = count * interval + (ridgeback.burstCooldownSeconds :: number)
+			T.near(FireControl.sustainedShotsPerSecond(ridgeback), count / cycle, 1e-9)
+			T.equal(FireControl.sustainedShotsPerSecond(ridgeback) < ridgeback.fireRateRpm / 60, true)
+		end
+	)
+
+	T.it("matches the most a player pressing every frame can fire over 10 seconds", function()
+		local ridgeback = with(Registry.get("RidgebackBR") :: WeaponConfig.Config, { magazineSize = 200 })
+		local state = FireControl.new(ridgeback)
+		local shots = 0
+		for frame = 0, 10 * 240 - 1 do
+			local result
+			state, result = FireControl.tryFire(state, ridgeback, frame / 240, PRESS)
+			if result == "Fired" then
+				shots += 1
+			end
+		end
+		local expected = FireControl.sustainedShotsPerSecond(ridgeback) * 10
+		T.equal(math.abs(shots - expected) <= ridgeback.burstCount :: number, true)
+	end)
+end)
+
+T.describe("Chamber rule", function()
+	T.it("a revolver reloads to 6, never 7", function()
+		local mag44 = Registry.get("Mag44") :: WeaponConfig.Config
+		local state = FireControl.new(mag44)
+		state = table.clone(state) :: any
+		state.magazine = 3
+		T.equal(FireControl.reloadTarget(state, mag44), 6)
+		local reloading = FireControl.startReload(state, mag44, 0)
+		local done = FireControl.update(reloading, mag44, 2.7)
+		T.equal(done.magazine, 6)
+	end)
+
+	T.it("the belt-fed LMG reloads to exactly 100", function()
+		local hammer = Registry.get("HammerLMG") :: WeaponConfig.Config
+		local state = table.clone(FireControl.new(hammer)) :: any
+		state.magazine = 40
+		T.equal(FireControl.reloadTarget(state, hammer), 100)
+	end)
+
+	T.it("a rifle still keeps one chambered", function()
+		local state = table.clone(FireControl.new(WARDEN)) :: any
+		state.magazine = 10
+		T.equal(FireControl.reloadTarget(state, WARDEN), 31)
+	end)
+end)
+
+T.describe("FireControl.serverBudget", function()
+	-- The values CombatService passes (FIRE_RATE_TOLERANCE, FIRE_BURST).
+	local TOLERANCE, SLACK = 1.15, 3
+
+	-- Feeds shot arrival times through a limiter built from the budget.
+	local function refusals(config: WeaponConfig.Config, arrivals: { number }): number
+		local limiter = RateLimiter.new(FireControl.serverBudget(config, TOLERANCE, SLACK))
+		local refused = 0
+		for _, t in arrivals do
+			if not RateLimiter.tryConsume(limiter, "p", t) then
+				refused += 1
+			end
+		end
+		return refused
+	end
+
+	T.it("holds a whole burst plus slack", function()
+		local ridgeback = Registry.get("RidgebackBR") :: WeaponConfig.Config
+		T.equal(FireControl.serverBudget(ridgeback, TOLERANCE, SLACK).capacity, 5)
+		T.equal(FireControl.serverBudget(WARDEN, TOLERANCE, SLACK).capacity, 3)
+	end)
+
+	T.it("accepts burst after burst when lag bunches them together by 60 ms either way", function()
+		local ridgeback = Registry.get("RidgebackBR") :: WeaponConfig.Config
+		local interval = 60 / ridgeback.fireRateRpm
+		local cycle = 3 * interval + (ridgeback.burstCooldownSeconds :: number)
+		for _, jitter in { -0.06, 0.06 } do
+			local arrivals = {}
+			for burst = 0, 9 do
+				-- every other burst arrives late or early by the jitter
+				local start = burst * cycle + (if burst % 2 == 1 then jitter else 0)
+				for shot = 0, 2 do
+					table.insert(arrivals, start + shot * interval)
+				end
+			end
+			T.equal(refusals(ridgeback, arrivals), 0)
+		end
+	end)
+
+	T.it("refuses a cheat firing the burst rifle at its in-burst rate without pauses", function()
+		local ridgeback = Registry.get("RidgebackBR") :: WeaponConfig.Config
+		local arrivals = {}
+		for shot = 0, 59 do
+			table.insert(arrivals, shot * 60 / ridgeback.fireRateRpm)
+		end
+		T.equal(refusals(ridgeback, arrivals) > 10, true)
+	end)
 end)
 
 return T.finish()

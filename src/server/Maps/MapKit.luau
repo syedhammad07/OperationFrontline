@@ -27,6 +27,19 @@ export type BuildingSpec = {
 	color: Color3?,
 }
 
+-- Time of day and air for a map (GDD, Visual direction: each map its own
+-- mood). MapService applies it to Lighting when the map loads.
+export type Lighting = {
+	clockTime: number,
+	brightness: number,
+	outdoorAmbient: Color3,
+	colorShiftTop: Color3,
+	atmosphereDensity: number, -- 0..1: thicker air hides far detail
+	atmosphereHaze: number, -- 0..10
+	atmosphereColor: Color3,
+	atmosphereDecay: Color3,
+}
+
 MapKit.FLOOR_HEIGHT = 12
 MapKit.WALL = 1
 MapKit.STEP_RISE = 1

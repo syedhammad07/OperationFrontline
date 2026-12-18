@@ -68,6 +68,14 @@ export type Config = {
 	burstCount: number?, -- required when fireModes has Burst
 	burstCooldownSeconds: number?, -- pause after each burst
 	reloadPerRoundSeconds: number?, -- set for shell-by-shell (pump) reloads
+	noChamberedRound: boolean?, -- revolvers and open-bolt belt guns: a tactical reload gives no extra round
+	blockedSlots: { string }?, -- attachment slots this weapon can't use (see Attachments)
+	-- Set only on a built weapon (Attachments.build), never in a data file:
+	attachments: { string }?,
+	suppressed: boolean?,
+	laser: boolean?,
+	scopeGlint: boolean?,
+	flashHidden: boolean?,
 }
 
 local VALID_CLASSES = {
@@ -161,6 +169,26 @@ local function validateSpread(problems: { string }, spread: any)
 	checkRange(problems, "spread.crouchMultiplier", spread.crouchMultiplier, 0.1, 1.5)
 end
 
+-- Attachment slots (Attachments.SLOTS is this list; kept here so weapon data
+-- can be checked without a require cycle).
+WeaponConfig.ATTACHMENT_SLOTS =
+	table.freeze({ "Optic", "Muzzle", "Barrel", "Underbarrel", "Stock", "Magazine" }) :: { string }
+
+local function validateBlockedSlots(problems: { string }, blocked: unknown)
+	if blocked == nil then
+		return
+	end
+	if type(blocked) ~= "table" then
+		table.insert(problems, "blockedSlots must be a list of slot names")
+		return
+	end
+	for _, slot in blocked :: { unknown } do
+		if type(slot) ~= "string" or not table.find(WeaponConfig.ATTACHMENT_SLOTS, slot) then
+			table.insert(problems, `blockedSlots has an unknown slot {tostring(slot)}`)
+		end
+	end
+end
+
 local function validateModeExtras(problems: { string }, config: Config)
 	if type(config.fireModes) == "table" and table.find(config.fireModes :: { string }, "Burst") then
 		checkRange(problems, "burstCount", config.burstCount, 2, 5)
@@ -173,6 +201,13 @@ local function validateModeExtras(problems: { string }, config: Config)
 	end
 	if config.reloadPerRoundSeconds ~= nil then
 		checkRange(problems, "reloadPerRoundSeconds", config.reloadPerRoundSeconds, 0.1, 2)
+	end
+	validateBlockedSlots(problems, config.blockedSlots)
+	for _, flag in { "noChamberedRound", "suppressed", "laser", "scopeGlint", "flashHidden" } do
+		local value = (config :: any)[flag]
+		if value ~= nil and type(value) ~= "boolean" then
+			table.insert(problems, `{flag} must be true, false or left out`)
+		end
 	end
 end
 

@@ -124,7 +124,95 @@ local SPECS: { [string]: ModelSpec } = {
 			part("FrontSight", Vector3.new(0.04, 0.06, 0.04), Vector3.new(0, 0.13, -0.33), METAL),
 		}, 0.25, 0.2),
 	},
+	KR7 = {
+		hold = CFrame.new(0.55, -0.62, -1.4),
+		adsHold = CFrame.new(0, -0.28, -1.1),
+		muzzle = Vector3.new(0, 0.05, -1.6),
+		parts = withArms({
+			part("Receiver", Vector3.new(0.22, 0.34, 1.3), Vector3.zero, METAL),
+			part("Barrel", Vector3.new(0.1, 0.1, 0.95), Vector3.new(0, 0.05, -1.1), METAL),
+			part("Handguard", Vector3.new(0.22, 0.2, 0.6), Vector3.new(0, 0, -0.7), POLYMER),
+			part("CurvedMagazine", Vector3.new(0.16, 0.55, 0.3), Vector3.new(0, -0.4, -0.25), METAL),
+			part("Grip", Vector3.new(0.16, 0.38, 0.2), Vector3.new(0, -0.3, 0.35), POLYMER),
+			part("Stock", Vector3.new(0.16, 0.3, 0.65), Vector3.new(0, -0.06, 0.95), POLYMER),
+			part("Sight", Vector3.new(0.08, 0.11, 0.2), Vector3.new(0, 0.23, -0.15), METAL),
+		}, 0.35, -0.7),
+	},
+	RidgebackBR = {
+		hold = CFrame.new(0.55, -0.6, -1.4),
+		adsHold = CFrame.new(0, -0.3, -1.1),
+		muzzle = Vector3.new(0, 0.05, -1.7),
+		parts = withArms({
+			part("Receiver", Vector3.new(0.22, 0.32, 1.45), Vector3.zero, POLYMER),
+			part("Barrel", Vector3.new(0.09, 0.09, 1.0), Vector3.new(0, 0.05, -1.2), METAL),
+			part("Handguard", Vector3.new(0.21, 0.22, 0.75), Vector3.new(0, 0, -0.8), POLYMER),
+			part("Magazine", Vector3.new(0.15, 0.42, 0.26), Vector3.new(0, -0.34, -0.2), POLYMER),
+			part("Grip", Vector3.new(0.16, 0.38, 0.2), Vector3.new(0, -0.3, 0.35), POLYMER),
+			part("Stock", Vector3.new(0.18, 0.3, 0.6), Vector3.new(0, -0.04, 0.95), POLYMER),
+			part("Sight", Vector3.new(0.1, 0.14, 0.3), Vector3.new(0, 0.25, -0.1), METAL),
+		}, 0.35, -0.8),
+	},
+	Kestrel45 = {
+		hold = CFrame.new(0.5, -0.56, -1.25),
+		adsHold = CFrame.new(0, -0.25, -1.0),
+		muzzle = Vector3.new(0, 0.04, -1.1),
+		parts = withArms({
+			part("Receiver", Vector3.new(0.22, 0.32, 1.05), Vector3.zero, POLYMER),
+			part("Barrel", Vector3.new(0.09, 0.09, 0.45), Vector3.new(0, 0.04, -0.75), METAL),
+			part("Magazine", Vector3.new(0.13, 0.48, 0.2), Vector3.new(0, -0.37, -0.1), POLYMER),
+			part("Grip", Vector3.new(0.15, 0.36, 0.2), Vector3.new(0, -0.28, 0.28), POLYMER),
+			part("Stock", Vector3.new(0.14, 0.26, 0.55), Vector3.new(0, -0.03, 0.78), POLYMER),
+			part("Sight", Vector3.new(0.07, 0.09, 0.2), Vector3.new(0, 0.2, -0.05), METAL),
+		}, 0.28, -0.5),
+	},
+	Marshal14 = {
+		hold = CFrame.new(0.55, -0.62, -1.5),
+		adsHold = CFrame.new(0, -0.36, -0.95),
+		muzzle = Vector3.new(0, 0.04, -2.0),
+		parts = withArms({
+			part("Receiver", Vector3.new(0.2, 0.3, 1.4), Vector3.zero, METAL),
+			part("Barrel", Vector3.new(0.09, 0.09, 1.2), Vector3.new(0, 0.04, -1.3), METAL),
+			part("Scope", Vector3.new(0.14, 0.14, 0.7), Vector3.new(0, 0.28, -0.1), METAL),
+			part("Magazine", Vector3.new(0.14, 0.32, 0.24), Vector3.new(0, -0.3, -0.15), METAL),
+			part("Grip", Vector3.new(0.15, 0.36, 0.2), Vector3.new(0, -0.28, 0.4), POLYMER),
+			part("Stock", Vector3.new(0.18, 0.32, 0.7), Vector3.new(0, -0.07, 1.0), POLYMER),
+		}, 0.4, -0.85),
+	},
+	Raptor12 = {
+		hold = CFrame.new(0.55, -0.62, -1.4),
+		adsHold = CFrame.new(0, -0.24, -1.1),
+		muzzle = Vector3.new(0, 0.06, -1.6),
+		parts = withArms({
+			part("Receiver", Vector3.new(0.24, 0.32, 1.1), Vector3.zero, POLYMER),
+			part("Barrel", Vector3.new(0.12, 0.12, 1.05), Vector3.new(0, 0.06, -1.05), METAL),
+			part("BoxMagazine", Vector3.new(0.18, 0.4, 0.32), Vector3.new(0, -0.34, -0.15), POLYMER),
+			part("Grip", Vector3.new(0.15, 0.36, 0.2), Vector3.new(0, -0.28, 0.35), POLYMER),
+			part("Stock", Vector3.new(0.18, 0.3, 0.6), Vector3.new(0, -0.06, 0.85), POLYMER),
+			part("Rail", Vector3.new(0.08, 0.06, 0.5), Vector3.new(0, 0.19, -0.05), METAL),
+		}, 0.35, -0.8),
+	},
+	Mag44 = {
+		hold = CFrame.new(0.45, -0.55, -1.2),
+		adsHold = CFrame.new(0, -0.17, -1.15),
+		muzzle = Vector3.new(0, 0.02, -0.55),
+		parts = withArms({
+			part("Barrel", Vector3.new(0.12, 0.14, 0.6), Vector3.new(0, 0.02, -0.25), METAL),
+			part("Cylinder", Vector3.new(0.2, 0.2, 0.25), Vector3.new(0, -0.02, 0.1), METAL),
+			part("Frame", Vector3.new(0.14, 0.16, 0.3), Vector3.new(0, -0.05, 0.25), METAL),
+			part("Grip", Vector3.new(0.15, 0.42, 0.22), Vector3.new(0, -0.32, 0.35), POLYMER),
+			part("FrontSight", Vector3.new(0.04, 0.06, 0.04), Vector3.new(0, 0.12, -0.5), METAL),
+		}, 0.3, 0.25),
+	},
 }
+
+-- Ids with a model, for the test that every weapon in the registry has one.
+function PlaceholderModels.ids(): { string }
+	local ids = {}
+	for id in SPECS do
+		table.insert(ids, id)
+	end
+	return ids
+end
 
 function PlaceholderModels.get(id: string): ModelSpec
 	local spec = SPECS[id]

@@ -41,6 +41,36 @@ local function shotInterval(config: WeaponConfig.Config): number
 	return 60 / config.fireRateRpm
 end
 
+-- The most shots per second the weapon can keep up, in its fastest mode. A
+-- burst weapon pauses after every burst, so its long-run rate is lower than
+-- its rate inside a burst; the server's fire budget uses this (KI-014).
+function FireControl.sustainedShotsPerSecond(config: WeaponConfig.Config): number
+	local interval = shotInterval(config)
+	local best = 0
+	for _, mode in config.fireModes do
+		local rate = 1 / interval
+		if mode == "Burst" then
+			local count = config.burstCount or 1
+			rate = count / (count * interval + (config.burstCooldownSeconds or 0))
+		end
+		best = math.max(best, rate)
+	end
+	return best
+end
+
+export type FireBudget = { capacity: number, refillPerSecond: number }
+
+-- The server's token bucket for one weapon: refills at the sustained rate plus
+-- `tolerance`, and holds `slack` bunched shots on top of one whole burst, so a
+-- lag spike that squeezes two bursts together is not refused.
+function FireControl.serverBudget(config: WeaponConfig.Config, tolerance: number, slack: number): FireBudget
+	local burst = if table.find(config.fireModes :: { string }, "Burst") then config.burstCount or 1 else 1
+	return {
+		capacity = burst - 1 + slack,
+		refillPerSecond = FireControl.sustainedShotsPerSecond(config) * tolerance,
+	}
+end
+
 function FireControl.new(config: WeaponConfig.Config): State
 	return {
 		magazine = config.magazineSize,
@@ -53,9 +83,10 @@ function FireControl.new(config: WeaponConfig.Config): State
 end
 
 -- Rounds a completed reload would leave in the weapon. A tactical reload keeps
--- one round chambered (magazine + 1); shell-by-shell reloads have no chamber bonus.
+-- one round chambered (magazine + 1); shell-by-shell reloads, revolvers and
+-- open-bolt belt guns have no chamber bonus.
 function FireControl.reloadTarget(state: State, config: WeaponConfig.Config): number
-	if config.reloadPerRoundSeconds == nil and state.magazine > 0 then
+	if config.reloadPerRoundSeconds == nil and not config.noChamberedRound and state.magazine > 0 then
 		return config.magazineSize + 1
 	end
 	return config.magazineSize

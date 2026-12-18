@@ -3,12 +3,17 @@
 -- the phase ("Warm-up", "Waiting for players"), the kill feed at the top
 -- right, a respawn countdown, a spawn-protection note, and a banner when
 -- progress is not being saved. Grey box; the designed HUD arrives in M6.
+-- Announcements (GDD, Sound design): match start, one minute left, lead
+-- taken or lost, victory or defeat, as a banner and a tone until a voice
+-- actor records the lines.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local AudioController = require(script.Parent.Parent.Audio.AudioController)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
+local SoundBank = require(ReplicatedStorage.Shared.Audio.SoundBank)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local UiKit = require(script.Parent.UiKit)
 
@@ -33,6 +38,67 @@ local topLabel: TextLabel
 local phaseLabel: TextLabel
 local centreLabel: TextLabel
 local bannerLabel: TextLabel
+local announceLabel: TextLabel
+local ANNOUNCE_SECONDS = 2.5
+local announced = { phase = "", oneMinute = false, lead = "Even", hideAt = 0 }
+
+local function announce(kind: SoundBank.Announcement)
+	announceLabel.Text = `<b>{AudioController.announce(kind)}</b>`
+	announceLabel.Visible = true
+	announced.hideAt = os.clock() + ANNOUNCE_SECONDS
+end
+
+-- "Ahead", "Behind" or "Even" for the local player's team.
+local function standing(match: Folder): string
+	local mine = UiKit.myTeam()
+	if not mine then
+		return "Even"
+	end
+	local myScore = match:GetAttribute(`Score_{mine}`) or 0
+	local best = -math.huge
+	for _, team in string.split(tostring(match:GetAttribute("Teams") or ""), ",") do
+		if team ~= "" and team ~= mine then
+			best = math.max(best, (match:GetAttribute(`Score_{team}`) or 0) :: number)
+		end
+	end
+	if best == -math.huge or myScore == best then
+		return "Even"
+	end
+	return if (myScore :: number) > best then "Ahead" else "Behind"
+end
+
+local function updateAnnouncements(match: Folder, phase: string, endsAt: unknown)
+	if os.clock() >= announced.hideAt then
+		announceLabel.Visible = false
+	end
+	if phase ~= announced.phase then
+		if phase == "Live" then
+			announce("MatchStart")
+			announced.oneMinute, announced.lead = false, "Even"
+		elseif phase == "Results" and UiKit.myTeam() then
+			-- Team modes only; Free For All gets its result from the results screen.
+			local final = standing(match)
+			announce(if final == "Ahead" then "Victory" elseif final == "Behind" then "Defeat" else "Draw")
+		end
+		announced.phase = phase
+	end
+	if phase ~= "Live" then
+		return
+	end
+	if not announced.oneMinute and typeof(endsAt) == "number" and endsAt - UiKit.now() <= 60 then
+		announced.oneMinute = true
+		announce("OneMinute")
+	end
+	local now = standing(match)
+	if now ~= announced.lead then
+		if now == "Ahead" then
+			announce("LeadTaken")
+		elseif announced.lead == "Ahead" then
+			announce("LeadLost")
+		end
+		announced.lead = now
+	end
+end
 
 local function coloured(name: string?, team: string?): string
 	if not name then
@@ -117,6 +183,7 @@ local function update(match: Folder)
 	bannerLabel.Text = `Progress is not being saved: {UiKit.escape(
 		tostring(player:GetAttribute("SaveMessage") or "unknown reason")
 	)}`
+	updateAnnouncements(match, phase, endsAt)
 	local clock = os.clock()
 	for index = #feed, 1, -1 do
 		if feed[index].expiresAt <= clock then
@@ -138,6 +205,9 @@ function MatchHud.start()
 	bannerLabel.BackgroundTransparency = 0.2
 	bannerLabel.BackgroundColor3 = Color3.fromRGB(120, 40, 30)
 	bannerLabel.Visible = false
+	announceLabel = UiKit.text(gui, "Announce", UDim2.fromOffset(520, 40), UDim2.new(0.5, -260, 0.3, 0), 30)
+	announceLabel.TextColor3 = UiKit.ACCENT
+	announceLabel.Visible = false
 	feedFrame = Instance.new("Frame")
 	feedFrame.Name = "KillFeed"
 	feedFrame.BackgroundTransparency = 1

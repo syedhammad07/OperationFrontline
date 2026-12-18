@@ -7,17 +7,23 @@
 -- Players pick their two weapons with ChooseWeapon (a temporary picker until
 -- the M6 loadout screen); the choice applies at the next spawn and is mirrored
 -- in the LoadoutPrimary / LoadoutSecondary attributes for the client.
+-- Attachments work the same way (ChooseAttachments, applied at the next
+-- spawn). configFor() gives the weapon as fitted for this life, built by
+-- Attachments.build from the ids alone: the client never sends stats.
+-- Choices last for the session; saving them comes with progression (M5).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local Attachments = require(ReplicatedStorage.Shared.Weapons.Attachments)
 local DefaultLoadout = require(ReplicatedStorage.Shared.Weapons.DefaultLoadout)
 local Loadout = require(ReplicatedStorage.Shared.Weapons.Loadout)
 local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Validate = require(ReplicatedStorage.Shared.Net.Validate)
+local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
 
 local LoadoutService = {}
 
@@ -32,6 +38,8 @@ local MAX_REPLIED_REFUSALS = 3
 type PlayerEntry = {
 	state: Loadout.State,
 	chosen: Loadout.Slots, -- applied at the next spawn
+	chosenAttachments: { [string]: { string } }, -- by weapon id; applied at the next spawn
+	fitted: { [string]: WeaponConfig.Config }, -- this life's weapons, by id
 	lastSequence: number,
 	refusalsInRow: number,
 	lastWarnAt: number,
@@ -43,11 +51,20 @@ local switchListeners: { SwitchListener } = {}
 -- above what a person can do and well below what a spam script sends.
 local limiter = RateLimiter.new({ capacity = 6, refillPerSecond = 4 })
 local chooseLimiter = RateLimiter.new({ capacity = 4, refillPerSecond = 1 })
+-- Cycling through options in the picker sends one call per click.
+local attachmentLimiter = RateLimiter.new({ capacity = 8, refillPerSecond = 2 })
 local equipRemote: RemoteEvent? = nil
 
 -- The same clock clients stamp shots with, so draw times compare directly.
 local function now(): number
 	return Workspace:GetServerTimeNow()
+end
+
+-- This life's fitted weapon, or the plain one if it isn't in the loadout.
+local function lookupFor(entry: PlayerEntry): (id: string) -> WeaponConfig.Config?
+	return function(id: string): WeaponConfig.Config?
+		return entry.fitted[id] or Registry.get(id)
+	end
 end
 
 local function setState(player: Player, entry: PlayerEntry, state: Loadout.State)
@@ -84,7 +101,7 @@ local function onEquipRequest(remote: RemoteEvent, player: Player, rawSlot: unkn
 		end
 	else
 		entry.refusalsInRow = 0
-		setState(player, entry, Loadout.requestSwitch(entry.state, slot, Registry.get, now()))
+		setState(player, entry, Loadout.requestSwitch(entry.state, slot, lookupFor(entry), now()))
 	end
 	entry.lastSequence = math.max(entry.lastSequence, seq)
 	remote:FireClient(player, seq, entry.state.equipped)
@@ -117,19 +134,62 @@ local function onChooseWeapon(player: Player, rawSlot: unknown, rawId: unknown)
 	publishChoice(player, entry.chosen)
 end
 
+-- Attachment choices, validated shape first, then the rules in Attachments.build.
+local function onChooseAttachments(player: Player, rawWeaponId: unknown, rawIds: unknown)
+	local entry = entries[player]
+	local weaponId, ids = Validate.chooseAttachments(rawWeaponId, rawIds)
+	if not entry or not weaponId or not ids then
+		return
+	end
+	if not RateLimiter.tryConsume(attachmentLimiter, tostring(player.UserId), now()) then
+		return
+	end
+	local base = Registry.get(weaponId)
+	if not base or not Attachments.build(base, ids) then
+		return
+	end
+	local chosen = table.clone(entry.chosenAttachments)
+	chosen[weaponId] = table.freeze(table.clone(ids))
+	entry.chosenAttachments = chosen
+	player:SetAttribute(`AttChosen_{weaponId}`, Attachments.encode(ids))
+end
+
+-- Fits this life's two weapons from the attachment choices and mirrors them
+-- for the client's prediction. Attributes for weapons no longer carried are cleared.
+local function fitWeapons(player: Player, entry: PlayerEntry)
+	for id in entry.fitted do
+		player:SetAttribute(`AttActive_{id}`, nil)
+	end
+	local fitted: { [string]: WeaponConfig.Config } = {}
+	for _, id in { entry.chosen.Primary, entry.chosen.Secondary } do
+		local base = Registry.get(id)
+		local ids = entry.chosenAttachments[id] or {}
+		local config = if base then Attachments.build(base, ids) else nil
+		if config then
+			fitted[id] = config
+			player:SetAttribute(`AttActive_{id}`, Attachments.encode(ids))
+		end
+	end
+	entry.fitted = fitted
+end
+
 local function onPlayerAdded(player: Player)
 	local entry: PlayerEntry = {
 		chosen = DefaultLoadout,
+		chosenAttachments = {},
+		fitted = {},
 		state = Loadout.new(DefaultLoadout, Registry.get, now()),
 		lastSequence = 0,
 		refusalsInRow = 0,
 		lastWarnAt = -math.huge,
 	}
 	entries[player] = entry
+	fitWeapons(player, entry)
 	publishChoice(player, entry.chosen)
 	player:SetAttribute(EQUIPPED_ATTRIBUTE, Loadout.equippedId(entry.state))
 	player.CharacterAdded:Connect(function()
-		setState(player, entry, Loadout.new(entry.chosen, Registry.get, now()))
+		fitWeapons(player, entry)
+		setState(player, entry, Loadout.new(entry.chosen, lookupFor(entry), now()))
 		-- Tell the client too: a reply to an older request could otherwise
 		-- arrive after its own respawn reset and leave it on the wrong slot.
 		if equipRemote then
@@ -142,6 +202,7 @@ local function onPlayerRemoving(player: Player)
 	entries[player] = nil
 	RateLimiter.forget(limiter, tostring(player.UserId))
 	RateLimiter.forget(chooseLimiter, tostring(player.UserId))
+	RateLimiter.forget(attachmentLimiter, tostring(player.UserId))
 end
 
 function LoadoutService.start()
@@ -151,6 +212,7 @@ function LoadoutService.start()
 		onEquipRequest(remote, player, slot, sequence)
 	end)
 	Remotes.event("ChooseWeapon").OnServerEvent:Connect(onChooseWeapon)
+	Remotes.event("ChooseAttachments").OnServerEvent:Connect(onChooseAttachments)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	for _, player in Players:GetPlayers() do
@@ -161,6 +223,16 @@ end
 function LoadoutService.get(player: Player): Loadout.State?
 	local entry = entries[player]
 	return if entry then entry.state else nil
+end
+
+-- The weapon as fitted for this life. Every gameplay rule on the server reads
+-- weapons through here, never straight from the registry.
+function LoadoutService.configFor(player: Player, weaponId: string): WeaponConfig.Config?
+	local entry = entries[player]
+	if entry and entry.fitted[weaponId] then
+		return entry.fitted[weaponId]
+	end
+	return Registry.get(weaponId)
 end
 
 function LoadoutService.onSwitched(listener: SwitchListener)

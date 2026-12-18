@@ -3,9 +3,14 @@
 -- geometry plus a "Spawns" folder of invisible parts tagged with a Team
 -- attribute ("Alpha", "Bravo", or none for free-for-all). The match service
 -- asks for the vote choices and loads the winner between matches.
+-- A map with moving parts also registers a runner in RUNNERS, started after
+-- it loads and expected to stop once the map is removed (Heliostat's mirrors).
 
+local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 
+local Heliostat = require(script.Parent.Heliostat)
+local MapKit = require(script.Parent.MapKit)
 local Saltworks = require(script.Parent.Saltworks)
 local VessenQuay = require(script.Parent.VessenQuay)
 
@@ -15,6 +20,7 @@ export type MapModule = {
 	read id: string,
 	read displayName: string,
 	read build: (map: Model) -> (),
+	read lighting: MapKit.Lighting,
 }
 
 export type SpawnPoint = {
@@ -25,7 +31,9 @@ export type SpawnPoint = {
 local MAP_NAME = "Map"
 local SPAWNS_FOLDER = "Spawns"
 
-local MAPS: { MapModule } = { VessenQuay, Saltworks }
+local MAPS: { MapModule } = { VessenQuay, Saltworks, Heliostat }
+-- Maps with moving parts: started after the map loads, stop once it is removed.
+local RUNNERS: { [string]: (map: Model) -> () } = { [Heliostat.id] = Heliostat.run }
 local byId: { [string]: MapModule } = {}
 for _, map in MAPS do
 	byId[map.id] = map
@@ -70,6 +78,23 @@ local function readSpawns(model: Model): { SpawnPoint }
 	return points
 end
 
+local function applyLighting(settings: MapKit.Lighting)
+	Lighting.ClockTime = settings.clockTime
+	Lighting.Brightness = settings.brightness
+	Lighting.OutdoorAmbient = settings.outdoorAmbient
+	Lighting.ColorShift_Top = settings.colorShiftTop
+	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+	if not atmosphere then
+		atmosphere = Instance.new("Atmosphere")
+		atmosphere.Parent = Lighting
+	end
+	local air = atmosphere :: Atmosphere
+	air.Density = settings.atmosphereDensity
+	air.Haze = settings.atmosphereHaze
+	air.Color = settings.atmosphereColor
+	air.Decay = settings.atmosphereDecay
+end
+
 -- Replaces the current map. Returns false (keeping the old map) if building fails.
 function MapService.load(id: string): boolean
 	local map = byId[id]
@@ -92,8 +117,18 @@ function MapService.load(id: string): boolean
 	model:SetAttribute("MapId", id)
 	model:SetAttribute("DisplayName", map.displayName)
 	model.Parent = Workspace
+	applyLighting(map.lighting)
 	currentId = id
 	spawnCache = readSpawns(model)
+	local run = RUNNERS[id]
+	if run then
+		task.spawn(function()
+			local ran, problem = pcall(run, model)
+			if not ran then
+				warn(`[MapService] {id} stopped its moving parts: {problem}`)
+			end
+		end)
+	end
 	return true
 end
 

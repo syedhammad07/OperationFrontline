@@ -19,6 +19,17 @@ local VessenQuay = {}
 
 VessenQuay.id = "VessenQuay"
 VessenQuay.displayName = "Vessen Quay"
+-- Overcast European afternoon: soft light, damp grey air.
+VessenQuay.lighting = {
+	clockTime = 15.5,
+	brightness = 1.6,
+	outdoorAmbient = Color3.fromRGB(120, 124, 132),
+	colorShiftTop = Color3.fromRGB(190, 200, 215),
+	atmosphereDensity = 0.38,
+	atmosphereHaze = 2.2,
+	atmosphereColor = Color3.fromRGB(170, 178, 188),
+	atmosphereDecay = Color3.fromRGB(110, 118, 130),
+} :: MapKit.Lighting
 
 local HALF_X, HALF_Z = 130, 90
 local CANAL_HALF = 12

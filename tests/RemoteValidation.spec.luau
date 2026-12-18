@@ -142,4 +142,36 @@ T.describe("Small remotes", function()
 	end)
 end)
 
+T.describe("Validate.chooseAttachments", function()
+	T.it("accepts a weapon id and up to five attachment ids, or none", function()
+		local id, list = Validate.chooseAttachments("WardenM5", { "RedDot", "Suppressor" })
+		T.equal(id, "WardenM5")
+		T.equal(#(list :: { string }), 2)
+		local _, empty = Validate.chooseAttachments("WardenM5", {})
+		T.equal(#(empty :: { string }), 0)
+	end)
+
+	T.it("refuses wrong types, long or odd strings, padded and oversized lists", function()
+		local bad: { { any } } = {
+			{ 5, {} },
+			{ "", {} },
+			{ string.rep("A", 41), {} },
+			{ "Warden M5", {} },
+			{ "WardenM5", "RedDot" },
+			{ "WardenM5", { 1 } },
+			{ "WardenM5", { "Red Dot" } },
+			{ "WardenM5", { string.rep("A", 25) } },
+			{ "WardenM5", { "A", "B", "C", "D", "E", "F" } },
+			{ "WardenM5", { [1] = "A", [3] = "C" } },
+			{ "WardenM5", { x = "A" } },
+			{ "WardenM5", setmetatable({}, {}) },
+		}
+		for _, args in bad do
+			local id, list = Validate.chooseAttachments(args[1], args[2])
+			T.equal(id, nil)
+			T.equal(list, nil)
+		end
+	end)
+end)
+
 return T.finish()

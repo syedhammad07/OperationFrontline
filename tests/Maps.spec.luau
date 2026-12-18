@@ -1,5 +1,5 @@
 --!strict
--- Builds both grey-box maps outside Studio (Lune's Roblox instances) and
+-- Builds the grey-box maps outside Studio (Lune's Roblox instances) and
 -- checks what can be checked without physics: they build, each team has six
 -- spawn points inside the play area, every spawn stands on ground with room
 -- for a body (no wall or prop overlapping it), and the part count stays modest.
@@ -70,7 +70,10 @@ local function solidParts(map: any): { any }
 	return parts
 end
 
-for _, path in { "src/server/Maps/VessenQuay.luau", "src/server/Maps/Saltworks.luau" } do
+local MAP_PATHS =
+	{ "src/server/Maps/VessenQuay.luau", "src/server/Maps/Saltworks.luau", "src/server/Maps/Heliostat.luau" }
+
+for _, path in MAP_PATHS do
 	local mapModule = loadMap(path)
 	T.describe(`Map {mapModule.displayName}`, function()
 		local map = roblox.Instance.new("Model")
@@ -133,5 +136,86 @@ for _, path in { "src/server/Maps/VessenQuay.luau", "src/server/Maps/Saltworks.l
 		end)
 	end)
 end
+
+-- Heliostat's mirrors move, so spawns are checked against every pose they
+-- pass through, and the rows must really block and open sightlines.
+T.describe("Heliostat mirrors", function()
+	local Heliostat = loadMap("src/server/Maps/Heliostat.luau")
+	local map = roblox.Instance.new("Model")
+	Heliostat.build(map)
+	local mirrors = Heliostat.mirrors(map)
+	local spawnPoints = (map:FindFirstChild("Spawns") :: any):GetChildren()
+
+	T.it("has two groups of mirror rows", function()
+		local groups: { [number]: number } = {}
+		for _, mirror in mirrors do
+			groups[mirror.group] = (groups[mirror.group] or 0) + 1
+		end
+		T.equal((groups[0] or 0) > 10, true)
+		T.equal((groups[1] or 0) > 10, true)
+	end)
+
+	T.it("keeps every spawn outside the whole volume a mirror sweeps", function()
+		local half = Heliostat.PANEL_SIZE / 2
+		local reach = half.Magnitude -- a panel never leaves this sphere around its pivot
+		for _, point in spawnPoints do
+			for _, mirror in mirrors do
+				local distance = (point.CFrame.Position - mirror.pivot).Magnitude
+				if distance <= reach + 3 then
+					error(`spawn at {point.CFrame.Position} is within a mirror's sweep`)
+				end
+			end
+		end
+	end)
+
+	T.it("keeps spawns clear in every pose from standing to flat", function()
+		for step = 0, 10 do
+			Heliostat.setPose(map, step / 10)
+			local solids = solidParts(map)
+			for _, point in spawnPoints do
+				for _, height in BODY_SAMPLE_HEIGHTS do
+					local sample = point.CFrame.Position + roblox.Vector3.new(0, height, 0)
+					for _, part in solids do
+						if inside(part, sample) then
+							error(`pose {step / 10}: spawn overlaps {part:GetFullName()}`)
+						end
+					end
+				end
+			end
+		end
+	end)
+
+	-- Eye height 5: a standing panel covers it, a flat one sits above it.
+	local function blocksEyeLine(mirror: any): boolean
+		return inside(mirror.panel, mirror.pivot + roblox.Vector3.new(0, 5 - mirror.pivot.Y, 0))
+	end
+
+	T.it("closes one group's rows and opens the other's, then swaps", function()
+		for _, tilt in { 0, 1 } do
+			Heliostat.setPose(map, tilt)
+			for _, mirror in mirrors do
+				local standing = if mirror.group == 1 then tilt == 0 else tilt == 1
+				T.equal(blocksEyeLine(mirror), standing)
+			end
+		end
+	end)
+
+	T.it("keeps flat panels above jump height so nobody stands on them", function()
+		Heliostat.setPose(map, 1)
+		for _, mirror in mirrors do
+			if mirror.group == 1 then
+				local panel = mirror.panel
+				local lowest = math.huge
+				for _, corner in { -1, 1 } do
+					local point = panel.CFrame:PointToWorldSpace(
+						roblox.Vector3.new(corner * panel.Size.X / 2, corner * panel.Size.Y / 2, 0)
+					)
+					lowest = math.min(lowest, point.Y)
+				end
+				T.equal(lowest > 6.5, true)
+			end
+		end
+	end)
+end)
 
 return T.finish()

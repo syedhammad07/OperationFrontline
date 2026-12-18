@@ -24,6 +24,7 @@ local config: WeaponConfig.Config = {
 	reserveAmmo = 200,
 	reloadTacticalSeconds = 5.5,
 	reloadEmptySeconds = 6.5,
+	noChamberedRound = true, -- open bolt and a belt: a reload always gives exactly 100
 	adsSeconds = 0.42,
 	drawSeconds = 0.85,
 	sprintToFireSeconds = 0.33,

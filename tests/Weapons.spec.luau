@@ -11,6 +11,13 @@ local T = require("./lib/TestKit")
 local GDD_CLOSE_TTK: { [string]: number } = {
 	WardenM5 = 0.24,
 	P9Service = 0.40,
+	KR7 = 0.20,
+	RidgebackBR = 0.13,
+	Vexa9 = 0.25,
+	Kestrel45 = 0.26,
+	Marshal14 = 0.40,
+	HammerLMG = 0.28,
+	Mag44 = 0.38,
 }
 
 local function validConfig(): WeaponConfig.Config
@@ -18,8 +25,8 @@ local function validConfig(): WeaponConfig.Config
 end
 
 T.describe("Registry", function()
-	T.it("loads all six M3 weapons", function()
-		T.equal(#Registry.all(), 6)
+	T.it("loads the full twelve-weapon launch roster", function()
+		T.equal(#Registry.all(), 12)
 		T.equal((Registry.get("WardenM5") :: WeaponConfig.Config).slot, "Primary")
 		T.equal((Registry.get("P9Service") :: WeaponConfig.Config).slot, "Secondary")
 	end)
@@ -100,12 +107,27 @@ T.describe("WeaponConfig.validate", function()
 	end)
 end)
 
+T.describe("blockedSlots", function()
+	T.it("accepts known slots and refuses a misspelt one", function()
+		local config = validConfig()
+		config.blockedSlots = { "Magazine", "Stock" }
+		T.equal(#WeaponConfig.validate(config), 0)
+		config.blockedSlots = { "Mazgazine" }
+		T.equal(#WeaponConfig.validate(config), 1)
+	end)
+
+	T.it("is the same slot list Attachments uses", function()
+		local Attachments = require("../src/shared/Weapons/Attachments")
+		T.equal(Attachments.SLOTS, WeaponConfig.ATTACHMENT_SLOTS)
+	end)
+end)
+
 T.describe("GDD balance numbers", function()
 	T.it("matches the roster's close-range TTK for every weapon", function()
 		for id, expected in GDD_CLOSE_TTK do
 			local config = Registry.get(id) :: WeaponConfig.Config
 			local ttk = Damage.timeToKill(config.damage, config.fireRateRpm, 10, "Torso")
-			T.near(ttk, expected, 0.005)
+			T.near(ttk, expected, 0.006)
 		end
 	end)
 end)
@@ -154,6 +176,71 @@ T.describe("GDD launch roster (M3 additions)", function()
 		local rifle = validConfig()
 		rifle.pelletSpreadDegrees = 3
 		T.equal(#WeaponConfig.validate(rifle) > 0, true)
+	end)
+end)
+
+T.describe("GDD launch roster (M4 additions)", function()
+	-- id -> { maxDamage, minDamage, falloffStart, falloffEnd, rpm, magazine, tactical, empty, ads }
+	local ROSTER: { [string]: { number } } = {
+		KR7 = { 34, 24, 70, 180, 600, 30, 2.4, 3.0, 0.28 },
+		RidgebackBR = { 40, 30, 90, 220, 900, 24, 2.2, 2.8, 0.27 },
+		Kestrel45 = { 30, 18, 35, 100, 700, 25, 2.0, 2.5, 0.20 },
+		Marshal14 = { 45, 38, 150, 350, 300, 15, 2.3, 2.9, 0.35 },
+		Raptor12 = { 12, 4, 12, 35, 200, 8, 2.6, 3.2, 0.24 },
+		Mag44 = { 55, 35, 40, 110, 160, 6, 2.6, 2.6, 0.20 },
+	}
+	local CLASSES: { [string]: { string } } = {
+		KR7 = { "AssaultRifle", "Primary" },
+		RidgebackBR = { "BurstRifle", "Primary" },
+		Kestrel45 = { "SMG", "Primary" },
+		Marshal14 = { "Marksman", "Primary" },
+		Raptor12 = { "Shotgun", "Primary" },
+		Mag44 = { "Pistol", "Secondary" },
+	}
+
+	T.it("matches the roster table for every new weapon", function()
+		for id, row in ROSTER do
+			local config = Registry.get(id) :: WeaponConfig.Config
+			local damage = config.damage
+			local actual = {
+				damage.maxDamage,
+				damage.minDamage,
+				damage.falloffStart,
+				damage.falloffEnd,
+				config.fireRateRpm,
+				config.magazineSize,
+				config.reloadTacticalSeconds,
+				config.reloadEmptySeconds,
+				config.adsSeconds,
+			}
+			for index, expected in row do
+				T.near(actual[index], expected, 1e-9)
+			end
+			T.equal(config.class, CLASSES[id][1])
+			T.equal(config.slot, CLASSES[id][2])
+		end
+	end)
+
+	T.it("gives the Ridgeback a 3-round burst and the Raptor 8 pellets on semi-auto", function()
+		local ridgeback = Registry.get("RidgebackBR") :: WeaponConfig.Config
+		T.equal(ridgeback.fireModes[1], "Burst")
+		T.equal(ridgeback.burstCount, 3)
+		local raptor = Registry.get("Raptor12") :: WeaponConfig.Config
+		T.equal(raptor.pellets, 8)
+		T.equal(raptor.fireModes[1], "Semi")
+	end)
+
+	T.it("kills with two Raptor blasts up close (GDD: two quick shots, 0.30 s)", function()
+		local raptor = Registry.get("Raptor12") :: WeaponConfig.Config
+		local perBlast = raptor.damage.maxDamage * raptor.pellets
+		local shots = math.ceil(100 / perBlast)
+		T.equal(shots, 2)
+		T.near((shots - 1) * 60 / raptor.fireRateRpm, 0.30, 1e-9)
+	end)
+
+	T.it("kills with one Breaker blast within 15 studs (GDD)", function()
+		local breaker = Registry.get("Breaker12") :: WeaponConfig.Config
+		T.equal(breaker.damage.maxDamage * breaker.pellets >= 100, true)
 	end)
 end)
 

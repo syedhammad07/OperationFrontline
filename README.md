@@ -8,9 +8,10 @@ A modern military multiplayer FPS for Roblox.
 - Milestone 1 status and Studio checklist: [docs/M1_STATUS.md](docs/M1_STATUS.md)
 - Milestone 2 status and Studio checklist: [docs/M2_STATUS.md](docs/M2_STATUS.md)
 - Milestone 3 status and Studio checklist: [docs/M3_STATUS.md](docs/M3_STATUS.md)
+- Milestone 4 status and Studio checklist: [docs/M4_STATUS.md](docs/M4_STATUS.md)
 - Known issues: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)
 
-## Controls (M1–M3)
+## Controls (M1–M4)
 
 | Action | PC | Controller |
 |---|---|---|
@@ -21,11 +22,11 @@ A modern military multiplayer FPS for Roblox.
 | Fire / aim down sights | Left / right mouse | R2 / L2 |
 | Reload / fire mode | R / V | X / D-pad up |
 | Scoreboard (hold) | Tab | — |
-| Choose weapons for next spawn | B (also opens on death) | — |
+| Choose weapons and attachments for next spawn | B (also opens on death) | — |
 
 ## Two ways to play in Studio
 
-- **Match (default):** Team Deathmatch on Vessen Quay or Saltworks, with bots filling empty slots. Progress saves only in a published place with Studio API access turned on; otherwise a red banner says it isn't saving.
+- **Match (default):** Team Deathmatch on Vessen Quay, Saltworks or Heliostat, with bots filling empty slots. Progress saves only in a published place with Studio API access turned on; otherwise a red banner says it isn't saving.
 - **Test range:** set the Workspace attribute `OF_TestRange` to `true` before pressing Play. You get the M1/M2 range with practice dummies and no match.
 
 ## Layout

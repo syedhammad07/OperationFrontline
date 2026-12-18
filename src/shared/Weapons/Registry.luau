@@ -13,6 +13,12 @@ local ALL: { WeaponConfig.Config } = {
 	require("./Data/Halberd338"),
 	require("./Data/Breaker12"),
 	require("./Data/P9Service"),
+	require("./Data/KR7"),
+	require("./Data/RidgebackBR"),
+	require("./Data/Kestrel45"),
+	require("./Data/Marshal14"),
+	require("./Data/Raptor12"),
+	require("./Data/Mag44"),
 }
 
 local byId: { [string]: WeaponConfig.Config } = {}

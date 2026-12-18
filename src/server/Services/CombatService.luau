@@ -23,7 +23,6 @@ local HitValidator = require(ReplicatedStorage.Shared.Combat.HitValidator)
 local HitZones = require(ReplicatedStorage.Shared.Combat.HitZones)
 local Loadout = require(ReplicatedStorage.Shared.Weapons.Loadout)
 local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
-local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Validate = require(ReplicatedStorage.Shared.Net.Validate)
 local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
@@ -37,7 +36,7 @@ local CombatService = {}
 type ShotRecord = {
 	pellets: { HitValidator.Shot }, -- one per pellet; bullets have one
 	landed: { [number]: boolean }, -- pellets that already hit something
-	weaponId: string,
+	config: WeaponConfig.Config, -- the weapon as fitted when it fired
 }
 
 type PlayerCombat = {
@@ -81,10 +80,7 @@ end
 local function limiterFor(config: WeaponConfig.Config): RateLimiter.Limiter
 	local limiter = fireLimiters[config.id]
 	if not limiter then
-		limiter = RateLimiter.new({
-			capacity = FIRE_BURST,
-			refillPerSecond = config.fireRateRpm / 60 * FIRE_RATE_TOLERANCE,
-		})
+		limiter = RateLimiter.new(FireControl.serverBudget(config, FIRE_RATE_TOLERANCE, FIRE_BURST))
 		fireLimiters[config.id] = limiter
 	end
 	return limiter
@@ -110,14 +106,19 @@ local function rememberShot(state: PlayerCombat, shotId: number, record: ShotRec
 	end
 end
 
-local function relayShot(shooter: Player, origin: Vector3, directions: { Vector3 }, weaponId: string)
+local function relayShot(
+	shooter: Player,
+	origin: Vector3,
+	directions: { Vector3 },
+	config: WeaponConfig.Config
+)
 	local relay = remotes.shotRelay
 	if not relay then
 		return
 	end
 	for _, other in Players:GetPlayers() do
 		if other ~= shooter then
-			relay:FireClient(other, shooter, origin, directions, weaponId)
+			relay:FireClient(other, shooter, origin, directions, config.id, config.suppressed == true)
 		end
 	end
 end
@@ -145,7 +146,7 @@ local function onFire(player: Player, ...: unknown)
 	if not loadout or not shooter or shooter.humanoid.Health <= 0 then
 		return
 	end
-	local config = Registry.get(Loadout.equippedId(loadout))
+	local config = LoadoutService.configFor(player, Loadout.equippedId(loadout))
 	if not config then
 		return
 	end
@@ -183,8 +184,8 @@ local function onFire(player: Player, ...: unknown)
 		return reject(player, state, ammoReason or "no ammo")
 	end
 	DamageService.unprotect(shooter.model) -- firing ends spawn protection (GDD)
-	rememberShot(state, id, { pellets = pellets, landed = {}, weaponId = config.id })
-	relayShot(player, payload.origin, payload.directions, config.id)
+	rememberShot(state, id, { pellets = pellets, landed = {}, config = config })
+	relayShot(player, payload.origin, payload.directions, config)
 end
 
 -- Check 4: a straight line from muzzle to hit point. At long range the real
@@ -231,7 +232,7 @@ local function onHit(player: Player, ...: unknown)
 	end
 	local position = payload.position
 	local partOffset = part.Position - target.root.Position
-	local config = Registry.get(record.weaponId) :: WeaponConfig.Config
+	local config = record.config
 	local ok, reason, _, rootAtHit = HitValidator.checkHit({
 		shot = shot,
 		hitPosition = position,
@@ -276,7 +277,7 @@ local function onReload(player: Player, rawAction: unknown)
 	if not RateLimiter.tryConsume(reloadLimiter, tostring(player.UserId), t) then
 		return reject(player, state, "reload rate")
 	end
-	local config = Registry.get(Loadout.equippedId(loadout))
+	local config = LoadoutService.configFor(player, Loadout.equippedId(loadout))
 	if config then
 		-- Apply a reload whose timer already ran out before starting another (review H4).
 		local fire = FireControl.update(fireStateFor(state, config), config, t)
@@ -290,7 +291,7 @@ end
 local function onSwitched(player: Player, previousId: string)
 	local state = combat[player]
 	local fire = state and state.fire[previousId]
-	local config = Registry.get(previousId)
+	local config = LoadoutService.configFor(player, previousId)
 	if state and fire and config then
 		-- A reload that already finished counts; only an unfinished one is cancelled (review H4).
 		state.fire[previousId] = FireControl.cancelReload(FireControl.update(fire, config, now()))

@@ -11,6 +11,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local AudioController = require(script.Parent.Parent.Audio.AudioController)
 local Effects = require(script.Parent.Effects)
 local HitZones = require(ReplicatedStorage.Shared.Combat.HitZones)
 local Hud = require(script.Parent.Parent.UI.Hud)
@@ -61,25 +62,35 @@ end
 local function onLocalHit(id: number, pellet: number, result: RaycastResult)
 	local part = result.Instance
 	local humanoid = humanoidFor(part)
-	Effects.impact(result.Position, result.Normal, humanoid ~= nil)
+	Effects.impact(result.Position, result.Normal, humanoid ~= nil, result.Material)
+	AudioController.impact(result.Material, result.Position, humanoid ~= nil)
 	if not humanoid or humanoid.Health <= 0 or isTeammate(humanoid) then
 		return
 	end
 	if hitRemote then
 		hitRemote:FireServer(id, pellet, part, result.Position)
 	end
-	Hud.hitMarker(if HitZones.forPartName(part.Name) == "Head" then "Head" else "Body")
+	local kind = if HitZones.forPartName(part.Name) == "Head" then "Head" else "Body"
+	Hud.hitMarker(kind)
+	AudioController.hit(kind)
 end
 
 local function onConfirm(_: unknown, _: unknown, _: unknown, killed: unknown)
 	if killed == true then
 		Hud.hitMarker("Kill")
+		AudioController.hit("Kill")
 	end
 end
 
 local MAX_RELAY_PELLETS = 12
 
-local function onRelay(shooter: unknown, origin: unknown, directions: unknown, weaponId: unknown)
+local function onRelay(
+	shooter: unknown,
+	origin: unknown,
+	directions: unknown,
+	weaponId: unknown,
+	suppressed: unknown
+)
 	if typeof(origin) ~= "Vector3" or typeof(directions) ~= "table" or typeof(weaponId) ~= "string" then
 		return
 	end
@@ -87,6 +98,7 @@ local function onRelay(shooter: unknown, origin: unknown, directions: unknown, w
 	if not config then
 		return
 	end
+	AudioController.shot({ id = config.id, class = config.class, suppressed = suppressed == true }, origin)
 	local ignore: { Instance } = {}
 	if typeof(shooter) == "Instance" and shooter:IsA("Player") then
 		local character = shooter.Character
@@ -108,7 +120,9 @@ local function onRelay(shooter: unknown, origin: unknown, directions: unknown, w
 				maxRange = config.maxRange,
 				ignore = ignore,
 				onHit = function(result: RaycastResult)
-					Effects.impact(result.Position, result.Normal, humanoidFor(result.Instance) ~= nil)
+					local onCharacter = humanoidFor(result.Instance) ~= nil
+					Effects.impact(result.Position, result.Normal, onCharacter, result.Material)
+					AudioController.impact(result.Material, result.Position, onCharacter)
 				end,
 			})
 		end
@@ -148,8 +162,13 @@ function Shooting.fire(config: WeaponConfig.Config, spreadDegrees: number): Vect
 	end
 	local muzzle = ViewModel.muzzlePosition()
 	if muzzle then
-		Effects.muzzleFlash(muzzle, directions[1])
+		local style = if config.suppressed
+			then "Suppressed"
+			elseif config.flashHidden then "Hidden"
+			else "Normal"
+		Effects.muzzleFlash(muzzle, directions[1], style)
 	end
+	AudioController.shot(config, nil)
 	for pellet, direction in directions do
 		Projectiles.fire({
 			origin = origin,

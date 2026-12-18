@@ -16,6 +16,17 @@ local Saltworks = {}
 
 Saltworks.id = "Saltworks"
 Saltworks.displayName = "Saltworks"
+-- Harsh coastal noon: bright sun through salt haze.
+Saltworks.lighting = {
+	clockTime = 12.5,
+	brightness = 2.6,
+	outdoorAmbient = Color3.fromRGB(150, 142, 128),
+	colorShiftTop = Color3.fromRGB(255, 240, 210),
+	atmosphereDensity = 0.32,
+	atmosphereHaze = 2.6,
+	atmosphereColor = Color3.fromRGB(225, 212, 188),
+	atmosphereDecay = Color3.fromRGB(170, 150, 120),
+} :: MapKit.Lighting
 
 local HALF_X, HALF_Z = 140, 100
 local TRENCH_X = -128 -- the trench runs from the west edge to here
