@@ -122,7 +122,7 @@ local function onKillFeed(
 	local weapon = if typeof(weaponId) == "string" then Registry.get(weaponId) else nil
 	local how = if weapon then weapon.displayName else "died"
 	if headshot == true then
-		how ..= " ✛"
+		how ..= " · HS" -- Gotham has no glyph for ✛ (shows a box; Studio, 2026-12-19)
 	end
 	local killerText = if typeof(killerName) == "string"
 		then coloured(killerName, if typeof(killerTeam) == "string" then killerTeam else nil) .. "  "
@@ -200,7 +200,8 @@ function MatchHud.start()
 	topLabel = UiKit.text(gui, "Top", UDim2.fromOffset(520, 30), UDim2.new(0.5, -260, 0, 12), 22)
 	phaseLabel = UiKit.text(gui, "Phase", UDim2.fromOffset(520, 24), UDim2.new(0.5, -260, 0, 44), 16)
 	phaseLabel.TextColor3 = UiKit.ACCENT
-	centreLabel = UiKit.text(gui, "Centre", UDim2.fromOffset(520, 28), UDim2.new(0.5, -260, 0.62, 0), 20)
+	-- Low on the screen, so the weapon picker (opened on death) does not cover the respawn countdown.
+	centreLabel = UiKit.text(gui, "Centre", UDim2.fromOffset(520, 28), UDim2.new(0.5, -260, 1, -72), 20)
 	bannerLabel = UiKit.text(gui, "SaveBanner", UDim2.new(1, 0, 0, 26), UDim2.new(0, 0, 1, -30), 15)
 	bannerLabel.BackgroundTransparency = 0.2
 	bannerLabel.BackgroundColor3 = Color3.fromRGB(120, 40, 30)

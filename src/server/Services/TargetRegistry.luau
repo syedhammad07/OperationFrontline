@@ -29,6 +29,7 @@ type Listener = (target: Target) -> ()
 
 local HISTORY_SECONDS = 1.2 -- the GDD's ~1 s of rewind, plus margin for the newest hit
 local TEAM_ATTRIBUTE = "Team" -- set on bot and dummy models; players use Player.Team
+local CHARACTER_WAIT_SECONDS = 10
 local targets: { [Model]: Target } = {}
 local listeners: { Listener } = {}
 
@@ -61,6 +62,10 @@ function TargetRegistry.all(): { Target }
 end
 
 function TargetRegistry.register(model: Model, player: Player?, id: string?): Target?
+	local existing = targets[model]
+	if existing then
+		return existing -- once per model, so listeners never hook the same life twice
+	end
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	local root = model:FindFirstChild("HumanoidRootPart")
 	if not humanoid or not root or not root:IsA("BasePart") then
@@ -117,11 +122,31 @@ local function recordAll()
 	end
 end
 
+-- CharacterAdded fires before Roblox parents the character to Workspace, so
+-- wait for that (Studio play test, 2026-12-19: Parent was still nil after the
+-- Humanoid and root were found, and players were never registered).
+local function inWorkspaceSoon(character: Model): boolean
+	local deadline = os.clock() + CHARACTER_WAIT_SECONDS
+	while not character:IsDescendantOf(Workspace) do
+		if os.clock() > deadline then
+			return false
+		end
+		task.wait()
+	end
+	return true
+end
+
 local function watchPlayer(player: Player)
 	local function onCharacter(character: Model)
-		character:WaitForChild("Humanoid", 10)
-		character:WaitForChild("HumanoidRootPart", 10)
-		if character.Parent then
+		character:WaitForChild("Humanoid", CHARACTER_WAIT_SECONDS)
+		character:WaitForChild("HumanoidRootPart", CHARACTER_WAIT_SECONDS)
+		if not inWorkspaceSoon(character) then
+			if player.Character == character then
+				warn(`[TargetRegistry] {player.Name}'s character never reached Workspace; not registered`)
+			end
+			return
+		end
+		if player.Character == character then
 			TargetRegistry.register(character, player)
 		end
 	end

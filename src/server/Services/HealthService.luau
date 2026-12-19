@@ -15,11 +15,19 @@ local HealthService = {}
 
 local DEFAULT_REGEN_SCRIPT = "Health"
 
-local function removeDefaultRegen(target: TargetRegistry.Target)
-	local script = target.model:FindFirstChild(DEFAULT_REGEN_SCRIPT)
-	if script and script:IsA("BaseScript") then
-		script:Destroy()
+local function destroyIfDefaultRegen(child: Instance)
+	if child.Name == DEFAULT_REGEN_SCRIPT and child:IsA("BaseScript") then
+		child:Destroy()
 	end
+end
+
+-- Roblox may add the script after the character is registered, so watch for it too.
+local function removeDefaultRegen(target: TargetRegistry.Target)
+	local existing = target.model:FindFirstChild(DEFAULT_REGEN_SCRIPT)
+	if existing then
+		destroyIfDefaultRegen(existing)
+	end
+	target.model.ChildAdded:Connect(destroyIfDefaultRegen)
 end
 
 local function regenerate(dt: number)

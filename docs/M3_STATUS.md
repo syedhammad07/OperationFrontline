@@ -69,7 +69,7 @@ Accepted and logged: KI-026 to KI-034.
 
 1. Play (F5). Output shows `server ready` and `client ready` with no errors. You're on Alpha or Bravo, and 11 bots appear: 5 on your team, 6 on the other.
 2. The top bar shows WARM-UP and counts down 15 s; then everyone respawns and the 10:00 match clock starts.
-3. Kill an enemy bot: the kill feed shows it, your team's score goes up, and Tab shows your kill on the scoreboard. A headshot shows ✛.
+3. Kill an enemy bot: the kill feed shows it, your team's score goes up, and Tab shows your kill on the scoreboard. A headshot shows "· HS" after the weapon.
 4. Shoot an ally bot: no damage. Shoot an enemy within 1.5 s of its spawn: no damage, unless it has fired.
 5. Die: a 5 s countdown shows and the weapon picker opens. Choose Breaker 12; your next spawn has it. Each pellet that hits counts.
 6. Take damage, then wait 5 s: health refills at 20 a second.
