@@ -1,0 +1,226 @@
+--!strict
+-- The player-facing side of progression (docs/M5_DESIGN.md):
+--   * UnlockWeapon: spend Merits to unlock a gun before its level;
+--   * OpenCrate: open a free supply crate (odds in Shared/Progression/Rewards);
+--   * EquipCosmetic: put an owned skin on a gun, or wear an owned outfit;
+--   * Robux Merit packs (developer products, Shared/Progression/MeritPacks);
+--   * the equipped outfit on every spawned character: uniform colours on the
+--     body, the player's clothing removed, and a team-colour armband.
+-- Every request is shape-checked (Validate), rate limited and then decided by
+-- Career against the server's copy of the profile; the client only asks.
+
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Career = require(ReplicatedStorage.Shared.Progression.Career)
+local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
+local MeritPacks = require(ReplicatedStorage.Shared.Progression.MeritPacks)
+local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
+local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local Validate = require(ReplicatedStorage.Shared.Net.Validate)
+
+local ProgressionService = require(script.Parent.ProgressionService)
+
+local CareerService = {}
+
+local ARMBAND_NAME = "Armband"
+local CLOTHING_CLASSES = { "Shirt", "Pants", "ShirtGraphic" }
+
+local unlockLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 0.5 })
+local crateLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 1 })
+local equipLimiter = RateLimiter.new({ capacity = 8, refillPerSecond = 2 })
+local rng = Random.new()
+local remotes: { unlock: RemoteEvent?, crate: RemoteEvent?, equip: RemoteEvent? } = {}
+
+local function allowed(limiter: RateLimiter.Limiter, player: Player): boolean
+	return RateLimiter.tryConsume(limiter, tostring(player.UserId), Workspace:GetServerTimeNow())
+end
+
+local function rgb(triple: { number }): Color3
+	return Color3.fromRGB(triple[1], triple[2], triple[3])
+end
+
+-- Outfits -------------------------------------------------------------------
+
+local function outfitFor(player: Player): Catalog.Item
+	local profile = ProgressionService.profile(player)
+	local id = if profile then profile.equipped.outfit else Catalog.DEFAULT_OUTFIT
+	return Catalog.get("Outfit", id) or Catalog.get("Outfit", Catalog.DEFAULT_OUTFIT) :: Catalog.Item
+end
+
+local function isClothing(instance: Instance): boolean
+	for _, class in CLOTHING_CLASSES do
+		if instance:IsA(class) then
+			return true
+		end
+	end
+	return false
+end
+
+local function paintBody(character: Model, outfit: Catalog.Item)
+	local colors = character:FindFirstChildOfClass("BodyColors")
+	if not colors then
+		colors = Instance.new("BodyColors")
+		colors.Parent = character
+	end
+	local body = colors :: BodyColors
+	local shirt, pants = rgb(outfit.colors.shirt), rgb(outfit.colors.pants)
+	body.TorsoColor3 = shirt
+	body.LeftArmColor3 = shirt
+	body.RightArmColor3 = shirt
+	body.LeftLegColor3 = pants
+	body.RightLegColor3 = pants
+end
+
+-- A thin band on the left upper arm in the team's colour, so teams read at a
+-- glance whatever the outfit. It never collides and raycasts pass through it.
+local function fitArmband(player: Player, character: Model)
+	local old = character:FindFirstChild(ARMBAND_NAME)
+	if old then
+		old:Destroy()
+	end
+	local arm = character:FindFirstChild("LeftUpperArm") or character:FindFirstChild("Left Arm")
+	if not arm or not arm:IsA("BasePart") then
+		return
+	end
+	local band = Instance.new("Part")
+	band.Name = ARMBAND_NAME
+	band.Size = Vector3.new(arm.Size.X * 1.08, arm.Size.Y * 0.22, arm.Size.Z * 1.08)
+	band.Color = if player.Team then player.TeamColor.Color else Color3.new(1, 1, 1)
+	band.Material = Enum.Material.Fabric
+	band.CanCollide = false
+	band.CanQuery = false
+	band.CanTouch = false
+	band.Massless = true
+	band.CastShadow = false
+	band.CFrame = arm.CFrame * CFrame.new(0, arm.Size.Y * 0.18, 0)
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = arm
+	weld.Part1 = band
+	weld.Parent = band
+	band.Parent = character
+end
+
+local function dressCharacter(player: Player, character: Model)
+	local outfit = outfitFor(player)
+	for _, child in character:GetChildren() do
+		if isClothing(child) then
+			child:Destroy()
+		end
+	end
+	paintBody(character, outfit)
+	fitArmband(player, character)
+end
+
+local function onCharacterAdded(player: Player, character: Model)
+	-- The avatar's clothing and body colours can arrive after the character.
+	character.ChildAdded:Connect(function(child)
+		if isClothing(child) then
+			task.defer(child.Destroy, child)
+		elseif child:IsA("BodyColors") then
+			task.defer(paintBody, character, outfitFor(player))
+		end
+	end)
+	dressCharacter(player, character)
+end
+
+-- Requests ------------------------------------------------------------------
+
+local function onUnlockWeapon(player: Player, rawWeaponId: unknown)
+	local weaponId = Validate.unlockWeapon(rawWeaponId)
+	local remote = remotes.unlock
+	if not weaponId or not remote or not allowed(unlockLimiter, player) then
+		return
+	end
+	local ok, message = ProgressionService.update(player, function(profile)
+		return Career.unlockWeapon(profile, weaponId)
+	end)
+	remote:FireClient(player, weaponId, ok, message)
+end
+
+local function onOpenCrate(player: Player)
+	local remote = remotes.crate
+	if not remote or not allowed(crateLimiter, player) then
+		return
+	end
+	local result: Career.CrateResult? = nil
+	local rarityRoll, itemRoll = rng:NextNumber(), rng:NextNumber()
+	local ok, message = ProgressionService.update(player, function(profile)
+		local updated, opened = Career.openCrate(profile, rarityRoll, itemRoll)
+		result = opened
+		return updated, if updated then nil else "no crates to open"
+	end)
+	remote:FireClient(player, if ok then result else nil, message)
+end
+
+local function onEquipCosmetic(player: Player, rawKind: unknown, rawId: unknown, rawWeaponId: unknown)
+	local kind, id, weaponId = Validate.equipCosmetic(rawKind, rawId, rawWeaponId)
+	local remote = remotes.equip
+	if not kind or not id or not remote or not allowed(equipLimiter, player) then
+		return
+	end
+	local ok, message = ProgressionService.update(player, function(profile)
+		local updated = if kind == "Outfit"
+			then Career.equipOutfit(profile, id)
+			else Career.equipSkin(profile, weaponId :: string, if id == "" then nil else id)
+		return updated, if updated then nil else "you don't own that yet"
+	end)
+	remote:FireClient(player, ok, message)
+	if ok and kind == "Outfit" and player.Character then
+		dressCharacter(player, player.Character)
+	end
+end
+
+-- Robux ---------------------------------------------------------------------
+
+local function processReceipt(info: { [string]: any }): Enum.ProductPurchaseDecision
+	local pack = MeritPacks.forProduct(info.ProductId)
+	local player = Players:GetPlayerByUserId(info.PlayerId)
+	if not pack or not player then
+		return Enum.ProductPurchaseDecision.NotProcessedYet -- retried when they rejoin
+	end
+	return ProgressionService.grantPurchase(player, tostring(info.PurchaseId), pack.merits)
+end
+
+-- Players -------------------------------------------------------------------
+
+local function onPlayerAdded(player: Player)
+	player.CharacterAdded:Connect(function(character)
+		onCharacterAdded(player, character)
+	end)
+	if player.Character then
+		onCharacterAdded(player, player.Character)
+	end
+end
+
+local function onPlayerRemoving(player: Player)
+	local key = tostring(player.UserId)
+	RateLimiter.forget(unlockLimiter, key)
+	RateLimiter.forget(crateLimiter, key)
+	RateLimiter.forget(equipLimiter, key)
+end
+
+function CareerService.start()
+	remotes.unlock = Remotes.event("UnlockWeapon")
+	remotes.crate = Remotes.event("OpenCrate")
+	remotes.equip = Remotes.event("EquipCosmetic")
+	Remotes.event("UnlockWeapon").OnServerEvent:Connect(onUnlockWeapon)
+	Remotes.event("OpenCrate").OnServerEvent:Connect(onOpenCrate)
+	Remotes.event("EquipCosmetic").OnServerEvent:Connect(onEquipCosmetic)
+	MarketplaceService.ProcessReceipt = processReceipt
+	-- The profile can load after the first spawn; dress again once it has.
+	ProgressionService.onLoaded(function(player)
+		if player.Character then
+			dressCharacter(player, player.Character)
+		end
+	end)
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		onPlayerAdded(player)
+	end
+end
+
+return CareerService

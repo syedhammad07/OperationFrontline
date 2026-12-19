@@ -134,10 +134,18 @@ end
 
 export type WeaponLike = { read id: string, read class: string, read suppressed: boolean? }
 
+-- Fixed pitches for weapons whose id nudge lands on another weapon's voice.
+local PITCH_OVERRIDE: { [string]: number } = {
+	Twinbore10 = 1.56, -- between the Breaker and the Bastion
+	Tribune762 = 2.7, -- deeper than the other rifles: full-power rounds
+	WispPDW = 4.1, -- between the Kestrel and the Hornet
+}
+
 -- The weapon's voice: base pitch and loudness of its main report.
 function SoundBank.identity(weapon: WeaponLike): Identity
 	local voice = CLASS_VOICE[weapon.class] or CLASS_VOICE.AssaultRifle
-	return { pitch = voice.pitch + nudge(weapon.id), volume = voice.volume }
+	local pitch = PITCH_OVERRIDE[weapon.id] or voice.pitch + nudge(weapon.id)
+	return { pitch = pitch, volume = voice.volume }
 end
 
 -- Layers for one shot heard from `distance` studs: close shots get the

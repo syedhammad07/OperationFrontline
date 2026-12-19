@@ -1,0 +1,297 @@
+--!strict
+-- The progression rules applied to a profile (docs/M5_DESIGN.md): finishing a
+-- match pays Merits, crate progress, level rewards and challenge cosmetics;
+-- Merits unlock guns early; purchases are granted once per receipt; crates
+-- open into cosmetics; equipping checks ownership. Pure: the server calls
+-- these and saves the result, the client calls the read-only checks to show
+-- locks, and the tests call all of it.
+
+local Catalog = require("../Cosmetics/Catalog")
+local Profile = require("./Profile")
+local Rewards = require("./Rewards")
+local Unlocks = require("./Unlocks")
+local Xp = require("./Xp")
+
+local Career = {}
+
+export type Grants = {
+	levelsGained: number,
+	merits: number,
+	crates: number,
+	items: { string }, -- ownership keys newly owned
+	guns: { string }, -- guns newly unlocked by level
+}
+
+export type CrateResult = {
+	item: string, -- ownership key
+	rarity: Catalog.Rarity,
+	duplicate: boolean,
+	merits: number, -- paid instead of a duplicate
+}
+
+local function noGrants(): Grants
+	return { levelsGained = 0, merits = 0, crates = 0, items = {}, guns = {} }
+end
+
+-- Read-only checks ----------------------------------------------------------
+
+function Career.level(profile: Profile.Profile): number
+	return (Xp.levelFor(profile.xp))
+end
+
+function Career.weaponXp(profile: Profile.Profile, weaponId: string): number
+	local stats = Profile.weapon(profile, weaponId)
+	return Unlocks.weaponXp(stats.kills, stats.headshots)
+end
+
+function Career.weaponLevel(profile: Profile.Profile, weaponId: string): number
+	return (Unlocks.weaponLevelFor(Career.weaponXp(profile, weaponId)))
+end
+
+function Career.canUseWeapon(profile: Profile.Profile, weaponId: string): boolean
+	return Unlocks.isWeaponUnlocked(Career.level(profile), profile.purchased, weaponId)
+end
+
+-- The ids in `ids` this profile has unlocked on this gun, in order.
+function Career.allowedAttachments(profile: Profile.Profile, weaponId: string, ids: { string }): { string }
+	local level = Career.weaponLevel(profile, weaponId)
+	local out = {}
+	for _, id in ids do
+		if Unlocks.isAttachmentUnlocked(level, id) then
+			table.insert(out, id)
+		end
+	end
+	return out
+end
+
+function Career.owns(profile: Profile.Profile, key: string): boolean
+	return table.find(profile.owned, key) ~= nil
+end
+
+function Career.ownsSkin(profile: Profile.Profile, weaponId: string, skinId: string): boolean
+	return Career.owns(profile, Catalog.key("Skin", skinId))
+		or Career.owns(profile, Catalog.key("Skin", skinId, weaponId))
+end
+
+function Career.ownsOutfit(profile: Profile.Profile, outfitId: string): boolean
+	return Career.owns(profile, Catalog.key("Outfit", outfitId))
+end
+
+-- Rewards -------------------------------------------------------------------
+
+local function addOwned(updated: any, key: string, grants: Grants)
+	if not table.find(updated.owned, key) then
+		table.insert(updated.owned, key)
+		table.insert(grants.items, key)
+	end
+end
+
+local function grantLevels(updated: any, grants: Grants)
+	local level = Xp.levelFor(updated.xp)
+	if level <= updated.rewardedLevel then
+		return
+	end
+	local earned = Rewards.forLevels(updated.rewardedLevel, level)
+	updated.merits += earned.merits
+	updated.crates += earned.crates
+	grants.merits += earned.merits
+	grants.crates += earned.crates
+	grants.levelsGained += level - updated.rewardedLevel
+	for _, key in earned.items do
+		addOwned(updated, key, grants)
+	end
+	for gained = updated.rewardedLevel + 1, level do
+		for _, id in Unlocks.gunsAt(gained) do
+			table.insert(grants.guns, id)
+		end
+	end
+	updated.rewardedLevel = level
+end
+
+local function grantChallenges(updated: any, grants: Grants)
+	local weaponIds = {}
+	for weaponId in updated.weapons do
+		table.insert(weaponIds, weaponId)
+	end
+	table.sort(weaponIds)
+	for _, weaponId in weaponIds do
+		local stats = updated.weapons[weaponId]
+		for _, challenge in Rewards.CAMO do
+			if Rewards.met(challenge.goal, stats) then
+				addOwned(updated, Catalog.key("Skin", challenge.item, weaponId), grants)
+			end
+		end
+	end
+	local career = {
+		kills = updated.kills,
+		headshots = updated.headshots,
+		wins = updated.wins,
+		accurateMatches = updated.accurateMatches,
+	}
+	for _, challenge in Rewards.CAREER do
+		if Rewards.met(challenge.goal, career) then
+			addOwned(updated, Catalog.key("Outfit", challenge.item), grants)
+		end
+	end
+end
+
+local function grantAll(updated: any, grants: Grants)
+	grantLevels(updated, grants)
+	grantChallenges(updated, grants)
+end
+
+-- Adds a finished match and everything it earns.
+function Career.finishMatch(
+	profile: Profile.Profile,
+	summary: Profile.MatchSummary
+): (Profile.Profile, Grants)
+	local grants = noGrants()
+	local afterMatch = Profile.applyMatch(profile, summary)
+	local updated = Profile.edit(afterMatch, function(u)
+		local merits = Rewards.meritsForMatch(summary.xp)
+		u.merits += merits
+		grants.merits += merits
+		u.crateProgress += 1
+		if u.crateProgress >= Rewards.MATCHES_PER_CRATE then
+			u.crateProgress -= Rewards.MATCHES_PER_CRATE
+			u.crates += 1
+			grants.crates += 1
+		end
+		if Rewards.isAccurate(summary.shotsFired or 0, summary.shotsHit or 0) then
+			u.accurateMatches += 1
+		end
+		grantAll(u, grants)
+	end)
+	return updated, grants
+end
+
+-- Studio-only test grants (docs/M5_DESIGN.md, Testing in Studio). The server
+-- refuses to call this outside Studio.
+function Career.devGrant(
+	profile: Profile.Profile,
+	xp: number,
+	merits: number,
+	weaponId: string?,
+	kills: number?
+): (Profile.Profile, Grants)
+	local grants = noGrants()
+	local updated = Profile.edit(profile, function(u)
+		u.xp += math.max(0, xp)
+		u.merits += math.max(0, merits)
+		if weaponId and kills and kills > 0 then
+			local stats = u.weapons[weaponId] or { kills = 0, headshots = 0, shotsFired = 0, shotsHit = 0 }
+			stats.kills += kills
+			u.weapons[weaponId] = stats
+		end
+		grantAll(u, grants)
+	end)
+	return updated, grants
+end
+
+-- Spending and buying -------------------------------------------------------
+
+-- Unlocks a gun before its level for Merits. Returns nil and a reason when it
+-- can't: unknown gun, already usable, or too few Merits.
+function Career.unlockWeapon(profile: Profile.Profile, weaponId: string): (Profile.Profile?, string?)
+	local price = Unlocks.meritPrice(weaponId)
+	if not price then
+		return nil, "that gun can't be unlocked with Merits"
+	end
+	if Career.canUseWeapon(profile, weaponId) then
+		return nil, "already unlocked"
+	end
+	if profile.merits < price then
+		return nil, `needs {price} Merits`
+	end
+	return Profile.edit(profile, function(u)
+		u.merits -= price
+		table.insert(u.purchased, weaponId)
+	end),
+		nil
+end
+
+-- Grants a Merit pack once per purchase id. The second value is true when the
+-- purchase was already granted (Roblox retries until told it went through).
+function Career.grantPurchase(
+	profile: Profile.Profile,
+	receiptId: string,
+	merits: number
+): (Profile.Profile, boolean)
+	if table.find(profile.receipts, receiptId) then
+		return profile, true
+	end
+	return Profile.edit(profile, function(u)
+		u.merits += merits
+		table.insert(u.receipts, receiptId)
+		while #u.receipts > Profile.RECEIPT_LIMIT do
+			table.remove(u.receipts, 1)
+		end
+	end),
+		false
+end
+
+-- Opens one crate with two rolls in [0, 1): one picks the rarity by the
+-- published odds, the other the item within it. A duplicate pays Merits.
+function Career.openCrate(
+	profile: Profile.Profile,
+	rarityRoll: number,
+	itemRoll: number
+): (Profile.Profile?, CrateResult?)
+	if profile.crates < 1 then
+		return nil, nil
+	end
+	local rarity = Rewards.rarityFor(rarityRoll)
+	local pool = Rewards.cratePool(rarity)
+	if #pool == 0 then
+		return nil, nil
+	end
+	local key = pool[math.clamp(math.floor(itemRoll * #pool) + 1, 1, #pool)]
+	local duplicate = Career.owns(profile, key)
+	local merits = if duplicate then Rewards.DUPLICATE_MERITS[rarity] else 0
+	local updated = Profile.edit(profile, function(u)
+		u.crates -= 1
+		u.merits += merits
+		if not duplicate then
+			table.insert(u.owned, key)
+		end
+	end)
+	return updated, { item = key, rarity = rarity, duplicate = duplicate, merits = merits }
+end
+
+-- Equipping and the saved loadout ------------------------------------------
+
+-- Puts an owned skin on a gun; nil skinId goes back to the plain finish.
+function Career.equipSkin(profile: Profile.Profile, weaponId: string, skinId: string?): Profile.Profile?
+	if skinId and (not Catalog.get("Skin", skinId) or not Career.ownsSkin(profile, weaponId, skinId)) then
+		return nil
+	end
+	return Profile.edit(profile, function(u)
+		u.equipped.skins[weaponId] = skinId
+	end)
+end
+
+function Career.equipOutfit(profile: Profile.Profile, outfitId: string): Profile.Profile?
+	if not Catalog.get("Outfit", outfitId) or not Career.ownsOutfit(profile, outfitId) then
+		return nil
+	end
+	return Profile.edit(profile, function(u)
+		u.equipped.outfit = outfitId
+	end)
+end
+
+function Career.saveLoadout(
+	profile: Profile.Profile,
+	primary: string,
+	secondary: string,
+	attachments: { [string]: { string } }
+): Profile.Profile
+	return Profile.edit(profile, function(u)
+		u.loadout = {
+			primary = primary,
+			secondary = secondary,
+			attachments = Profile.deepCopy(attachments),
+		}
+	end)
+end
+
+return Career

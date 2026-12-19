@@ -12,14 +12,24 @@
 --     because data stores need a published place with API access);
 --   * corrupt or newer data is never overwritten;
 --   * one backup copy per player per day, in a separate store.
--- Profile maths (totals, history, schema) lives in Shared/Progression/Profile.
+-- Profile maths (totals, history, schema) lives in Shared/Progression/Profile;
+-- the progression rules (rewards, unlocks, crates, purchases) in Career. Other
+-- services change a profile only through update() and grantPurchase(), and
+-- every change is sent to the player's client (ProfileSync).
+-- In Studio, Workspace attributes grant test progress (docs/M5_DESIGN.md):
+-- OF_DevXp, OF_DevMerits, OF_DevCrates (numbers) and OF_DevWeaponKills
+-- ("KR7:150"); each is applied to every player and then cleared.
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Career = require(ReplicatedStorage.Shared.Progression.Career)
 local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
+local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
+local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local SessionLock = require(ReplicatedStorage.Shared.Progression.SessionLock)
 local Xp = require(ReplicatedStorage.Shared.Progression.Xp)
 
@@ -33,6 +43,9 @@ local SAVE_ATTEMPTS = 3
 local RELEASE_ATTEMPTS = 6 -- the last chance to keep this session's XP
 local SAVE_QUEUE_POLL_SECONDS = 0.1
 local SHUTDOWN_WAIT_SECONDS = 25
+local DEV_ATTRIBUTES = { "OF_DevXp", "OF_DevMerits", "OF_DevCrates", "OF_DevWeaponKills" }
+
+type LoadedListener = (player: Player, profile: Profile.Profile) -> ()
 
 type Session = {
 	profile: Profile.Profile,
@@ -51,9 +64,19 @@ local activeLoads = 0 -- loads in flight; one that lands during shutdown release
 local store: DataStore? = nil
 local backupStore: DataStore? = nil
 local storeProblem: string? = nil
+local loadedListeners: { LoadedListener } = {}
+local syncRemote: RemoteEvent? = nil
+local syncLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 0.5 })
 
 local function keyFor(player: Player): string
 	return `u_{player.UserId}`
+end
+
+-- The player's own profile for their client; purchase ids stay on the server.
+local function snapshot(profile: Profile.Profile): { [string]: any }
+	local stored = Profile.toStored(profile)
+	stored.receipts = nil
+	return stored
 end
 
 local function publishProgress(player: Player, profile: Profile.Profile)
@@ -62,6 +85,17 @@ local function publishProgress(player: Player, profile: Profile.Profile)
 	player:SetAttribute("Level", level)
 	player:SetAttribute("LevelXp", into)
 	player:SetAttribute("LevelXpNeeded", needed)
+	player:SetAttribute("Merits", profile.merits)
+	player:SetAttribute("Crates", profile.crates)
+	if syncRemote and player.Parent == Players then
+		syncRemote:FireClient(player, snapshot(profile))
+	end
+end
+
+local function notifyLoaded(player: Player, profile: Profile.Profile)
+	for _, listener in loadedListeners do
+		task.spawn(listener, player, profile)
+	end
 end
 
 -- The client shows a banner while SaveStatus is "Off".
@@ -121,19 +155,20 @@ end
 
 local function applyPending(player: Player, session: Session)
 	for _, summary in session.pending do
-		session.profile = Profile.applyMatch(session.profile, summary)
+		session.profile = Career.finishMatch(session.profile, summary)
 		session.dirty = true
 	end
 	table.clear(session.pending)
 	publishProgress(player, session.profile)
 end
 
-local save: (Player, Session, boolean) -> ()
+local save: (Player, Session, boolean) -> boolean
 
 local function loadWithRetries(player: Player, session: Session)
 	if not store then
 		disableSaving(player, session, storeProblem or "data store unavailable")
 		applyPending(player, session)
+		notifyLoaded(player, session.profile)
 		return
 	end
 	local lastProblem = "unknown error"
@@ -153,6 +188,7 @@ local function loadWithRetries(player: Player, session: Session)
 			end
 			player:SetAttribute("SaveStatus", "On")
 			applyPending(player, session)
+			notifyLoaded(player, session.profile)
 			task.spawn(backup, player, profile)
 			return
 		end
@@ -163,6 +199,7 @@ local function loadWithRetries(player: Player, session: Session)
 	end
 	disableSaving(player, session, lastProblem)
 	applyPending(player, session)
+	notifyLoaded(player, session.profile)
 end
 
 local function load(player: Player, session: Session)
@@ -203,23 +240,26 @@ local function writeOnce(
 end
 
 -- Writes the profile if this server still holds the lock. Saves for one player
--- run one at a time, so the release is always the last write.
-function save(player: Player, session: Session, release: boolean)
+-- run one at a time, so the release is always the last write. Returns whether
+-- this profile is now in the data store.
+function save(player: Player, session: Session, release: boolean): boolean
 	activeSaves += 1 -- counted while queued too, so shutdown waits for it
 	while session.saving do
 		task.wait(SAVE_QUEUE_POLL_SECONDS)
 	end
 	if session.released or not session.loaded or not session.savingEnabled or not store then
 		activeSaves -= 1
-		return
+		return false
 	end
 	session.saving = true
+	local saved = false
 	local attempts = if release then RELEASE_ATTEMPTS else SAVE_ATTEMPTS
 	for attempt = 1, attempts do
 		local outcome, message = writeOnce(player, session, release)
 		if outcome == "Saved" then
 			session.dirty = false
 			session.released = release
+			saved = true
 			break
 		elseif outcome == "Lost" then
 			disableSaving(player, session, message or "another server took over your profile")
@@ -234,6 +274,7 @@ function save(player: Player, session: Session, release: boolean)
 	end
 	session.saving = false
 	activeSaves -= 1
+	return saved
 end
 
 function ProgressionService.profile(player: Player): Profile.Profile?
@@ -241,20 +282,80 @@ function ProgressionService.profile(player: Player): Profile.Profile?
 	return if session then session.profile else nil
 end
 
--- Adds a finished match and saves (GDD: save at match end).
-function ProgressionService.applyMatch(player: Player, summary: Profile.MatchSummary)
+-- Adds a finished match with everything it earns, and saves (GDD: save at
+-- match end). Returns what was earned, or nil while the profile is loading.
+function ProgressionService.applyMatch(player: Player, summary: Profile.MatchSummary): Career.Grants?
 	local session = sessions[player]
 	if not session then
-		return
+		return nil
 	end
 	if not session.loaded and session.savingEnabled then
 		table.insert(session.pending, summary) -- still loading; applied once it has
-		return
+		return nil
 	end
-	session.profile = Profile.applyMatch(session.profile, summary)
+	local updated, grants = Career.finishMatch(session.profile, summary)
+	session.profile = updated
 	session.dirty = true
 	publishProgress(player, session.profile)
 	task.spawn(save, player, session, false)
+	return grants
+end
+
+-- Whether this player's profile may be changed now: loaded, or known to be
+-- unsaveable (an unpublished place), and not yet released.
+local function editable(session: Session?): boolean
+	return session ~= nil and not session.released and (session.loaded or not session.savingEnabled)
+end
+
+-- Applies a change from Career. `change` returns the new profile, or nil and
+-- a reason to refuse. The change is saved with the next save.
+function ProgressionService.update(
+	player: Player,
+	change: (Profile.Profile) -> (Profile.Profile?, string?)
+): (boolean, string?)
+	local session = sessions[player]
+	if not editable(session) then
+		return false, "your profile is still loading"
+	end
+	local live = session :: Session
+	local updated, reason = change(live.profile)
+	if not updated then
+		return false, reason
+	end
+	live.profile = updated
+	live.dirty = true
+	publishProgress(player, updated)
+	return true, nil
+end
+
+-- Grants a Merit pack for a Robux purchase. Roblox retries a receipt until it
+-- hears PurchaseGranted, so that answer is given only once the grant is saved;
+-- the purchase id stored with it stops a retry from granting twice.
+function ProgressionService.grantPurchase(
+	player: Player,
+	receiptId: string,
+	merits: number
+): Enum.ProductPurchaseDecision
+	local session = sessions[player]
+	if not session or not session.loaded or not session.savingEnabled or session.released then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	local updated = Career.grantPurchase(session.profile, receiptId, merits)
+	if updated ~= session.profile then
+		session.profile = updated
+		session.dirty = true
+		publishProgress(player, updated)
+	end
+	if save(player, session, false) then
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	return Enum.ProductPurchaseDecision.NotProcessedYet
+end
+
+-- Called once per player when their profile has loaded (or saving was turned
+-- off and the default profile is in use).
+function ProgressionService.onLoaded(listener: LoadedListener)
+	table.insert(loadedListeners, listener)
 end
 
 local function onPlayerAdded(player: Player)
@@ -274,6 +375,7 @@ local function onPlayerAdded(player: Player)
 end
 
 local function onPlayerRemoving(player: Player)
+	RateLimiter.forget(syncLimiter, tostring(player.UserId))
 	local session = sessions[player]
 	if session then
 		session.leaving = true -- a load still in flight releases when it lands
@@ -301,13 +403,63 @@ local function openStores()
 	backupStore = if backupOk then backupResult else nil
 end
 
+-- Studio only: grants from the OF_Dev* Workspace attributes.
+local function applyDevGrant(name: string)
+	local value = Workspace:GetAttribute(name)
+	if value == nil then
+		return
+	end
+	Workspace:SetAttribute(name, nil)
+	local xp = if name == "OF_DevXp" and typeof(value) == "number" then value else 0
+	local merits = if name == "OF_DevMerits" and typeof(value) == "number" then value else 0
+	local crates = if name == "OF_DevCrates" and typeof(value) == "number" then math.floor(value) else 0
+	local weaponId, kills = nil, nil
+	if name == "OF_DevWeaponKills" and typeof(value) == "string" then
+		local id, count = string.match(value, "^([%w_]+):(%d+)$")
+		weaponId, kills = id, tonumber(count)
+	end
+	for player in sessions do
+		ProgressionService.update(player, function(profile)
+			local updated = Career.devGrant(profile, xp, merits, weaponId, kills)
+			return Profile.edit(updated, function(u)
+				u.crates += math.max(0, crates)
+			end), nil
+		end)
+	end
+	print(`[ProgressionService] dev grant {name} = {tostring(value)}`)
+end
+
+local function startDevGrants()
+	if not RunService:IsStudio() then
+		return
+	end
+	for _, name in DEV_ATTRIBUTES do
+		Workspace:GetAttributeChangedSignal(name):Connect(function()
+			applyDevGrant(name)
+		end)
+		applyDevGrant(name)
+	end
+end
+
 function ProgressionService.start()
 	openStores()
+	local remote = Remotes.event("ProfileSync")
+	syncRemote = remote
+	remote.OnServerEvent:Connect(function(player: Player)
+		local session = sessions[player]
+		if
+			session
+			and RateLimiter.tryConsume(syncLimiter, tostring(player.UserId), Workspace:GetServerTimeNow())
+		then
+			remote:FireClient(player, snapshot(session.profile))
+		end
+	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	for _, player in Players:GetPlayers() do
 		onPlayerAdded(player)
 	end
+	startDevGrants()
 	task.spawn(function()
 		while true do
 			task.wait(AUTOSAVE_SECONDS)

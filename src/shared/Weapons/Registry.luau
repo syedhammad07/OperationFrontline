@@ -19,6 +19,15 @@ local ALL: { WeaponConfig.Config } = {
 	require("./Data/Marshal14"),
 	require("./Data/Raptor12"),
 	require("./Data/Mag44"),
+	-- M5 additions
+	require("./Data/CorsairC8"),
+	require("./Data/HornetMP"),
+	require("./Data/WispPDW"),
+	require("./Data/Twinbore10"),
+	require("./Data/Drover44"),
+	require("./Data/Tribune762"),
+	require("./Data/KiteB9"),
+	require("./Data/Bastion50"),
 }
 
 local byId: { [string]: WeaponConfig.Config } = {}

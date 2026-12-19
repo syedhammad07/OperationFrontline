@@ -6,6 +6,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
+local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local UiKit = require(script.Parent.UiKit)
 
@@ -18,6 +20,46 @@ local body: TextLabel
 
 local function numberOr(value: unknown): number
 	return if typeof(value) == "number" then value else 0
+end
+
+-- What the match earned beyond XP (Career.Grants): Merits, crates, levels,
+-- newly unlocked guns and cosmetics.
+local function rewardLines(rewards: { [string]: any }): { string }
+	local lines = {}
+	local merits, crates, levels =
+		numberOr(rewards.merits), numberOr(rewards.crates), numberOr(rewards.levelsGained)
+	local summary = { `+{merits} Merits` }
+	if crates > 0 then
+		table.insert(summary, `+{crates} supply crate{if crates == 1 then "" else "s"}`)
+	end
+	if levels > 0 then
+		table.insert(summary, `<b>LEVEL UP</b> ×{levels}`)
+	end
+	table.insert(lines, `<font color="#ffc83c">{table.concat(summary, " · ")}</font>`)
+	local names = {}
+	for _, id in if typeof(rewards.guns) == "table" then rewards.guns else {} do
+		local config = if typeof(id) == "string" then Registry.get(id) else nil
+		if config then
+			table.insert(names, config.displayName)
+		end
+	end
+	if #names > 0 then
+		table.insert(lines, `Unlocked: <b>{UiKit.escape(table.concat(names, ", "))}</b>`)
+	end
+	local items = {}
+	for _, key in if typeof(rewards.items) == "table" then rewards.items else {} do
+		local kind, id, weaponId = Catalog.parseKey(tostring(key))
+		local item = if kind and id then Catalog.get(kind, id) else nil
+		if item then
+			local weapon = if weaponId then Registry.get(weaponId) else nil
+			local on = if weapon then ` ({weapon.displayName})` else ""
+			table.insert(items, `{item.displayName} {string.lower(item.kind)}{on}`)
+		end
+	end
+	if #items > 0 then
+		table.insert(lines, `New: {UiKit.escape(table.concat(items, ", "))}`)
+	end
+	return lines
 end
 
 local function show(results: unknown)
@@ -56,6 +98,11 @@ local function show(results: unknown)
 			)} · win {numberOr(xp.win)} · time {numberOr(xp.time)}</font>`
 		)
 	end
+	if typeof(data.rewards) == "table" then
+		for _, line in rewardLines(data.rewards) do
+			table.insert(lines, line)
+		end
+	end
 	local player = Players.LocalPlayer
 	local level = player:GetAttribute("Level")
 	if typeof(level) == "number" then
@@ -73,7 +120,7 @@ end
 function Results.start()
 	gui = UiKit.screen("Results", 30)
 	gui.Enabled = false
-	local panel = UiKit.panel(gui, "Panel", UDim2.fromOffset(560, 380), UDim2.fromScale(0.5, 0.45))
+	local panel = UiKit.panel(gui, "Panel", UDim2.fromOffset(560, 440), UDim2.fromScale(0.5, 0.45))
 	body = UiKit.text(panel, "Body", UDim2.new(1, -32, 1, -32), UDim2.fromOffset(16, 16), 18)
 	body.TextYAlignment = Enum.TextYAlignment.Top
 	-- A modal button so the mouse is free on the results screen.

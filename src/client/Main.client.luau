@@ -18,12 +18,27 @@ local InputController = require(Client.Input.InputController)
 local MapVote = require(Client.UI.MapVote)
 local MatchHud = require(Client.UI.MatchHud)
 local MovementController = require(Client.Movement.MovementController)
+local ProfileClient = require(Client.Progression.ProfileClient)
 local Projectiles = require(Client.Weapons.Projectiles)
 local Results = require(Client.UI.Results)
 local Scoreboard = require(Client.UI.Scoreboard)
 local WeaponController = require(Client.Weapons.WeaponController)
 local WeaponPicker = require(Client.UI.WeaponPicker)
+local ViewModel = require(Client.Weapons.ViewModel)
+local Catalog = require(game:GetService("ReplicatedStorage").Shared.Cosmetics.Catalog)
 
+ProfileClient.start()
+-- Equipped weapon skins (docs/M5_DESIGN.md) go on the first-person models.
+ProfileClient.onChanged(function(profile)
+	local byWeapon: { [string]: ViewModel.SkinColors } = {}
+	for weaponId, skinId in profile.equipped.skins do
+		local skin = Catalog.get("Skin", skinId)
+		if skin then
+			byWeapon[weaponId] = skin.colors :: any
+		end
+	end
+	ViewModel.setSkins(byWeapon)
+end)
 InputController.start()
 MovementController.start()
 CameraController.start()

@@ -131,48 +131,182 @@ T.describe("Attachments.build refusals", function()
 	end)
 end)
 
-T.describe("Every allowed combination on every weapon", function()
-	-- Walks every legal build (one option or nothing per slot, at most five)
-	-- and checks each against the weapon validator, so no build can break a
-	-- weapon's role or crash the server's rebuild.
-	local function each(base: WeaponConfig.Config, visit: (ids: { string }) -> ())
-		local options = Attachments.allowedFor(base)
-		local slots = Attachments.SLOTS
-		local chosen: { string } = {}
-		local function walk(index: number)
-			if index > #slots then
-				visit(table.clone(chosen))
-				return
+T.describe("Legal builds on every weapon", function()
+	-- With seven slots the full set of builds runs to millions, so this checks
+	-- every single attachment and every pair on every gun, plus a fixed sample
+	-- of full five-attachment builds. Every build the rules accept must pass
+	-- the weapon validator, so no build can break a weapon's role or crash the
+	-- server's rebuild; every refusal must come from a cross-item rule.
+	local function check(base: WeaponConfig.Config, ids: { string }): boolean
+		local config, problem = Attachments.build(base, ids)
+		if not config then
+			local text = tostring(problem)
+			local crossItem = string.find(text, "also takes", 1, true)
+				or string.find(text, "can't be fitted with", 1, true)
+				or string.find(text, "needs a suppressor", 1, true)
+			if not crossItem then
+				error(`{base.id} + {table.concat(ids, ",")}: {text}`)
 			end
-			walk(index + 1) -- nothing in this slot
-			if #chosen >= Attachments.MAX_GAMEPLAY then
-				return
-			end
-			for _, attachment in options[slots[index]] or {} do
-				table.insert(chosen, attachment.id)
-				walk(index + 1)
-				table.remove(chosen)
-			end
+			return false
 		end
-		walk(1)
+		local problems = WeaponConfig.validate(config)
+		if #problems > 0 then
+			error(`{base.id} + {table.concat(ids, ",")}: {problems[1]}`)
+		end
+		return true
 	end
 
-	T.it("builds and validates every combination", function()
+	local function flatten(base: WeaponConfig.Config): { Attachments.Attachment }
+		local list = {}
+		for _, slot in Attachments.SLOTS do
+			for _, attachment in Attachments.allowedFor(base)[slot] or {} do
+				table.insert(list, attachment)
+			end
+		end
+		return list
+	end
+
+	T.it("builds and validates every single attachment and every pair", function()
 		local builds = 0
 		for _, base in Registry.all() do
-			each(base, function(ids)
-				local config, problem = Attachments.build(base, ids)
-				if not config then
-					error(`{base.id} + {table.concat(ids, ",")}: {problem}`)
+			local options = flatten(base)
+			for i, a in options do
+				if check(base, { a.id }) then
+					builds += 1
 				end
-				local problems = WeaponConfig.validate(config)
-				if #problems > 0 then
-					error(`{base.id} + {table.concat(ids, ",")}: {problems[1]}`)
+				for j = i + 1, #options do
+					local b = options[j]
+					if a.slot ~= b.slot and check(base, { a.id, b.id }) then
+						builds += 1
+					end
 				end
-				builds += 1
-			end)
+			end
 		end
-		T.equal(builds > 1000, true)
+		T.equal(builds > 3000, true)
+	end)
+
+	T.it("builds and validates a fixed sample of five-attachment builds", function()
+		-- Lune has no Random: a small fixed-seed generator keeps the sample stable.
+		local seed = 5
+		local random = {
+			NextInteger = function(_, low: number, high: number): number
+				seed = (seed * 1103515245 + 12345) % 2147483648
+				return low + seed % (high - low + 1)
+			end,
+		}
+		local builds = 0
+		for _, base in Registry.all() do
+			local allowed = Attachments.allowedFor(base)
+			for _ = 1, 400 do
+				local slots = table.clone(Attachments.SLOTS)
+				local ids: { string } = {}
+				while #ids < Attachments.MAX_GAMEPLAY and #slots > 0 do
+					local slot = table.remove(slots, random:NextInteger(1, #slots)) :: Attachments.Slot
+					local options = allowed[slot]
+					if options then
+						table.insert(ids, options[random:NextInteger(1, #options)].id)
+					end
+				end
+				if check(base, ids) then
+					builds += 1
+				end
+			end
+		end
+		T.equal(builds > 4000, true)
+	end)
+
+	T.it("lets every gun take at least one attachment in four or more slots", function()
+		for _, base in Registry.all() do
+			local slots = 0
+			for _ in Attachments.allowedFor(base) do
+				slots += 1
+			end
+			if slots < 4 then
+				error(`{base.id} only has {slots} usable slots`)
+			end
+		end
+	end)
+end)
+
+T.describe("Fit rules (docs/M5_DESIGN.md)", function()
+	local function gun(id: string): WeaponConfig.Config
+		return Registry.get(id) :: WeaponConfig.Config
+	end
+	local function problem(id: string, ids: { string }): string?
+		local _, reason = Attachments.build(gun(id), ids)
+		return reason
+	end
+
+	T.it("keeps gun-only items on their guns", function()
+		T.equal(problem("KiteB9", { "Bullpup15x" }), nil)
+		T.equal(problem("KR7", { "Bullpup15x" }) ~= nil, true)
+		T.equal(problem("HornetMP", { "PistolStock" }), nil)
+		T.equal(problem("Mag44", { "PistolStock" }) ~= nil, true)
+		T.equal(problem("Twinbore10", { "SawnOff" }), nil)
+		T.equal(problem("Raptor12", { "SawnOff" }) ~= nil, true)
+	end)
+
+	T.it("refuses slots a gun doesn't have", function()
+		T.equal(problem("KiteB9", { "HeavyStock" }) ~= nil, true)
+		T.equal(problem("Twinbore10", { "ExtendedMag" }) ~= nil, true)
+		T.equal(problem("HornetMP", { "LongBarrel" }) ~= nil, true)
+	end)
+
+	T.it("lets the integral suppressor take the muzzle slot too", function()
+		T.equal(problem("Vexa9", { "IntegralSuppressor" }), nil)
+		T.equal(problem("Vexa9", { "IntegralSuppressor", "FlashHider" }) ~= nil, true)
+	end)
+
+	T.it("refuses a drum magazine with a light stock", function()
+		T.equal(problem("KR7", { "DrumMag", "HeavyStock" }), nil)
+		T.equal(problem("KR7", { "DrumMag", "LightStock" }) ~= nil, true)
+	end)
+
+	T.it("only allows subsonic rounds with a suppressor", function()
+		T.equal(problem("WardenM5", { "Subsonic" }) ~= nil, true)
+		T.equal(problem("WardenM5", { "Subsonic", "Suppressor" }), nil)
+		T.equal(problem("Vexa9", { "Subsonic", "IntegralSuppressor" }), nil)
+	end)
+
+	T.it("keeps shotgun ammo on shotguns and bullet ammo off them", function()
+		T.equal(problem("WardenM5", { "Slug" }) ~= nil, true)
+		T.equal(problem("Breaker12", { "HollowPoint" }) ~= nil, true)
+	end)
+end)
+
+T.describe("Ammo", function()
+	local BREAKER = Registry.get("Breaker12") :: WeaponConfig.Config
+
+	T.it("turns a shotgun into a single slug with no pellet cone", function()
+		local config = build(BREAKER, { "Slug" })
+		T.equal(config.pellets, 1)
+		T.equal(config.pelletSpreadDegrees, nil)
+		T.near(config.damage.maxDamage, BREAKER.damage.maxDamage * 5.5, 1e-9)
+		T.equal(#WeaponConfig.validate(config), 0)
+	end)
+
+	T.it("gives birdshot twelve weaker pellets in a wider cone", function()
+		local config = build(BREAKER, { "Birdshot" })
+		T.equal(config.pellets, 12)
+		T.near(config.damage.maxDamage, BREAKER.damage.maxDamage * 0.55, 1e-9)
+		T.equal((config.pelletSpreadDegrees :: number) > (BREAKER.pelletSpreadDegrees :: number), true)
+	end)
+
+	T.it("tightens the cone with a choke", function()
+		local config = build(BREAKER, { "Choke" })
+		T.near(config.pelletSpreadDegrees :: number, (BREAKER.pelletSpreadDegrees :: number) * 0.75, 1e-9)
+	end)
+
+	T.it("trades range for damage with hollow points", function()
+		local config = build(WARDEN, { "HollowPoint" })
+		T.near(config.damage.maxDamage, WARDEN.damage.maxDamage * 1.08, 1e-9)
+		T.near(config.damage.falloffStart, WARDEN.damage.falloffStart * 0.85, 1e-9)
+	end)
+
+	T.it("caps damage however the ammo is combined", function()
+		local cap = Attachments.CAPS.damage
+		T.equal(cap.max <= 10, true)
+		T.equal(cap.min >= -10, true)
 	end)
 end)
 

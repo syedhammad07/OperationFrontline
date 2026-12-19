@@ -1,18 +1,31 @@
 --!strict
--- Weapon attachments (GDD, Weapon framework > Attachments). Each attachment
--- changes stats by percentages; the percentages of everything fitted add up,
--- each stat's total is capped, and the result is applied to the weapon's base
--- data. The server builds every player's final weapon here from the ids they
--- chose and never accepts stats from the client; the client runs the same
--- build so its prediction matches.
--- Grey-box numbers: tuned in play tests. Unlock levels are recorded but not
--- enforced until weapon levels exist (M5).
+-- Weapon attachments (GDD, Weapon framework > Attachments; docs/M5_DESIGN.md).
+-- Each attachment changes stats by percentages; the percentages of everything
+-- fitted add up, each stat's total is capped, and the result is applied to the
+-- weapon's base data. The server builds every player's final weapon here from
+-- the ids they chose and never accepts stats from the client; the client runs
+-- the same build so its prediction matches.
+--
+-- What can go on a gun is data, checked in this order:
+--   1. the gun's blockedSlots (a revolver has no magazine);
+--   2. `weapons`: only these guns (ignores the class list);
+--   3. `classes`: only these classes (nil = every class);
+--   4. `excludeWeapons`: never these guns;
+-- and across the whole build:
+--   5. at most one per slot and MAX_GAMEPLAY in all;
+--   6. `blocksSlots`: this item also uses those slots;
+--   7. `conflicts`: never together with these items;
+--   8. `requiresAny`: only with at least one of these items.
+-- docs/ATTACHMENT_FITS.md is generated from this file
+-- (lune run scripts/attachment-table).
+-- Unlock levels are weapon levels (Shared/Progression/Unlocks enforces them).
+-- Grey-box numbers: tuned in play tests.
 
 local WeaponConfig = require("./WeaponConfig")
 
 local Attachments = {}
 
-export type Slot = "Optic" | "Muzzle" | "Barrel" | "Underbarrel" | "Stock" | "Magazine"
+export type Slot = "Optic" | "Muzzle" | "Barrel" | "Underbarrel" | "Stock" | "Magazine" | "Ammo"
 export type Stat =
 	"adsTime"
 	| "moveSpeed"
@@ -23,14 +36,23 @@ export type Stat =
 	| "velocity"
 	| "magazine"
 	| "reload"
+	| "damage"
+	| "pelletSpread"
 
 export type Attachment = {
 	id: string,
 	displayName: string,
 	slot: Slot,
-	unlockLevel: number, -- weapon level that unlocks it (enforced from M5)
+	unlockLevel: number, -- weapon level that unlocks it
 	classes: { WeaponConfig.WeaponClass }?, -- nil: every class
+	weapons: { string }?, -- only these weapon ids (overrides classes)
+	excludeWeapons: { string }?, -- never these weapon ids
+	blocksSlots: { Slot }?, -- also occupies these slots
+	conflicts: { string }?, -- never fitted with these attachment ids
+	requiresAny: { string }?, -- only fitted with at least one of these ids
 	mods: { [Stat]: number }, -- percent; -10 means 10% less
+	pellets: number?, -- ammo conversion: projectiles per shot
+	pelletDamageScale: number?, -- ammo conversion: damage per projectile, times
 	zoom: number?, -- optics: field-of-view multiplier while aiming
 	suppressed: boolean?,
 	laser: boolean?,
@@ -41,6 +63,7 @@ export type Attachment = {
 Attachments.SLOTS = WeaponConfig.ATTACHMENT_SLOTS :: { Slot }
 Attachments.MAX_GAMEPLAY = 5
 Attachments.MAX_ID_LENGTH = 24
+Attachments.MAX_WEAPON_LEVEL = 30
 
 -- Lowest and highest total percent per stat, whatever is fitted.
 Attachments.CAPS = table.freeze({
@@ -49,10 +72,12 @@ Attachments.CAPS = table.freeze({
 	recoilVertical = table.freeze({ min = -30, max = 25 }),
 	recoilSide = table.freeze({ min = -30, max = 25 }),
 	hipSpread = table.freeze({ min = -35, max = 15 }),
-	range = table.freeze({ min = -20, max = 30 }),
-	velocity = table.freeze({ min = -15, max = 30 }),
+	range = table.freeze({ min = -25, max = 30 }),
+	velocity = table.freeze({ min = -20, max = 30 }),
 	magazine = table.freeze({ min = 0, max = 50 }),
 	reload = table.freeze({ min = -20, max = 25 }),
+	damage = table.freeze({ min = -10, max = 10 }),
+	pelletSpread = table.freeze({ min = -35, max = 30 }),
 })
 
 local RIFLES_AND_UP: { WeaponConfig.WeaponClass } =
@@ -63,10 +88,31 @@ local NOT_SHOTGUN: { WeaponConfig.WeaponClass } =
 	{ "AssaultRifle", "BurstRifle", "SMG", "Marksman", "LMG", "Sniper", "Pistol" }
 local RIFLES_AND_SMGS: { WeaponConfig.WeaponClass } =
 	{ "AssaultRifle", "BurstRifle", "SMG", "Marksman", "LMG", "Sniper" }
+local PRECISION: { WeaponConfig.WeaponClass } = { "Sniper", "Marksman" }
+local SHOTGUNS: { WeaponConfig.WeaponClass } = { "Shotgun" }
+local SUPPRESSORS = { "Suppressor", "HeavySuppressor", "IntegralSuppressor" }
 
 local CATALOG: { Attachment } = {
-	-- Optics: more zoom, slower ADS; the two scopes glint to enemies at range.
+	-- Optics: more zoom, slower ADS; magnified scopes glint to enemies at range.
+	{
+		id = "MiniReflex",
+		displayName = "Mini reflex",
+		slot = "Optic",
+		unlockLevel = 1,
+		classes = { "Pistol", "SMG" },
+		mods = {},
+		zoom = 0.84,
+	},
 	{ id = "RedDot", displayName = "Red dot", slot = "Optic", unlockLevel = 2, mods = {}, zoom = 0.8 },
+	{
+		id = "Bullpup15x",
+		displayName = "1.5x carry optic",
+		slot = "Optic",
+		unlockLevel = 3,
+		weapons = { "KiteB9" },
+		mods = { adsTime = 3 },
+		zoom = 0.65,
+	},
 	{
 		id = "Holographic",
 		displayName = "Holographic",
@@ -75,6 +121,15 @@ local CATALOG: { Attachment } = {
 		classes = LONG_GUNS,
 		mods = { adsTime = 2 },
 		zoom = 0.78,
+	},
+	{
+		id = "HuntersScope",
+		displayName = "Hunter's 3x",
+		slot = "Optic",
+		unlockLevel = 10,
+		weapons = { "Drover44", "Mag44" },
+		mods = { adsTime = 12 },
+		zoom = 0.45,
 	},
 	{
 		id = "Prism2x",
@@ -96,16 +151,43 @@ local CATALOG: { Attachment } = {
 		scopeGlint = true,
 	},
 	{
+		id = "Ranger3x",
+		displayName = "3x ranger",
+		slot = "Optic",
+		unlockLevel = 20,
+		classes = RIFLES_AND_UP,
+		mods = { adsTime = 11 },
+		zoom = 0.42,
+	},
+	{
+		id = "Scope6x",
+		displayName = "6x long-range scope",
+		slot = "Optic",
+		unlockLevel = 24,
+		classes = { "Sniper", "Marksman", "LMG" },
+		mods = { adsTime = 20 },
+		zoom = 0.22,
+		scopeGlint = true,
+	},
+	{
 		id = "Scope8x",
 		displayName = "8x sniper scope",
 		slot = "Optic",
 		unlockLevel = 1,
-		classes = { "Sniper", "Marksman" },
+		classes = PRECISION,
 		mods = { adsTime = 25 },
 		zoom = 0.16,
 		scopeGlint = true,
 	},
-	-- Muzzles: less recoil or flash; the suppressor costs damage range.
+	-- Muzzles: less recoil or flash; suppressors hide the shooter for range.
+	{
+		id = "FlashHider",
+		displayName = "Flash hider",
+		slot = "Muzzle",
+		unlockLevel = 3,
+		mods = { recoilSide = -8 },
+		flashHidden = true,
+	},
 	{
 		id = "Compensator",
 		displayName = "Compensator",
@@ -115,12 +197,20 @@ local CATALOG: { Attachment } = {
 		mods = { recoilVertical = -12 },
 	},
 	{
-		id = "FlashHider",
-		displayName = "Flash hider",
+		id = "Choke",
+		displayName = "Choke",
 		slot = "Muzzle",
-		unlockLevel = 3,
-		mods = { recoilSide = -8 },
-		flashHidden = true,
+		unlockLevel = 5,
+		classes = SHOTGUNS,
+		mods = { pelletSpread = -25 },
+	},
+	{
+		id = "LinearComp",
+		displayName = "Linear compensator",
+		slot = "Muzzle",
+		unlockLevel = 9,
+		classes = NOT_SHOTGUN,
+		mods = { recoilSide = -10, hipSpread = 5 },
 	},
 	{
 		id = "MuzzleBrake",
@@ -138,6 +228,16 @@ local CATALOG: { Attachment } = {
 		mods = { range = -15, recoilVertical = -5 },
 		suppressed = true,
 	},
+	{
+		id = "HeavySuppressor",
+		displayName = "Heavy suppressor",
+		slot = "Muzzle",
+		unlockLevel = 26,
+		classes = RIFLES_AND_UP,
+		mods = { range = -25, velocity = -10, recoilVertical = -12, adsTime = 4 },
+		suppressed = true,
+		flashHidden = true,
+	},
 	-- Barrels: long and heavy trade handling for range and bullet speed.
 	{
 		id = "ShortBarrel",
@@ -154,12 +254,39 @@ local CATALOG: { Attachment } = {
 		mods = { range = 18, velocity = 15, adsTime = 8, moveSpeed = -2 },
 	},
 	{
+		id = "SawnOff",
+		displayName = "Sawn-off barrel",
+		slot = "Barrel",
+		unlockLevel = 11,
+		weapons = { "Breaker12", "Twinbore10" },
+		mods = { adsTime = -15, moveSpeed = 3, range = -25, pelletSpread = 20 },
+	},
+	{
 		id = "HeavyBarrel",
 		displayName = "Heavy barrel",
 		slot = "Barrel",
 		unlockLevel = 14,
 		classes = LONG_GUNS,
 		mods = { range = 12, velocity = 10, recoilVertical = -10, adsTime = 12, moveSpeed = -4 },
+	},
+	{
+		id = "IntegralSuppressor",
+		displayName = "Integrally suppressed barrel",
+		slot = "Barrel",
+		unlockLevel = 17,
+		classes = { "SMG", "Pistol" },
+		blocksSlots = { "Muzzle" }, -- the suppressor is the barrel
+		mods = { range = -20, velocity = -12, adsTime = 3 },
+		suppressed = true,
+		flashHidden = true,
+	},
+	{
+		id = "MatchBarrel",
+		displayName = "Match barrel",
+		slot = "Barrel",
+		unlockLevel = 21,
+		classes = PRECISION,
+		mods = { velocity = 25, range = 20, adsTime = 10, moveSpeed = -2 },
 	},
 	-- Underbarrel: grips steady recoil; the laser tightens hip fire.
 	{
@@ -169,6 +296,22 @@ local CATALOG: { Attachment } = {
 		unlockLevel = 3,
 		classes = LONG_GUNS,
 		mods = { recoilVertical = -12, adsTime = 4 },
+	},
+	{
+		id = "StubbyGrip",
+		displayName = "Stubby grip",
+		slot = "Underbarrel",
+		unlockLevel = 7,
+		classes = LONG_GUNS,
+		mods = { recoilVertical = -6, adsTime = -4 },
+	},
+	{
+		id = "Laser",
+		displayName = "Laser",
+		slot = "Underbarrel",
+		unlockLevel = 7,
+		mods = { hipSpread = -25 },
+		laser = true,
 	},
 	{
 		id = "AngledGrip",
@@ -187,12 +330,20 @@ local CATALOG: { Attachment } = {
 		mods = { recoilVertical = -10, recoilSide = -10, adsTime = 8, moveSpeed = -2 },
 	},
 	{
-		id = "Laser",
-		displayName = "Laser",
+		id = "FoldingGrip",
+		displayName = "Folding grip",
 		slot = "Underbarrel",
-		unlockLevel = 7,
-		mods = { hipSpread = -25 },
-		laser = true,
+		unlockLevel = 13,
+		classes = { "AssaultRifle", "BurstRifle", "SMG" },
+		mods = { recoilSide = -8, hipSpread = -8 },
+	},
+	{
+		id = "Handstop",
+		displayName = "Handstop",
+		slot = "Underbarrel",
+		unlockLevel = 19,
+		classes = LONG_GUNS,
+		mods = { adsTime = -6, recoilSide = 5 },
 	},
 	-- Stocks: light for handling, heavy for steadiness.
 	{
@@ -202,6 +353,14 @@ local CATALOG: { Attachment } = {
 		unlockLevel = 6,
 		classes = LONG_GUNS,
 		mods = { adsTime = -10, moveSpeed = 3, recoilVertical = 10 },
+	},
+	{
+		id = "PistolStock",
+		displayName = "Pistol stock",
+		slot = "Stock",
+		unlockLevel = 12,
+		weapons = { "P9Service", "HornetMP" },
+		mods = { recoilVertical = -15, hipSpread = -10, moveSpeed = -2, adsTime = 4 },
 	},
 	{
 		id = "HeavyStock",
@@ -219,13 +378,21 @@ local CATALOG: { Attachment } = {
 		classes = LONG_GUNS,
 		mods = { adsTime = -18, moveSpeed = 5, recoilVertical = 20, recoilSide = 20, hipSpread = 10 },
 	},
+	{
+		id = "PrecisionStock",
+		displayName = "Precision stock",
+		slot = "Stock",
+		unlockLevel = 22,
+		classes = PRECISION,
+		mods = { recoilVertical = -15, adsTime = 6 },
+	},
 	-- Magazines: more rounds for a slower reload, or a faster reload.
 	{
-		id = "ExtendedMag",
-		displayName = "Extended magazine",
+		id = "QuickPull",
+		displayName = "Quick-pull tab",
 		slot = "Magazine",
-		unlockLevel = 10,
-		mods = { magazine = 33, reload = 15 },
+		unlockLevel = 4,
+		mods = { reload = -12 },
 	},
 	{
 		id = "FastMag",
@@ -234,14 +401,118 @@ local CATALOG: { Attachment } = {
 		unlockLevel = 8,
 		mods = { reload = -20 },
 	},
+	{
+		id = "ExtendedMag",
+		displayName = "Extended magazine",
+		slot = "Magazine",
+		unlockLevel = 10,
+		mods = { magazine = 33, reload = 15 },
+	},
+	{
+		id = "DrumMag",
+		displayName = "Drum magazine",
+		slot = "Magazine",
+		unlockLevel = 25,
+		classes = { "AssaultRifle", "SMG", "LMG" },
+		conflicts = { "LightStock" }, -- too front-heavy for a light stock
+		mods = { magazine = 50, reload = 25, moveSpeed = -3, adsTime = 5 },
+	},
+	-- Ammo: changes the round itself.
+	{
+		id = "Birdshot",
+		displayName = "Birdshot",
+		slot = "Ammo",
+		unlockLevel = 4,
+		classes = SHOTGUNS,
+		mods = { pelletSpread = 25 },
+		pellets = 12,
+		pelletDamageScale = 0.55,
+	},
+	{
+		id = "Penetrator",
+		displayName = "Penetrator rounds",
+		slot = "Ammo",
+		unlockLevel = 6,
+		classes = NOT_SHOTGUN,
+		mods = { velocity = 20, damage = -5 },
+	},
+	{
+		id = "Slug",
+		displayName = "Slug",
+		slot = "Ammo",
+		unlockLevel = 8,
+		classes = SHOTGUNS,
+		mods = { range = 30 },
+		pellets = 1,
+		pelletDamageScale = 5.5,
+	},
+	{
+		id = "HollowPoint",
+		displayName = "Hollow point",
+		slot = "Ammo",
+		unlockLevel = 10,
+		classes = NOT_SHOTGUN,
+		mods = { damage = 8, range = -15 },
+	},
+	{
+		id = "Subsonic",
+		displayName = "Subsonic rounds",
+		slot = "Ammo",
+		unlockLevel = 14,
+		classes = NOT_SHOTGUN,
+		requiresAny = SUPPRESSORS,
+		mods = { velocity = -20, recoilVertical = -8 },
+	},
+	{
+		id = "Flechette",
+		displayName = "Flechette",
+		slot = "Ammo",
+		unlockLevel = 16,
+		classes = SHOTGUNS,
+		mods = { pelletSpread = -30, range = 15 },
+		pelletDamageScale = 0.85,
+	},
+	{
+		id = "Overpressure",
+		displayName = "Overpressure rounds",
+		slot = "Ammo",
+		unlockLevel = 18,
+		classes = NOT_SHOTGUN,
+		mods = { velocity = 15, range = 10, recoilVertical = 10 },
+	},
 }
 
 local byId: { [string]: Attachment } = {}
 for _, attachment in CATALOG do
 	assert(byId[attachment.id] == nil, `duplicate attachment id {attachment.id}`)
+	assert(#attachment.id <= Attachments.MAX_ID_LENGTH, `attachment id {attachment.id} is too long`)
+	assert(
+		attachment.unlockLevel >= 1 and attachment.unlockLevel <= Attachments.MAX_WEAPON_LEVEL,
+		`attachment {attachment.id} unlocks outside weapon levels 1-{Attachments.MAX_WEAPON_LEVEL}`
+	)
 	byId[attachment.id] = attachment
+	-- Rule lists are shared between entries (LONG_GUNS and the like): freeze once.
+	for _, list: any in { attachment.classes, attachment.weapons, attachment.excludeWeapons } do
+		if not table.isfrozen(list) then
+			table.freeze(list)
+		end
+	end
+	for _, list: any in { attachment.blocksSlots, attachment.conflicts, attachment.requiresAny } do
+		if not table.isfrozen(list) then
+			table.freeze(list)
+		end
+	end
 	table.freeze(attachment.mods)
 	table.freeze(attachment)
+end
+-- Rules may only name attachments that exist.
+for _, attachment in CATALOG do
+	for _, other in attachment.conflicts or {} do
+		assert(byId[other], `{attachment.id} conflicts with unknown attachment {other}`)
+	end
+	for _, other in attachment.requiresAny or {} do
+		assert(byId[other], `{attachment.id} requires unknown attachment {other}`)
+	end
 end
 table.freeze(CATALOG)
 
@@ -253,12 +524,27 @@ function Attachments.all(): { Attachment }
 	return table.clone(CATALOG)
 end
 
-function Attachments.fits(base: WeaponConfig.Config, attachment: Attachment): boolean
+-- Why this attachment can't go on this gun at all, or nil if it can.
+function Attachments.fitProblem(base: WeaponConfig.Config, attachment: Attachment): string?
 	if base.blockedSlots and table.find(base.blockedSlots :: { string }, attachment.slot) then
-		return false
+		return `the {base.displayName} has no {attachment.slot} slot`
 	end
-	local classes = attachment.classes
-	return classes == nil or table.find(classes :: { string }, base.class) ~= nil
+	local weapons = attachment.weapons
+	if weapons then
+		if not table.find(weapons :: { string }, base.id) then
+			return `{attachment.displayName} is made for other guns`
+		end
+	elseif attachment.classes and not table.find(attachment.classes :: { string }, base.class) then
+		return `{attachment.displayName} doesn't fit a {base.class}`
+	end
+	if attachment.excludeWeapons and table.find(attachment.excludeWeapons :: { string }, base.id) then
+		return `{attachment.displayName} doesn't fit the {base.displayName}`
+	end
+	return nil
+end
+
+function Attachments.fits(base: WeaponConfig.Config, attachment: Attachment): boolean
+	return Attachments.fitProblem(base, attachment) == nil
 end
 
 -- What each slot can take on this weapon, in unlock order.
@@ -307,6 +593,37 @@ local function scaledList(values: { number }, percent: number): { number }
 	return out
 end
 
+-- The cross-item rules (6-8 in the header) over a build that already fits.
+local function buildProblem(fitted: { Attachment }, usedSlots: { [string]: boolean }): string?
+	local chosen: { [string]: boolean } = {}
+	for _, attachment in fitted do
+		chosen[attachment.id] = true
+	end
+	for _, attachment in fitted do
+		for _, slot in attachment.blocksSlots or {} do
+			if usedSlots[slot] then
+				return `{attachment.displayName} also takes the {slot} slot`
+			end
+		end
+		for _, other in attachment.conflicts or {} do
+			if chosen[other] then
+				return `{attachment.displayName} can't be fitted with {byId[other].displayName}`
+			end
+		end
+		local needs = attachment.requiresAny
+		if needs then
+			local met = false
+			for _, other in needs do
+				met = met or chosen[other] == true
+			end
+			if not met then
+				return `{attachment.displayName} needs a suppressor`
+			end
+		end
+	end
+	return nil
+end
+
 -- Checks the chosen ids against the rules; returns the attachments or a reason.
 local function resolve(base: WeaponConfig.Config, ids: { string }): ({ Attachment }?, string?)
 	if #ids > Attachments.MAX_GAMEPLAY then
@@ -322,11 +639,16 @@ local function resolve(base: WeaponConfig.Config, ids: { string }): ({ Attachmen
 		if usedSlots[attachment.slot] then
 			return nil, `two attachments in the {attachment.slot} slot`
 		end
-		if not Attachments.fits(base, attachment) then
-			return nil, `{attachment.displayName} doesn't fit the {base.displayName}`
+		local problem = Attachments.fitProblem(base, attachment)
+		if problem then
+			return nil, problem
 		end
 		usedSlots[attachment.slot] = true
 		table.insert(fitted, attachment)
+	end
+	local problem = buildProblem(fitted, usedSlots)
+	if problem then
+		return nil, problem
 	end
 	return fitted, nil
 end
@@ -345,6 +667,27 @@ local function applyFlags(config: any, fitted: { Attachment })
 	end
 	table.sort(ids)
 	config.attachments = ids
+end
+
+-- Ammo conversions: projectile count and per-projectile damage. Only guns that
+-- already fire pellets are converted (the class lists keep it that way). A gun
+-- left with one projectile has no pellet cone, as the validator requires.
+local function applyRounds(config: any, base: WeaponConfig.Config, fitted: { Attachment }, damage: any)
+	if base.pellets <= 1 then
+		return
+	end
+	local damageScale = 1
+	for _, attachment in fitted do
+		if attachment.pellets then
+			config.pellets = attachment.pellets
+		end
+		damageScale *= attachment.pelletDamageScale or 1
+	end
+	damage.maxDamage *= damageScale
+	damage.minDamage *= damageScale
+	if config.pellets == 1 then
+		config.pelletSpreadDegrees = nil
+	end
 end
 
 -- The weapon's final stats with these attachments fitted, under the same id.
@@ -366,9 +709,15 @@ function Attachments.build(base: WeaponConfig.Config, ids: { string }): (WeaponC
 	if base.reloadPerRoundSeconds then
 		config.reloadPerRoundSeconds = scaled(base.reloadPerRoundSeconds, sum.reload)
 	end
+	if base.pelletSpreadDegrees then
+		config.pelletSpreadDegrees = scaled(base.pelletSpreadDegrees, sum.pelletSpread)
+	end
 	local damage = table.clone(base.damage)
 	damage.falloffStart = scaled(base.damage.falloffStart, sum.range)
 	damage.falloffEnd = scaled(base.damage.falloffEnd, sum.range)
+	applyRounds(config, base, fitted, damage)
+	damage.maxDamage = scaled(damage.maxDamage, sum.damage)
+	damage.minDamage = scaled(damage.minDamage, sum.damage)
 	config.damage = damage
 	local recoil = table.clone(base.recoil)
 	recoil.verticalDegrees = scaled(base.recoil.verticalDegrees, sum.recoilVertical)

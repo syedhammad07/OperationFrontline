@@ -10,13 +10,18 @@
 -- Attachments work the same way (ChooseAttachments, applied at the next
 -- spawn). configFor() gives the weapon as fitted for this life, built by
 -- Attachments.build from the ids alone: the client never sends stats.
--- Choices last for the session; saving them comes with progression (M5).
+-- M5 (docs/M5_DESIGN.md): a gun must be unlocked (player level or Merits) and
+-- each attachment unlocked by that gun's weapon level, checked on every choice
+-- and again when weapons are fitted at spawn. Choices are saved in the profile
+-- and restored when it loads. Without a profile (the test range) nothing is locked.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Attachments = require(ReplicatedStorage.Shared.Weapons.Attachments)
+local Career = require(ReplicatedStorage.Shared.Progression.Career)
+local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
 local DefaultLoadout = require(ReplicatedStorage.Shared.Weapons.DefaultLoadout)
 local Loadout = require(ReplicatedStorage.Shared.Weapons.Loadout)
 local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
@@ -24,6 +29,8 @@ local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Validate = require(ReplicatedStorage.Shared.Net.Validate)
 local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
+
+local ProgressionService = require(script.Parent.ProgressionService)
 
 local LoadoutService = {}
 
@@ -112,6 +119,28 @@ local function publishChoice(player: Player, slots: Loadout.Slots)
 	player:SetAttribute("LoadoutSecondary", slots.Secondary)
 end
 
+-- Unlock checks. No profile (the test range) means everything is open.
+local function canUseWeapon(profile: Profile.Profile?, weaponId: string): boolean
+	return profile == nil or Career.canUseWeapon(profile, weaponId)
+end
+
+local function allowedAttachments(profile: Profile.Profile?, weaponId: string, ids: { string }): { string }
+	return if profile then Career.allowedAttachments(profile, weaponId, ids) else ids
+end
+
+-- Saves the choices with the profile's next save.
+local function persist(player: Player, entry: PlayerEntry)
+	ProgressionService.update(player, function(profile)
+		return Career.saveLoadout(
+			profile,
+			entry.chosen.Primary,
+			entry.chosen.Secondary,
+			entry.chosenAttachments
+		),
+			nil
+	end)
+end
+
 -- A weapon that exists and fits the slot; applied at the next spawn.
 local function onChooseWeapon(player: Player, rawSlot: unknown, rawId: unknown)
 	local entry = entries[player]
@@ -123,7 +152,11 @@ local function onChooseWeapon(player: Player, rawSlot: unknown, rawId: unknown)
 		return
 	end
 	local config = Registry.get(weaponId)
-	if not config or config.slot ~= slot then
+	if
+		not config
+		or config.slot ~= slot
+		or not canUseWeapon(ProgressionService.profile(player), weaponId)
+	then
 		return
 	end
 	local current = entry.chosen
@@ -132,6 +165,7 @@ local function onChooseWeapon(player: Player, rawSlot: unknown, rawId: unknown)
 		Secondary = if slot == "Secondary" then weaponId else current.Secondary,
 	})
 	publishChoice(player, entry.chosen)
+	persist(player, entry)
 end
 
 -- Attachment choices, validated shape first, then the rules in Attachments.build.
@@ -148,29 +182,84 @@ local function onChooseAttachments(player: Player, rawWeaponId: unknown, rawIds:
 	if not base or not Attachments.build(base, ids) then
 		return
 	end
+	if #allowedAttachments(ProgressionService.profile(player), weaponId, ids) ~= #ids then
+		return -- one of them is still locked at this weapon level
+	end
 	local chosen = table.clone(entry.chosenAttachments)
 	chosen[weaponId] = table.freeze(table.clone(ids))
 	entry.chosenAttachments = chosen
 	player:SetAttribute(`AttChosen_{weaponId}`, Attachments.encode(ids))
+	persist(player, entry)
+end
+
+-- The weapons this life actually gets: a choice that is no longer unlocked
+-- (or never was, e.g. a saved loadout from another server's data) falls back
+-- to the default for that slot.
+local function effectiveSlots(entry: PlayerEntry, profile: Profile.Profile?): Loadout.Slots
+	local function pick(slot: "Primary" | "Secondary"): string
+		local id = if slot == "Primary" then entry.chosen.Primary else entry.chosen.Secondary
+		local config = Registry.get(id)
+		if config and config.slot == slot and canUseWeapon(profile, id) then
+			return id
+		end
+		return if slot == "Primary" then DefaultLoadout.Primary else DefaultLoadout.Secondary
+	end
+	return table.freeze({ Primary = pick("Primary"), Secondary = pick("Secondary") })
 end
 
 -- Fits this life's two weapons from the attachment choices and mirrors them
--- for the client's prediction. Attributes for weapons no longer carried are cleared.
-local function fitWeapons(player: Player, entry: PlayerEntry)
+-- for the client's prediction. Attributes for weapons no longer carried are
+-- cleared. Locked attachments are left off rather than refusing the weapon.
+local function fitWeapons(player: Player, entry: PlayerEntry): Loadout.Slots
 	for id in entry.fitted do
 		player:SetAttribute(`AttActive_{id}`, nil)
 	end
+	local profile = ProgressionService.profile(player)
+	local slots = effectiveSlots(entry, profile)
 	local fitted: { [string]: WeaponConfig.Config } = {}
-	for _, id in { entry.chosen.Primary, entry.chosen.Secondary } do
+	for _, id in { slots.Primary, slots.Secondary } do
 		local base = Registry.get(id)
-		local ids = entry.chosenAttachments[id] or {}
+		local ids = allowedAttachments(profile, id, entry.chosenAttachments[id] or {})
 		local config = if base then Attachments.build(base, ids) else nil
+		if base and not config then
+			ids = {}
+			config = Attachments.build(base, ids)
+		end
 		if config then
 			fitted[id] = config
 			player:SetAttribute(`AttActive_{id}`, Attachments.encode(ids))
 		end
 	end
 	entry.fitted = fitted
+	return slots
+end
+
+-- Restores the loadout saved in the profile. Unknown guns and attachment
+-- lists that no longer build are skipped; locks are applied at spawn.
+local function restoreSaved(player: Player, profile: Profile.Profile)
+	local entry = entries[player]
+	local saved = profile.loadout
+	if not entry or not saved then
+		return
+	end
+	local primary = Registry.get(saved.primary)
+	local secondary = Registry.get(saved.secondary)
+	entry.chosen = table.freeze({
+		Primary = if primary and primary.slot == "Primary" then saved.primary else entry.chosen.Primary,
+		Secondary = if secondary and secondary.slot == "Secondary"
+			then saved.secondary
+			else entry.chosen.Secondary,
+	})
+	local chosen: { [string]: { string } } = {}
+	for weaponId, ids in saved.attachments do
+		local base = Registry.get(weaponId)
+		if base and #ids <= Validate.MAX_ATTACHMENTS and Attachments.build(base, ids) then
+			chosen[weaponId] = table.freeze(table.clone(ids))
+			player:SetAttribute(`AttChosen_{weaponId}`, Attachments.encode(ids))
+		end
+	end
+	entry.chosenAttachments = chosen
+	publishChoice(player, entry.chosen)
 end
 
 local function onPlayerAdded(player: Player)
@@ -188,8 +277,8 @@ local function onPlayerAdded(player: Player)
 	publishChoice(player, entry.chosen)
 	player:SetAttribute(EQUIPPED_ATTRIBUTE, Loadout.equippedId(entry.state))
 	player.CharacterAdded:Connect(function()
-		fitWeapons(player, entry)
-		setState(player, entry, Loadout.new(entry.chosen, lookupFor(entry), now()))
+		local slots = fitWeapons(player, entry)
+		setState(player, entry, Loadout.new(slots, lookupFor(entry), now()))
 		-- Tell the client too: a reply to an older request could otherwise
 		-- arrive after its own respawn reset and leave it on the wrong slot.
 		if equipRemote then
@@ -213,6 +302,7 @@ function LoadoutService.start()
 	end)
 	Remotes.event("ChooseWeapon").OnServerEvent:Connect(onChooseWeapon)
 	Remotes.event("ChooseAttachments").OnServerEvent:Connect(onChooseAttachments)
+	ProgressionService.onLoaded(restoreSaved)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	for _, player in Players:GetPlayers() do

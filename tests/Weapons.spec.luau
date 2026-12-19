@@ -25,8 +25,8 @@ local function validConfig(): WeaponConfig.Config
 end
 
 T.describe("Registry", function()
-	T.it("loads the full twelve-weapon launch roster", function()
-		T.equal(#Registry.all(), 12)
+	T.it("loads the full twenty-weapon roster (12 at launch, 8 added in M5)", function()
+		T.equal(#Registry.all(), 20)
 		T.equal((Registry.get("WardenM5") :: WeaponConfig.Config).slot, "Primary")
 		T.equal((Registry.get("P9Service") :: WeaponConfig.Config).slot, "Secondary")
 	end)
@@ -241,6 +241,61 @@ T.describe("GDD launch roster (M4 additions)", function()
 	T.it("kills with one Breaker blast within 15 studs (GDD)", function()
 		local breaker = Registry.get("Breaker12") :: WeaponConfig.Config
 		T.equal(breaker.damage.maxDamage * breaker.pellets >= 100, true)
+	end)
+end)
+
+T.describe("M5 roster additions (docs/M5_DESIGN.md)", function()
+	-- id -> { maxDamage, minDamage, rpm, magazine }
+	local ROSTER: { [string]: { number } } = {
+		CorsairC8 = { 28, 20, 800, 30 },
+		HornetMP = { 20, 11, 1100, 20 },
+		WispPDW = { 26, 18, 850, 40 },
+		Twinbore10 = { 20, 6, 240, 2 },
+		Drover44 = { 62, 50, 100, 8 },
+		Tribune762 = { 45, 34, 520, 20 },
+		KiteB9 = { 30, 22, 750, 30 },
+		Bastion50 = { 85, 70, 90, 7 },
+	}
+
+	T.it("matches the design table for every new gun", function()
+		for id, row in ROSTER do
+			local config = Registry.get(id) :: WeaponConfig.Config
+			T.equal(config ~= nil, true)
+			local actual =
+				{ config.damage.maxDamage, config.damage.minDamage, config.fireRateRpm, config.magazineSize }
+			for index, expected in row do
+				T.near(actual[index], expected, 1e-9)
+			end
+		end
+	end)
+
+	T.it("gives each new gun the attachment slots it physically lacks", function()
+		local function blocks(id: string, slot: string): boolean
+			local blocked = (Registry.get(id) :: WeaponConfig.Config).blockedSlots
+			return blocked ~= nil and table.find(blocked :: { string }, slot) ~= nil
+		end
+		T.equal(blocks("KiteB9", "Stock"), true)
+		T.equal(blocks("Twinbore10", "Magazine"), true)
+		T.equal(blocks("Drover44", "Magazine"), true)
+		T.equal(blocks("HornetMP", "Barrel"), true)
+	end)
+
+	T.it("lets the Bastion kill in two body shots and one headshot, but not one body shot", function()
+		local bastion = Registry.get("Bastion50") :: WeaponConfig.Config
+		T.equal(bastion.damage.maxDamage < 100, true)
+		T.equal(bastion.damage.minDamage * 2 >= 100, true)
+		T.equal(bastion.damage.minDamage * bastion.damage.headMultiplier >= 100, true)
+	end)
+
+	T.it("lets the Drover kill with one headshot anywhere in its falloff", function()
+		local drover = Registry.get("Drover44") :: WeaponConfig.Config
+		T.equal(drover.damage.minDamage * drover.damage.headMultiplier >= 100, true)
+	end)
+
+	T.it("lets either Twinbore barrel kill up close", function()
+		local twinbore = Registry.get("Twinbore10") :: WeaponConfig.Config
+		T.equal(twinbore.damage.maxDamage * twinbore.pellets >= 100, true)
+		T.equal(twinbore.pellets <= 12, true) -- the Fire remote carries at most 12 pellets
 	end)
 end)
 

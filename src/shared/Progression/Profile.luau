@@ -1,14 +1,26 @@
 --!strict
--- A player's saved profile (GDD, Saving and recovery): totals, XP and the
--- last 20 matches. Versioned: every profile carries a schema number and is
--- upgraded step by step on load. Corrupt or newer data is refused rather than
--- replaced, so a load problem can never overwrite real progress with an empty
--- profile. Pure; the DataStore calls live in the server's ProgressionService.
+-- A player's saved profile (GDD, Saving and recovery; docs/M5_DESIGN.md):
+-- totals, XP, per-gun stats, Merits, crates, cosmetics, the saved loadout and
+-- the last 20 matches. Versioned: every profile carries a schema number and
+-- is upgraded step by step on load. Corrupt or newer data is refused rather
+-- than replaced, so a load problem can never overwrite real progress with an
+-- empty profile: every field has a reader, and a field that fails its reader
+-- fails the whole load. Pure; the DataStore calls live in ProgressionService,
+-- the progression rules in Career.
+
+local Xp = require("./Xp")
 
 local Profile = {}
 
-Profile.SCHEMA_VERSION = 1
+Profile.SCHEMA_VERSION = 2
 local HISTORY_LIMIT = 20 -- GDD: match history keeps the last 20 matches
+Profile.RECEIPT_LIMIT = 50 -- purchase ids kept to refuse a repeated grant
+local MAX_WEAPONS = 64
+local MAX_OWNED = 512
+local MAX_ID_LENGTH = 32
+local MAX_KEY_LENGTH = 72
+local MAX_RECEIPT_LENGTH = 64
+local DEFAULT_OUTFIT = "Recruit"
 
 export type Result = "Win" | "Loss" | "Draw"
 
@@ -20,6 +32,24 @@ export type HistoryEntry = {
 	read kills: number,
 	read deaths: number,
 	read at: number, -- Unix seconds
+}
+
+export type WeaponStats = {
+	read kills: number,
+	read headshots: number,
+	read shotsFired: number,
+	read shotsHit: number,
+}
+
+export type Equipped = {
+	read outfit: string,
+	read skins: { [string]: string }, -- weapon id -> skin id
+}
+
+export type SavedLoadout = {
+	read primary: string,
+	read secondary: string,
+	read attachments: { [string]: { string } }, -- weapon id -> attachment ids
 }
 
 export type Profile = {
@@ -34,7 +64,20 @@ export type Profile = {
 	read draws: number,
 	read matches: number,
 	read secondsPlayed: number,
+	read shotsFired: number,
+	read shotsHit: number,
+	read accurateMatches: number,
+	read merits: number,
+	read crates: number,
+	read crateProgress: number, -- finished matches toward the next crate
+	read rewardedLevel: number, -- highest player level whose rewards were given
 	read history: { HistoryEntry },
+	read weapons: { [string]: WeaponStats },
+	read purchased: { string }, -- guns unlocked early with Merits
+	read owned: { string }, -- cosmetic ownership keys (Shared/Cosmetics/Catalog)
+	read equipped: Equipped,
+	read loadout: SavedLoadout?,
+	read receipts: { string }, -- newest last
 }
 
 export type MatchSummary = {
@@ -49,6 +92,9 @@ export type MatchSummary = {
 	read secondsPlayed: number,
 	read xp: number,
 	read at: number,
+	read shotsFired: number?,
+	read shotsHit: number?,
+	read weapons: { [string]: WeaponStats }?,
 }
 
 local COUNTERS = table.freeze({
@@ -62,26 +108,98 @@ local COUNTERS = table.freeze({
 	"draws",
 	"matches",
 	"secondsPlayed",
+	-- schema 2
+	"shotsFired",
+	"shotsHit",
+	"accurateMatches",
+	"merits",
+	"crates",
+	"crateProgress",
+	"rewardedLevel",
 })
+local WEAPON_COUNTERS = table.freeze({ "kills", "headshots", "shotsFired", "shotsHit" })
 
 local RESULTS: { [string]: boolean } = { Win = true, Loss = true, Draw = true }
 local MAX_COUNTER = 2 ^ 53
 
-local function freezeProfile(profile: { [string]: any }): Profile
-	table.freeze(profile.history)
-	return table.freeze(profile) :: any
+-- Deep copy and deep freeze: a profile is small, and copying it whole keeps
+-- every update free of shared mutable tables.
+function Profile.deepCopy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for key, child in value do
+		out[key] = Profile.deepCopy(child)
+	end
+	return out
+end
+
+local function freezeDeep(value: any): any
+	if type(value) == "table" and not table.isfrozen(value) then
+		for _, child in value do
+			freezeDeep(child)
+		end
+		table.freeze(value)
+	end
+	return value
+end
+
+local function emptyWeapon(): WeaponStats
+	return { kills = 0, headshots = 0, shotsFired = 0, shotsHit = 0 }
 end
 
 function Profile.default(): Profile
-	local profile: { [string]: any } = { schema = Profile.SCHEMA_VERSION, history = {} }
+	local profile: { [string]: any } = {
+		schema = Profile.SCHEMA_VERSION,
+		history = {},
+		weapons = {},
+		purchased = {},
+		owned = { `Outfit:{DEFAULT_OUTFIT}` },
+		equipped = { outfit = DEFAULT_OUTFIT, skins = {} },
+		loadout = nil,
+		receipts = {},
+	}
 	for _, field in COUNTERS do
 		profile[field] = 0
 	end
-	return freezeProfile(profile)
+	profile.rewardedLevel = 1
+	return freezeDeep(profile)
 end
+
+-- Applies `change` to a mutable copy and returns the frozen result.
+function Profile.edit(profile: Profile, change: (any) -> ()): Profile
+	local copy = Profile.deepCopy(profile)
+	change(copy)
+	return freezeDeep(copy)
+end
+
+-- This gun's stats, or zeros.
+function Profile.weapon(profile: Profile, weaponId: string): WeaponStats
+	return profile.weapons[weaponId] or emptyWeapon()
+end
+
+-- Readers ---------------------------------------------------------------------
 
 local function isCount(value: unknown): boolean
 	return typeof(value) == "number" and value == value and value >= 0 and value <= MAX_COUNTER
+end
+
+local function isWord(value: unknown, maxLength: number): boolean
+	return typeof(value) == "string"
+		and #value > 0
+		and #value <= maxLength
+		and string.match(value, "^[%w_]+$") ~= nil
+end
+
+local function isOwnedKey(value: unknown): boolean
+	return typeof(value) == "string"
+		and #value <= MAX_KEY_LENGTH
+		and (string.match(value, "^%a+:[%w_]+$") ~= nil or string.match(value, "^%a+:[%w_]+@[%w_]+$") ~= nil)
+end
+
+local function isReceipt(value: unknown): boolean
+	return typeof(value) == "string" and #value > 0 and #value <= MAX_RECEIPT_LENGTH
 end
 
 local function readHistory(raw: unknown): ({ HistoryEntry }?, string?)
@@ -102,12 +220,161 @@ local function readHistory(raw: unknown): ({ HistoryEntry }?, string?)
 		if not isCount(item.deaths) or not isCount(item.at) then
 			return nil, `history entry {index} has bad values`
 		end
-		table.insert(entries, table.freeze(table.clone(item)) :: any)
+		table.insert(entries, table.clone(item))
 		if #entries >= HISTORY_LIMIT then
 			break
 		end
 	end
 	return entries, nil
+end
+
+-- A list of strings that each pass `check`, at most `limit` long.
+local function readList(
+	raw: unknown,
+	name: string,
+	limit: number,
+	check: (unknown) -> boolean
+): ({ string }?, string?)
+	if raw == nil then
+		return {}, nil
+	end
+	if typeof(raw) ~= "table" or #(raw :: { any }) > limit then
+		return nil, `{name} is not a list of at most {limit}`
+	end
+	local out: { string } = {}
+	for index, value in raw :: { any } do
+		if typeof(index) ~= "number" or not check(value) then
+			return nil, `{name} entry {tostring(index)} is invalid`
+		end
+		table.insert(out, value)
+	end
+	return out, nil
+end
+
+local function readWeapons(raw: unknown): ({ [string]: WeaponStats }?, string?)
+	if raw == nil then
+		return {}, nil
+	end
+	if typeof(raw) ~= "table" then
+		return nil, "weapons is not a table"
+	end
+	local out: { [string]: WeaponStats } = {}
+	local count = 0
+	for id, stats in raw :: { [any]: any } do
+		count += 1
+		if count > MAX_WEAPONS or not isWord(id, MAX_ID_LENGTH) or typeof(stats) ~= "table" then
+			return nil, `weapon stats for {tostring(id)} are invalid`
+		end
+		local entry: { [string]: number } = {}
+		for _, field in WEAPON_COUNTERS do
+			local value = stats[field]
+			if value == nil then
+				entry[field] = 0
+			elseif isCount(value) then
+				entry[field] = value
+			else
+				return nil, `weapon stat {id}.{field} is invalid`
+			end
+		end
+		out[id] = entry :: any
+	end
+	return out, nil
+end
+
+local function readEquipped(raw: unknown): (Equipped?, string?)
+	if raw == nil then
+		return { outfit = DEFAULT_OUTFIT, skins = {} }, nil
+	end
+	if typeof(raw) ~= "table" then
+		return nil, "equipped is not a table"
+	end
+	local data = raw :: { [string]: any }
+	local outfit = if data.outfit == nil then DEFAULT_OUTFIT else data.outfit
+	if not isWord(outfit, MAX_ID_LENGTH) then
+		return nil, "equipped outfit is invalid"
+	end
+	local skins: { [string]: string } = {}
+	if data.skins ~= nil then
+		if typeof(data.skins) ~= "table" then
+			return nil, "equipped skins is not a table"
+		end
+		local count = 0
+		for weaponId, skinId in data.skins do
+			count += 1
+			if
+				count > MAX_WEAPONS
+				or not isWord(weaponId, MAX_ID_LENGTH)
+				or not isWord(skinId, MAX_ID_LENGTH)
+			then
+				return nil, "equipped skins are invalid"
+			end
+			skins[weaponId] = skinId
+		end
+	end
+	return { outfit = outfit :: string, skins = skins }, nil
+end
+
+local function readLoadout(raw: unknown): (SavedLoadout?, string?)
+	if raw == nil then
+		return nil, nil
+	end
+	if typeof(raw) ~= "table" then
+		return nil, "loadout is not a table"
+	end
+	local data = raw :: { [string]: any }
+	if not isWord(data.primary, MAX_ID_LENGTH) or not isWord(data.secondary, MAX_ID_LENGTH) then
+		return nil, "loadout weapons are invalid"
+	end
+	local attachments: { [string]: { string } } = {}
+	if data.attachments ~= nil then
+		if typeof(data.attachments) ~= "table" then
+			return nil, "loadout attachments is not a table"
+		end
+		local count = 0
+		for weaponId, ids in data.attachments do
+			count += 1
+			local list, reason = readList(ids, "loadout attachments", 7, function(value)
+				return isWord(value, MAX_ID_LENGTH)
+			end)
+			if count > MAX_WEAPONS or not isWord(weaponId, MAX_ID_LENGTH) or not list then
+				return nil, reason or "loadout attachments are invalid"
+			end
+			attachments[weaponId] = list
+		end
+	end
+	return { primary = data.primary, secondary = data.secondary, attachments = attachments }, nil
+end
+
+-- Reads every schema-2 field into `profile`; nil fields take their defaults.
+local function readSchema2(profile: { [string]: any }, data: { [string]: any }): string?
+	local reason: string?
+	profile.weapons, reason = readWeapons(data.weapons)
+	if reason then
+		return reason
+	end
+	profile.purchased, reason = readList(data.purchased, "purchased", MAX_WEAPONS, function(value)
+		return isWord(value, MAX_ID_LENGTH)
+	end)
+	if reason then
+		return reason
+	end
+	profile.owned, reason = readList(data.owned, "owned", MAX_OWNED, isOwnedKey)
+	if reason then
+		return reason
+	end
+	if #profile.owned == 0 then
+		profile.owned = { `Outfit:{DEFAULT_OUTFIT}` }
+	end
+	profile.equipped, reason = readEquipped(data.equipped)
+	if reason then
+		return reason
+	end
+	profile.loadout, reason = readLoadout(data.loadout)
+	if reason then
+		return reason
+	end
+	profile.receipts, reason = readList(data.receipts, "receipts", Profile.RECEIPT_LIMIT, isReceipt)
+	return reason
 end
 
 -- Reads what the data store returned. nil means a new player. Returns nil and
@@ -127,7 +394,6 @@ function Profile.fromStored(raw: unknown): (Profile?, string?)
 	if schema > Profile.SCHEMA_VERSION then
 		return nil, `stored profile is schema {schema}, newer than this server's {Profile.SCHEMA_VERSION}`
 	end
-	-- Upgrades from older schemas go here, one step per version.
 	local profile: { [string]: any } = { schema = Profile.SCHEMA_VERSION }
 	for _, field in COUNTERS do
 		local value = data[field]
@@ -139,60 +405,75 @@ function Profile.fromStored(raw: unknown): (Profile?, string?)
 			return nil, `stored field {field} is invalid`
 		end
 	end
-	local history, reason = readHistory(data.history)
+	local history, historyReason = readHistory(data.history)
 	if not history then
-		return nil, reason
+		return nil, historyReason
 	end
 	profile.history = history
-	return freezeProfile(profile), nil
+	local reason = readSchema2(profile, data)
+	if reason then
+		return nil, reason
+	end
+	if schema < 2 or data.rewardedLevel == nil then
+		-- Upgrade 1 -> 2: rewards start from the level already reached, so an
+		-- existing player isn't paid again for levels earned before M5.
+		profile.rewardedLevel = Xp.levelFor(profile.xp)
+	end
+	profile.rewardedLevel = math.max(1, profile.rewardedLevel)
+	return freezeDeep(profile), nil
 end
 
 -- A plain copy for the data store.
 function Profile.toStored(profile: Profile): { [string]: any }
-	local copy = table.clone(profile) :: { [string]: any }
-	local history = {}
-	for index, entry in profile.history do
-		history[index] = table.clone(entry)
-	end
-	copy.history = history
-	return copy
+	return Profile.deepCopy(profile)
 end
 
+-- Adds a finished match's totals and history. Rewards and challenges are
+-- applied on top by Career.finishMatch.
 function Profile.applyMatch(profile: Profile, summary: MatchSummary): Profile
-	local updated = table.clone(profile) :: { [string]: any }
-	updated.xp += summary.xp
-	updated.kills += summary.kills
-	updated.deaths += summary.deaths
-	updated.assists += summary.assists
-	updated.headshots += summary.headshots
-	updated.matches += 1
-	updated.secondsPlayed += summary.secondsPlayed
-	if summary.result == "Win" then
-		updated.wins += 1
-	elseif summary.result == "Loss" then
-		updated.losses += 1
-	else
-		updated.draws += 1
-	end
-	local history: { HistoryEntry } = {
-		table.freeze({
-			mode = summary.mode,
-			map = summary.map,
-			result = summary.result,
-			score = summary.score,
-			kills = summary.kills,
-			deaths = summary.deaths,
-			at = summary.at,
-		}),
-	}
-	for _, entry in profile.history do
-		if #history >= HISTORY_LIMIT then
-			break
+	return Profile.edit(profile, function(updated)
+		updated.xp += summary.xp
+		updated.kills += summary.kills
+		updated.deaths += summary.deaths
+		updated.assists += summary.assists
+		updated.headshots += summary.headshots
+		updated.matches += 1
+		updated.secondsPlayed += summary.secondsPlayed
+		updated.shotsFired += summary.shotsFired or 0
+		updated.shotsHit += summary.shotsHit or 0
+		if summary.result == "Win" then
+			updated.wins += 1
+		elseif summary.result == "Loss" then
+			updated.losses += 1
+		else
+			updated.draws += 1
 		end
-		table.insert(history, entry)
-	end
-	updated.history = history
-	return freezeProfile(updated)
+		for weaponId, stats in summary.weapons or {} do
+			local entry = updated.weapons[weaponId] or emptyWeapon()
+			for _, field in WEAPON_COUNTERS do
+				entry[field] += (stats :: any)[field] or 0
+			end
+			updated.weapons[weaponId] = entry
+		end
+		local history: { HistoryEntry } = {
+			{
+				mode = summary.mode,
+				map = summary.map,
+				result = summary.result,
+				score = summary.score,
+				kills = summary.kills,
+				deaths = summary.deaths,
+				at = summary.at,
+			},
+		}
+		for _, entry in updated.history do
+			if #history >= HISTORY_LIMIT then
+				break
+			end
+			table.insert(history, entry)
+		end
+		updated.history = history
+	end)
 end
 
 return Profile

@@ -172,7 +172,7 @@ end
 -- Attachment slots (Attachments.SLOTS is this list; kept here so weapon data
 -- can be checked without a require cycle).
 WeaponConfig.ATTACHMENT_SLOTS =
-	table.freeze({ "Optic", "Muzzle", "Barrel", "Underbarrel", "Stock", "Magazine" }) :: { string }
+	table.freeze({ "Optic", "Muzzle", "Barrel", "Underbarrel", "Stock", "Magazine", "Ammo" }) :: { string }
 
 local function validateBlockedSlots(problems: { string }, blocked: unknown)
 	if blocked == nil then

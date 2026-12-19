@@ -38,6 +38,11 @@ local steps: { Step } = {
 	},
 	{ name = "unit tests (lune)", program = "lune", args = { "run", "tests/run" } },
 	{
+		name = "attachment table is current",
+		program = "lune",
+		args = { "run", "scripts/attachment-table", "--check" },
+	},
+	{
 		name = "build (rojo)",
 		program = "rojo",
 		args = { "build", "default.project.json", "-o", "build/OperationFrontline.rbxl" },

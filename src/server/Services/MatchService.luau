@@ -23,6 +23,7 @@ local BotService = require(script.Parent.BotService)
 local DamageService = require(script.Parent.DamageService)
 local MapService = require(script.Parent.Parent.Maps.MapService)
 local ProgressionService = require(script.Parent.ProgressionService)
+local ShotTally = require(script.Parent.ShotTally)
 local SpawnService = require(script.Parent.SpawnService)
 local TargetRegistry = require(script.Parent.TargetRegistry)
 local TeamService = require(script.Parent.TeamService)
@@ -100,6 +101,7 @@ local function addRow(id: string, name: string, team: string?, player: Player?):
 end
 
 local function resetStats()
+	ShotTally.resetAll()
 	local t = now()
 	for _, entry in stats do
 		entry.kills, entry.deaths, entry.assists, entry.headshots = 0, 0, 0, 0
@@ -186,7 +188,11 @@ local function finishMatch()
 				won = outcome == "Win",
 				secondsPlayed = seconds,
 			})
-			ProgressionService.applyMatch(player, {
+			local tally = ShotTally.take(player)
+			local rewards = ProgressionService.applyMatch(player, {
+				shotsFired = tally.shotsFired,
+				shotsHit = tally.shotsHit,
+				weapons = tally.weapons :: any, -- ShotTally.WeaponTally has Profile.WeaponStats' fields
 				mode = mode.id,
 				map = mapId,
 				result = outcome,
@@ -208,6 +214,7 @@ local function finishMatch()
 					scores = state.scores,
 					top = top,
 					xp = xp,
+					rewards = rewards, -- nil while the profile is still loading
 					map = MapService.displayName(mapId),
 				})
 			end
@@ -358,6 +365,9 @@ local function onKill(event: DamageService.KillEvent)
 			killer.headshots += 1
 		end
 		writeRow(killer)
+		if killer.player and event.weaponId then
+			ShotTally.kill(killer.player, event.weaponId, event.headshot)
+		end
 	end
 	for _, assistId in event.assists do
 		local helper = stats[assistId]

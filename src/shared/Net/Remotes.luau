@@ -30,6 +30,15 @@ local Remotes = {}
 -- MatchResults: server -> one client (results: table, see MatchService.resultsFor)
 -- MapVote:   server -> all clients (choices: { { id: string, name: string } }, endsAt: number);
 --            client -> server (choice: integer 1..3)
+-- ProfileSync: client -> server (no arguments) asks for a copy;
+--            server -> client (profile: table) sends the player's own profile
+--            (Profile.toStored without purchase ids) after every change.
+-- UnlockWeapon: client -> server (weaponId: string) spends Merits on an early unlock;
+--            server -> client (weaponId: string, ok: boolean, message: string?)
+-- OpenCrate: client -> server (no arguments);
+--            server -> client (result: { item, rarity, duplicate, merits }?, message: string?)
+-- EquipCosmetic: client -> server ("Skin", skinId or "", weaponId) or ("Outfit", outfitId);
+--            server -> client (ok: boolean, message: string?)
 -- ShotRelay (unreliable, cosmetic only): server -> other clients
 --            (shooter: Player | Model (a bot), origin: Vector3, directions: { Vector3 }, weaponId: string,
 --            suppressed: boolean?) -- suppressed shots sound quieter and carry less far
@@ -47,6 +56,10 @@ export type EventName =
 	| "KillFeed"
 	| "MatchResults"
 	| "MapVote"
+	| "ProfileSync"
+	| "UnlockWeapon"
+	| "OpenCrate"
+	| "EquipCosmetic"
 export type UnreliableName = "ShotRelay"
 
 local EVENT_NAMES: { EventName } = {
@@ -61,6 +74,10 @@ local EVENT_NAMES: { EventName } = {
 	"KillFeed",
 	"MatchResults",
 	"MapVote",
+	"ProfileSync",
+	"UnlockWeapon",
+	"OpenCrate",
+	"EquipCosmetic",
 }
 local UNRELIABLE_NAMES: { UnreliableName } = { "ShotRelay" }
 local FOLDER_NAME = "Remotes"

@@ -193,6 +193,27 @@ function Validate.chooseAttachments(weaponId: unknown, ids: unknown): (string?, 
 	return weaponId :: string, clean
 end
 
+-- UnlockWeapon: one weapon id. Whether it exists and its price are Career's check.
+function Validate.unlockWeapon(weaponId: unknown): string?
+	return if isWord(weaponId, MAX_WEAPON_ID_LENGTH) then weaponId :: string else nil
+end
+
+-- EquipCosmetic: ("Skin", skinId or "" for the plain finish, weaponId) or
+-- ("Outfit", outfitId). Ownership is Career's check.
+function Validate.equipCosmetic(kind: unknown, id: unknown, weaponId: unknown): (string?, string?, string?)
+	if kind == "Outfit" and isWord(id, MAX_WEAPON_ID_LENGTH) and weaponId == nil then
+		return "Outfit", id :: string, nil
+	end
+	if kind == "Skin" and isWord(weaponId, MAX_WEAPON_ID_LENGTH) then
+		if id == "" then
+			return "Skin", "", weaponId :: string
+		elseif isWord(id, MAX_WEAPON_ID_LENGTH) then
+			return "Skin", id :: string, weaponId :: string
+		end
+	end
+	return nil, nil, nil
+end
+
 function Validate.vote(choice: unknown): number?
 	if isWhole(choice, 1, Validate.MAX_VOTE_CHOICES) then
 		return choice :: number

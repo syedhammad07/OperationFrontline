@@ -29,6 +29,7 @@ local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
 
 local DamageService = require(script.Parent.DamageService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local ShotTally = require(script.Parent.ShotTally)
 local TargetRegistry = require(script.Parent.TargetRegistry)
 
 local CombatService = {}
@@ -37,6 +38,7 @@ type ShotRecord = {
 	pellets: { HitValidator.Shot }, -- one per pellet; bullets have one
 	landed: { [number]: boolean }, -- pellets that already hit something
 	config: WeaponConfig.Config, -- the weapon as fitted when it fired
+	counted: boolean, -- already counted as a hit for accuracy (once per shot)
 }
 
 type PlayerCombat = {
@@ -184,7 +186,8 @@ local function onFire(player: Player, ...: unknown)
 		return reject(player, state, ammoReason or "no ammo")
 	end
 	DamageService.unprotect(shooter.model) -- firing ends spawn protection (GDD)
-	rememberShot(state, id, { pellets = pellets, landed = {}, config = config })
+	rememberShot(state, id, { pellets = pellets, landed = {}, config = config, counted = false })
+	ShotTally.fired(player, config.id)
 	relayShot(player, payload.origin, payload.directions, config)
 end
 
@@ -258,6 +261,10 @@ local function onHit(player: Player, ...: unknown)
 	local distance = (position - shot.origin).Magnitude
 	local dealt, killed =
 		DamageService.apply(shooter, target, Damage.forHit(config.damage, distance, zone), config.id, zone)
+	if dealt > 0 and not record.counted then
+		record.counted = true
+		ShotTally.hit(player, config.id)
+	end
 	if dealt > 0 and remotes.hitConfirm then
 		remotes.hitConfirm:FireClient(player, payload.shotId, zone, dealt, killed)
 	end
@@ -312,6 +319,7 @@ end
 
 local function onPlayerRemoving(player: Player)
 	combat[player] = nil
+	ShotTally.forget(player) -- a player who leaves mid-match gets no match result
 	local key = tostring(player.UserId)
 	for _, limiter in fireLimiters do
 		RateLimiter.forget(limiter, key)

@@ -36,7 +36,33 @@ local RELOAD_DIP_STUDS = 0.35
 
 type Entry = { model: Model, spec: PlaceholderModels.ModelSpec }
 
+-- Which colour of a weapon skin each grey-box part takes (docs/M5_DESIGN.md,
+-- Cosmetics). Arms and hands keep their own colours; anything unlisted is metal.
+local SKIN_ROLES: { [string]: string } = {
+	Receiver = "body",
+	Body = "body",
+	Frame = "body",
+	Slide = "body",
+	Handguard = "body",
+	Forend = "body",
+	Tube = "body",
+	Cylinder = "body",
+	Stock = "furniture",
+	Grip = "furniture",
+	Pump = "furniture",
+	Magazine = "furniture",
+	BoxMagazine = "furniture",
+	TopMagazine = "furniture",
+	LongMagazine = "furniture",
+	CurvedMagazine = "furniture",
+	Lever = "furniture",
+}
+local UNSKINNED = { RightArm = true, RightHand = true, LeftArm = true, LeftHand = true }
+
+export type SkinColors = { [string]: { number } } -- body / furniture / metal → RGB
+
 local entries: { [string]: Entry } = {}
+local skins: { [string]: SkinColors } = {}
 local current: Entry? = nil
 local swayYaw = Spring.rest(0)
 local swayPitch = Spring.rest(0)
@@ -69,6 +95,25 @@ local function build(id: string): Entry
 	return { model = model, spec = spec }
 end
 
+-- Paints a built model with its skin, or back to the plain grey-box colours.
+local function paint(entry: Entry, colors: SkinColors?)
+	for _, partSpec in entry.spec.parts do
+		local part = entry.model:FindFirstChild(partSpec.name)
+		if part and part:IsA("BasePart") and not UNSKINNED[partSpec.name] then
+			local rgb = colors and colors[SKIN_ROLES[partSpec.name] or "metal"]
+			part.Color = if rgb then Color3.fromRGB(rgb[1], rgb[2], rgb[3]) else partSpec.color
+		end
+	end
+end
+
+-- The skin on each weapon (by weapon id); weapons not listed are plain.
+function ViewModel.setSkins(byWeapon: { [string]: SkinColors })
+	skins = byWeapon
+	for id, entry in entries do
+		paint(entry, skins[id])
+	end
+end
+
 -- Shortest signed difference between two angles.
 local function angleDelta(a: number, b: number): number
 	return (a - b + math.pi) % (2 * math.pi) - math.pi
@@ -85,6 +130,7 @@ function ViewModel.show(id: string)
 	local entry = entries[id]
 	if not entry then
 		entry = build(id)
+		paint(entry, skins[id])
 		entries[id] = entry
 	end
 	current = entry

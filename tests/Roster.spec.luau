@@ -44,7 +44,7 @@ T.describe("Roster consistency", function()
 		end
 	end)
 
-	T.it("offers ten primaries and two sidearms (GDD launch roster)", function()
+	T.it("offers seventeen primaries and three sidearms (launch roster plus M5)", function()
 		local primaries, secondaries = 0, 0
 		for _, config in Registry.all() do
 			if config.slot == "Primary" then
@@ -53,8 +53,8 @@ T.describe("Roster consistency", function()
 				secondaries += 1
 			end
 		end
-		T.equal(primaries, 10)
-		T.equal(secondaries, 2)
+		T.equal(primaries, 17)
+		T.equal(secondaries, 3)
 	end)
 end)
 
