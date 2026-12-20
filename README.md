@@ -9,9 +9,11 @@ A modern military multiplayer FPS for Roblox.
 - Milestone 2 status and Studio checklist: [docs/M2_STATUS.md](docs/M2_STATUS.md)
 - Milestone 3 status and Studio checklist: [docs/M3_STATUS.md](docs/M3_STATUS.md)
 - Milestone 4 status and Studio checklist: [docs/M4_STATUS.md](docs/M4_STATUS.md)
+- Milestone 5 status (progression and customisation): [docs/M5_STATUS.md](docs/M5_STATUS.md)
+- Milestone 6 status (home screen, settings, maps, look): [docs/M6_STATUS.md](docs/M6_STATUS.md)
 - Known issues: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)
 
-## Controls (M1–M4)
+## Controls
 
 | Action | PC | Controller |
 |---|---|---|
@@ -23,11 +25,24 @@ A modern military multiplayer FPS for Roblox.
 | Reload / fire mode | R / V | X / D-pad up |
 | Scoreboard (hold) | Tab | — |
 | Choose weapons and attachments for next spawn | B (also opens on death) | — |
+| Menu (settings, customise, pause) | M | — |
+| Roblox menu (frees the mouse) | Esc | Start |
 
 ## Two ways to play in Studio
 
-- **Match (default):** Team Deathmatch on Vessen Quay, Saltworks or Heliostat, with bots filling empty slots. Progress saves only in a published place with Studio API access turned on; otherwise a red banner says it isn't saving.
+- **Match (default):** you join on the home screen; press PLAY to spawn into Team Deathmatch on one of the six maps below, with bots filling empty slots. Progress and settings save only in a published place with Studio API access turned on; otherwise a red banner says it isn't saving.
 - **Test range:** set the Workspace attribute `OF_TestRange` to `true` before pressing Play. You get the M1/M2 range with practice dummies and no match.
+
+## Maps
+
+| Map | Setting |
+|---|---|
+| Vessen Quay | Canal-side town under low cloud |
+| Saltworks | Coastal desalination plant: evaporation ponds, pump hall, service tunnel |
+| Heliostat | Solar power station at sunset; half the mirror rows tilt every 90 seconds, moving the open sightlines |
+| Frostline Yard | Snowy rail yard, overcast, with falling snow |
+| Lantern Row | Night market lit by lamps and neon signs |
+| Dunemark | Walled desert outpost at dusk |
 
 ## Layout
 
