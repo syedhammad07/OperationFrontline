@@ -71,7 +71,7 @@ Through the Studio MCP server, in match mode unless noted:
   gun in a real fight (injected input does not reach gameplay; KI-001).
 - Saving: every M5 field round-trips in the unit tests, but data stores need a
   published place.
-- Robux Merit packs: no developer products exist yet (KI-050).
+- Robux Merit packs: the developer products exist but are off sale until a test purchase has been made (KI-050).
 - Clicking the picker's buttons by hand (all the same requests were sent from
   the client and checked).
 - More than one player: other players see your outfit and armband.

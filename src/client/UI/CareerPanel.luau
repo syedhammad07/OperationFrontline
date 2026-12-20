@@ -193,11 +193,23 @@ local function oddsText(): string
 	return "Odds: " .. table.concat(parts, " · ")
 end
 
-local function buildPacks(column: Frame, y: number)
-	local packs = MeritPacks.available()
-	if #packs == 0 then
-		return
+-- Packs whose developer product is on sale right now. A pack that is off sale,
+-- or whose info cannot be fetched, is left out rather than shown as a button
+-- that only produces Roblox's "not for sale" error.
+local function onSale(packs: { MeritPacks.Pack }): { MeritPacks.Pack }
+	local out = {}
+	for _, pack in packs do
+		local ok, info = pcall(function()
+			return MarketplaceService:GetProductInfoAsync(pack.productId :: number, Enum.InfoType.Product)
+		end)
+		if ok and info.IsForSale == true then
+			table.insert(out, pack)
+		end
 	end
+	return out
+end
+
+local function addPackButtons(column: Frame, y: number, packs: { MeritPacks.Pack })
 	label(column, "PacksTitle", y, 20, 14).Text = "<b>MERITS</b>"
 	for index, pack in packs do
 		local productId = pack.productId :: number
@@ -213,6 +225,20 @@ local function buildPacks(column: Frame, y: number)
 		button.Text = `Buy {pack.displayName}`
 		button.TextSize = 14
 	end
+end
+
+-- Asks Roblox which packs are on sale without holding up the rest of the panel.
+local function buildPacks(column: Frame, y: number)
+	local packs = MeritPacks.available()
+	if #packs == 0 then
+		return
+	end
+	task.spawn(function()
+		local selling = onSale(packs)
+		if #selling > 0 and column.Parent then
+			addPackButtons(column, y, selling)
+		end
+	end)
 end
 
 function CareerPanel.build(parent: Frame, position: UDim2, getEditingId: () -> string?)

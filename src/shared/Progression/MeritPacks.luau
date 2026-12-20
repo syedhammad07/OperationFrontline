@@ -2,9 +2,12 @@
 -- Merit packs sold for Robux (docs/M5_DESIGN.md, Merits). Merits only unlock
 -- guns early; they never buy crates, so no paid random items exist.
 --
--- productId is the developer product's id, created in the Creator Dashboard
--- (Monetization > Developer Products) once the place is published. While it
--- is nil the pack is hidden and the server grants nothing for it.
+-- productId is the developer product's id on the published experience
+-- (created 2026-12-20, off sale at first; prices 25 / 65 / 149 Robux are set
+-- on Roblox, not here). While it is nil the pack is hidden and the server
+-- grants nothing for it. The shop also hides a pack whose product is off sale
+-- (CareerPanel), so switching it on sale in the Creator Dashboard needs no
+-- code change.
 
 export type Pack = {
 	read id: string,
@@ -14,9 +17,9 @@ export type Pack = {
 }
 
 local PACKS: { Pack } = {
-	{ id = "Small", displayName = "1,000 Merits", merits = 1000, productId = nil },
-	{ id = "Medium", displayName = "3,000 Merits", merits = 3000, productId = nil },
-	{ id = "Large", displayName = "8,000 Merits", merits = 8000, productId = nil },
+	{ id = "Small", displayName = "1,000 Merits", merits = 1000, productId = 3748793768 },
+	{ id = "Medium", displayName = "3,000 Merits", merits = 3000, productId = 3748793819 },
+	{ id = "Large", displayName = "8,000 Merits", merits = 8000, productId = 3748793828 },
 }
 
 local MeritPacks = {}
