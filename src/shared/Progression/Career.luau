@@ -130,7 +130,7 @@ local function grantChallenges(updated: any, grants: Grants)
 	}
 	for _, challenge in Rewards.CAREER do
 		if Rewards.met(challenge.goal, career) then
-			addOwned(updated, Catalog.key("Outfit", challenge.item), grants)
+			addOwned(updated, Catalog.key(challenge.kind or "Outfit", challenge.item), grants)
 		end
 	end
 end
@@ -260,6 +260,14 @@ end
 
 -- Equipping and the saved loadout ------------------------------------------
 
+-- The equipped field for each kind Career.equipItem handles.
+local EQUIP_FIELDS: { [string]: string } = {
+	Card = "card",
+	Title = "title",
+	KillEffect = "killEffect",
+	Charm = "charm",
+}
+
 -- Puts an owned skin on a gun; nil skinId goes back to the plain finish.
 function Career.equipSkin(profile: Profile.Profile, weaponId: string, skinId: string?): Profile.Profile?
 	if skinId and (not Catalog.get("Skin", skinId) or not Career.ownsSkin(profile, weaponId, skinId)) then
@@ -276,6 +284,25 @@ function Career.equipOutfit(profile: Profile.Profile, outfitId: string): Profile
 	end
 	return Profile.edit(profile, function(u)
 		u.equipped.outfit = outfitId
+	end)
+end
+
+-- Equips an owned card, title, kill effect or charm. An empty id takes off a
+-- kill effect or charm; cards and titles always have one.
+function Career.equipItem(profile: Profile.Profile, kind: Catalog.Kind, id: string): Profile.Profile?
+	local field = EQUIP_FIELDS[kind]
+	if not field then
+		return nil
+	end
+	if id == "" then
+		if not Catalog.OPTIONAL_KINDS[kind] then
+			return nil
+		end
+	elseif not Catalog.get(kind, id) or not Career.owns(profile, Catalog.key(kind, id)) then
+		return nil
+	end
+	return Profile.edit(profile, function(u)
+		u.equipped[field] = id
 	end)
 end
 

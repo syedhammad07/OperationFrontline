@@ -3,12 +3,15 @@
 -- automatically: this service loads them after the mode's respawn delay at
 -- the spawn point SpawnScoring picks (far from enemies, out of their sight,
 -- away from recent deaths), then gives 1.5 s of spawn protection that ends
--- early when the player fires. Bots use the same spawn choice.
+-- early when the player fires. Bots use the same spawn choice. A joining
+-- player starts on the home screen (attribute InMenu) and spawns when the
+-- client sends Deploy (M6).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local SpawnScoring = require(ReplicatedStorage.Shared.Match.SpawnScoring)
 
 local DamageService = require(script.Parent.DamageService)
@@ -24,6 +27,7 @@ local TARGET_HEIGHT = Vector3.new(0, 1.5, 0)
 local SPAWN_LIFT = Vector3.new(0, 3, 0) -- root sits ~3 studs above the feet
 local FALLBACK = CFrame.new(0, 10, 0)
 local RESPAWN_AT_ATTRIBUTE = "RespawnAt" -- server time; the client counts down to it
+local IN_MENU_ATTRIBUTE = "InMenu" -- on the home screen, not yet deployed
 
 type Death = { position: Vector3, at: number }
 
@@ -120,11 +124,24 @@ function SpawnService.scheduleRespawn(player: Player, delay: number)
 	end)
 end
 
--- Everyone back to a fresh spawn (match start and warm-up start).
+-- Everyone back to a fresh spawn (match start and warm-up start), except
+-- players still on the home screen.
 function SpawnService.spawnAll()
 	for _, player in Players:GetPlayers() do
-		task.spawn(SpawnService.spawnPlayer, player)
+		if player:GetAttribute(IN_MENU_ATTRIBUTE) ~= true then
+			task.spawn(SpawnService.spawnPlayer, player)
+		end
 	end
+end
+
+-- The home screen's Play button (docs/M6_DESIGN.md, Home screen): leave the
+-- menu and spawn now. Ignored once deployed, so it cannot be used to respawn.
+local function onDeploy(player: Player)
+	if player:GetAttribute(IN_MENU_ATTRIBUTE) ~= true then
+		return
+	end
+	player:SetAttribute(IN_MENU_ATTRIBUTE, nil)
+	task.spawn(SpawnService.spawnPlayer, player)
 end
 
 function SpawnService.setRespawnDelay(seconds: number)
@@ -142,11 +159,13 @@ local function onPlayerAdded(player: Player)
 			end)
 		end
 	end)
-	task.defer(SpawnService.spawnPlayer, player)
+	-- Held on the home screen until the client sends Deploy.
+	player:SetAttribute(IN_MENU_ATTRIBUTE, true)
 end
 
 function SpawnService.start()
 	Players.CharacterAutoLoads = false
+	Remotes.event("Deploy").OnServerEvent:Connect(onDeploy)
 	DamageService.onKill(function(event)
 		table.insert(recentDeaths, { position = event.position, at = event.at })
 	end)

@@ -1,7 +1,9 @@
 --!strict
--- Shared grey-box UI style: dark translucent panels, one font family and a
--- small set of colours, so every M3 screen looks consistent until the
--- designed interface arrives in M6. Also reads the replicated match state.
+-- Shared UI style: dark translucent panels, one font family and a small set
+-- of colours, so every screen looks consistent. The accent and panel colours
+-- follow the player's colour theme (M6 Settings): anything built with
+-- UiKit.panel, or marked with UiKit.accented, is repainted when it changes.
+-- Also reads the replicated match state.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,6 +22,39 @@ UiKit.ENEMY = Color3.fromRGB(255, 120, 70)
 UiKit.FONT = Enum.Font.GothamMedium
 UiKit.FONT_BOLD = Enum.Font.GothamBold
 
+-- Instances to repaint on a theme change (weak: destroyed ones drop out).
+local accentPainted: { [Instance]: string } = setmetatable({}, { __mode = "k" }) :: any
+local panelPainted: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local themeListeners: { () -> () } = {}
+
+-- Sets `property` to the accent colour now and after every theme change.
+function UiKit.accented(instance: Instance, property: string)
+	(instance :: any)[property] = UiKit.ACCENT
+	accentPainted[instance] = property
+end
+
+-- Called after every theme change (for screens that colour things in code).
+function UiKit.onTheme(listener: () -> ())
+	table.insert(themeListeners, listener)
+end
+
+function UiKit.setTheme(accent: Color3, panel: Color3)
+	if accent == UiKit.ACCENT and panel == UiKit.PANEL then
+		return
+	end
+	UiKit.ACCENT = accent
+	UiKit.PANEL = panel
+	for instance, property in accentPainted do
+		(instance :: any)[property] = accent
+	end
+	for instance in panelPainted do
+		(instance :: any).BackgroundColor3 = panel
+	end
+	for _, listener in themeListeners do
+		task.spawn(listener)
+	end
+end
+
 function UiKit.screen(name: string, order: number): ScreenGui
 	local gui = Instance.new("ScreenGui")
 	gui.Name = name
@@ -37,6 +72,7 @@ function UiKit.panel(parent: Instance, name: string, size: UDim2, position: UDim
 	frame.Position = position
 	frame.AnchorPoint = anchor or Vector2.new(0.5, 0.5)
 	frame.BackgroundColor3 = UiKit.PANEL
+	panelPainted[frame] = true
 	frame.BackgroundTransparency = 0.25
 	frame.BorderSizePixel = 0
 	frame.Parent = parent

@@ -29,6 +29,11 @@ VessenQuay.lighting = {
 	atmosphereHaze = 2.2,
 	atmosphereColor = Color3.fromRGB(170, 178, 188),
 	atmosphereDecay = Color3.fromRGB(110, 118, 130),
+	-- M6: cool, slightly muted grade under low cloud; warm lamps on the quay.
+	grade = { brightness = 0.02, contrast = 0.12, saturation = -0.08, tint = Color3.fromRGB(235, 242, 255) },
+	bloom = { intensity = 0.6, size = 24, threshold = 1.6 },
+	ambient = Color3.fromRGB(80, 84, 92),
+	clouds = { cover = 0.85, density = 0.55, color = Color3.fromRGB(200, 205, 215) },
 } :: MapKit.Lighting
 
 local HALF_X, HALF_Z = 130, 90
@@ -139,7 +144,7 @@ local function promenade(map: Model)
 		MapKit.cover(map, "Bench", Vector3.new(x, 0, 21), Vector3.new(5, 1.5, 1.5), MapKit.WOOD)
 	end
 	for _, x in { -115, -60, -30, 30, 60, 115 } do
-		MapKit.cover(map, "Lamp", Vector3.new(x, 0, 14), Vector3.new(0.6, 10, 0.6), MapKit.METAL)
+		MapKit.lamp(map, Vector3.new(x, 0, 14), Color3.fromRGB(255, 196, 120), 10, 22)
 	end
 end
 
@@ -288,6 +293,10 @@ function VessenQuay.build(map: Model)
 	southSide(map)
 	spawns(map)
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 80)
+	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), MapKit.PAVING, Enum.Material.Pavement)
+	MapKit.menuShot(map, 1, Vector3.new(-125, 22, 0), Vector3.new(40, 4, 0))
+	MapKit.menuShot(map, 2, Vector3.new(60, 42, 86), Vector3.new(-20, 0, 10))
+	MapKit.menuShot(map, 3, Vector3.new(110, 28, -86), Vector3.new(0, 4, -10))
 end
 
 return VessenQuay

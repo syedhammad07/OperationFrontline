@@ -1,18 +1,19 @@
 --!strict
 -- A player's saved profile (GDD, Saving and recovery; docs/M5_DESIGN.md):
 -- totals, XP, per-gun stats, Merits, crates, cosmetics, the saved loadout and
--- the last 20 matches. Versioned: every profile carries a schema number and
+-- the last 20 matches, and (schema 3) the player's settings. Versioned: every profile carries a schema number and
 -- is upgraded step by step on load. Corrupt or newer data is refused rather
 -- than replaced, so a load problem can never overwrite real progress with an
 -- empty profile: every field has a reader, and a field that fails its reader
 -- fails the whole load. Pure; the DataStore calls live in ProgressionService,
 -- the progression rules in Career.
 
+local Settings = require("../Settings/Settings")
 local Xp = require("./Xp")
 
 local Profile = {}
 
-Profile.SCHEMA_VERSION = 2
+Profile.SCHEMA_VERSION = 3
 local HISTORY_LIMIT = 20 -- GDD: match history keeps the last 20 matches
 Profile.RECEIPT_LIMIT = 50 -- purchase ids kept to refuse a repeated grant
 local MAX_WEAPONS = 64
@@ -21,6 +22,11 @@ local MAX_ID_LENGTH = 32
 local MAX_KEY_LENGTH = 72
 local MAX_RECEIPT_LENGTH = 64
 local DEFAULT_OUTFIT = "Recruit"
+local DEFAULT_CARD = "Recruit"
+local DEFAULT_TITLE = "Recruit"
+-- Owned by everyone, whatever the save says.
+local STARTER_KEYS =
+	table.freeze({ `Outfit:{DEFAULT_OUTFIT}`, `Card:{DEFAULT_CARD}`, `Title:{DEFAULT_TITLE}` })
 
 export type Result = "Win" | "Loss" | "Draw"
 
@@ -44,6 +50,10 @@ export type WeaponStats = {
 export type Equipped = {
 	read outfit: string,
 	read skins: { [string]: string }, -- weapon id -> skin id
+	read card: string,
+	read title: string,
+	read killEffect: string, -- "" for none
+	read charm: string, -- "" for none
 }
 
 export type SavedLoadout = {
@@ -78,6 +88,7 @@ export type Profile = {
 	read equipped: Equipped,
 	read loadout: SavedLoadout?,
 	read receipts: { string }, -- newest last
+	read settings: Settings.Settings,
 }
 
 export type MatchSummary = {
@@ -155,10 +166,18 @@ function Profile.default(): Profile
 		history = {},
 		weapons = {},
 		purchased = {},
-		owned = { `Outfit:{DEFAULT_OUTFIT}` },
-		equipped = { outfit = DEFAULT_OUTFIT, skins = {} },
+		owned = table.clone(STARTER_KEYS),
+		equipped = {
+			outfit = DEFAULT_OUTFIT,
+			skins = {},
+			card = DEFAULT_CARD,
+			title = DEFAULT_TITLE,
+			killEffect = "",
+			charm = "",
+		},
 		loadout = nil,
 		receipts = {},
+		settings = Settings.default(),
 	}
 	for _, field in COUNTERS do
 		profile[field] = 0
@@ -281,9 +300,29 @@ local function readWeapons(raw: unknown): ({ [string]: WeaponStats }?, string?)
 	return out, nil
 end
 
+-- An equipped word that may be empty ("" = nothing equipped).
+local function readSlot(value: unknown, default: string, optional: boolean): string?
+	if value == nil then
+		return default
+	elseif optional and value == "" then
+		return ""
+	elseif isWord(value, MAX_ID_LENGTH) then
+		return value :: string
+	end
+	return nil
+end
+
 local function readEquipped(raw: unknown): (Equipped?, string?)
 	if raw == nil then
-		return { outfit = DEFAULT_OUTFIT, skins = {} }, nil
+		return {
+			outfit = DEFAULT_OUTFIT,
+			skins = {},
+			card = DEFAULT_CARD,
+			title = DEFAULT_TITLE,
+			killEffect = "",
+			charm = "",
+		},
+			nil
 	end
 	if typeof(raw) ~= "table" then
 		return nil, "equipped is not a table"
@@ -311,7 +350,22 @@ local function readEquipped(raw: unknown): (Equipped?, string?)
 			skins[weaponId] = skinId
 		end
 	end
-	return { outfit = outfit :: string, skins = skins }, nil
+	local card = readSlot(data.card, DEFAULT_CARD, false)
+	local title = readSlot(data.title, DEFAULT_TITLE, false)
+	local killEffect = readSlot(data.killEffect, "", true)
+	local charm = readSlot(data.charm, "", true)
+	if not card or not title or not killEffect or not charm then
+		return nil, "equipped card, title, kill effect or charm is invalid"
+	end
+	return {
+		outfit = outfit :: string,
+		skins = skins,
+		card = card,
+		title = title,
+		killEffect = killEffect,
+		charm = charm,
+	},
+		nil
 end
 
 local function readLoadout(raw: unknown): (SavedLoadout?, string?)
@@ -362,8 +416,11 @@ local function readSchema2(profile: { [string]: any }, data: { [string]: any }):
 	if reason then
 		return reason
 	end
-	if #profile.owned == 0 then
-		profile.owned = { `Outfit:{DEFAULT_OUTFIT}` }
+	-- Schema 3: everyone owns the starter outfit, card and title.
+	for _, key in STARTER_KEYS do
+		if not table.find(profile.owned, key) then
+			table.insert(profile.owned, key)
+		end
 	end
 	profile.equipped, reason = readEquipped(data.equipped)
 	if reason then
@@ -374,6 +431,8 @@ local function readSchema2(profile: { [string]: any }, data: { [string]: any }):
 		return reason
 	end
 	profile.receipts, reason = readList(data.receipts, "receipts", Profile.RECEIPT_LIMIT, isReceipt)
+	-- Settings are preferences: a bad field takes its default, never fails a load.
+	profile.settings = Settings.clean(data.settings)
 	return reason
 end
 

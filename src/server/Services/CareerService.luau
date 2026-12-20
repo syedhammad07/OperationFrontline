@@ -2,7 +2,10 @@
 -- The player-facing side of progression (docs/M5_DESIGN.md):
 --   * UnlockWeapon: spend Merits to unlock a gun before its level;
 --   * OpenCrate: open a free supply crate (odds in Shared/Progression/Rewards);
---   * EquipCosmetic: put an owned skin on a gun, or wear an owned outfit;
+--   * EquipCosmetic: put an owned skin on a gun, wear an owned outfit, or
+--     equip a calling card, title, kill effect or charm (M6); the card, title
+--     and effect are mirrored in player attributes for other clients;
+--   * SaveSettings: the player's settings (Shared/Settings), saved in the profile;
 --   * Robux Merit packs (developer products, Shared/Progression/MeritPacks);
 --   * the equipped outfit on every spawned character: uniform colours on the
 --     body, the player's clothing removed, and a team-colour armband.
@@ -18,7 +21,9 @@ local Career = require(ReplicatedStorage.Shared.Progression.Career)
 local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
 local MeritPacks = require(ReplicatedStorage.Shared.Progression.MeritPacks)
 local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
+local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local Settings = require(ReplicatedStorage.Shared.Settings.Settings)
 local Validate = require(ReplicatedStorage.Shared.Net.Validate)
 
 local ProgressionService = require(script.Parent.ProgressionService)
@@ -31,6 +36,8 @@ local CLOTHING_CLASSES = { "Shirt", "Pants", "ShirtGraphic" }
 local unlockLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 0.5 })
 local crateLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 1 })
 local equipLimiter = RateLimiter.new({ capacity = 8, refillPerSecond = 2 })
+-- The client sends settings a moment after the last change; this allows bursts.
+local settingsLimiter = RateLimiter.new({ capacity = 4, refillPerSecond = 0.5 })
 local rng = Random.new()
 local remotes: { unlock: RemoteEvent?, crate: RemoteEvent?, equip: RemoteEvent? } = {}
 
@@ -155,6 +162,18 @@ local function onOpenCrate(player: Player)
 	remote:FireClient(player, if ok then result else nil, message)
 end
 
+-- Card, title and kill effect as player attributes, for other clients to draw.
+local function publishCosmetics(player: Player)
+	local profile = ProgressionService.profile(player)
+	local equipped = if profile then profile.equipped else nil
+	player:SetAttribute("Card", if equipped then equipped.card else Catalog.DEFAULT_CARD)
+	player:SetAttribute("Title", if equipped then equipped.title else Catalog.DEFAULT_TITLE)
+	player:SetAttribute(
+		"KillEffect",
+		if equipped and equipped.killEffect ~= "" then equipped.killEffect else nil
+	)
+end
+
 local function onEquipCosmetic(player: Player, rawKind: unknown, rawId: unknown, rawWeaponId: unknown)
 	local kind, id, weaponId = Validate.equipCosmetic(rawKind, rawId, rawWeaponId)
 	local remote = remotes.equip
@@ -162,15 +181,35 @@ local function onEquipCosmetic(player: Player, rawKind: unknown, rawId: unknown,
 		return
 	end
 	local ok, message = ProgressionService.update(player, function(profile)
-		local updated = if kind == "Outfit"
-			then Career.equipOutfit(profile, id)
-			else Career.equipSkin(profile, weaponId :: string, if id == "" then nil else id)
+		local updated
+		if kind == "Outfit" then
+			updated = Career.equipOutfit(profile, id)
+		elseif kind == "Skin" then
+			updated = Career.equipSkin(profile, weaponId :: string, if id == "" then nil else id)
+		else
+			updated = Career.equipItem(profile, kind :: Catalog.Kind, id)
+		end
 		return updated, if updated then nil else "you don't own that yet"
 	end)
 	remote:FireClient(player, ok, message)
 	if ok and kind == "Outfit" and player.Character then
 		dressCharacter(player, player.Character)
 	end
+	if ok then
+		publishCosmetics(player)
+	end
+end
+
+local function onSaveSettings(player: Player, raw: unknown)
+	if not Settings.isPlausible(raw) or not allowed(settingsLimiter, player) then
+		return
+	end
+	local cleaned = Settings.clean(raw)
+	ProgressionService.update(player, function(profile)
+		return Profile.edit(profile, function(u)
+			u.settings = cleaned
+		end), nil
+	end)
 end
 
 -- Robux ---------------------------------------------------------------------
@@ -200,6 +239,7 @@ local function onPlayerRemoving(player: Player)
 	RateLimiter.forget(unlockLimiter, key)
 	RateLimiter.forget(crateLimiter, key)
 	RateLimiter.forget(equipLimiter, key)
+	RateLimiter.forget(settingsLimiter, key)
 end
 
 function CareerService.start()
@@ -209,9 +249,11 @@ function CareerService.start()
 	Remotes.event("UnlockWeapon").OnServerEvent:Connect(onUnlockWeapon)
 	Remotes.event("OpenCrate").OnServerEvent:Connect(onOpenCrate)
 	Remotes.event("EquipCosmetic").OnServerEvent:Connect(onEquipCosmetic)
+	Remotes.event("SaveSettings").OnServerEvent:Connect(onSaveSettings)
 	MarketplaceService.ProcessReceipt = processReceipt
 	-- The profile can load after the first spawn; dress again once it has.
 	ProgressionService.onLoaded(function(player)
+		publishCosmetics(player)
 		if player.Character then
 			dressCharacter(player, player.Character)
 		end

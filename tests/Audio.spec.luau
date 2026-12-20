@@ -40,6 +40,46 @@ T.describe("Weapon voices", function()
 		end
 	end)
 
+	T.it("keeps every weapon's voice distinct in every gun sound pack", function()
+		local weapons = Registry.all()
+		for _, packId in SoundBank.GUN_PACK_ORDER do
+			for i, a in weapons do
+				for j = i + 1, #weapons do
+					local b = weapons[j]
+					local gap =
+						math.abs(SoundBank.identity(a, packId).pitch - SoundBank.identity(b, packId).pitch)
+					if gap < 0.05 then
+						error(`{a.id} and {b.id} sound alike in {packId} (pitch gap {gap})`)
+					end
+				end
+			end
+		end
+	end)
+
+	T.it("adds a boom in Heavy, an edge in Retro and drops the tail in Muffled", function()
+		T.equal(names(SoundBank.shot(WARDEN, 10, "Heavy")).Boom, true)
+		T.equal(names(SoundBank.shot(WARDEN, 10, "Retro")).Edge, true)
+		T.equal(names(SoundBank.shot(WARDEN, 10, "Muffled")).Tail, nil)
+		T.equal(
+			totalVolume(SoundBank.shot(WARDEN, 10, "Muffled")) < totalVolume(SoundBank.shot(WARDEN, 10)),
+			true
+		)
+		T.equal(#SoundBank.shot(WARDEN, 400, "Muffled"), 1) -- still heard far away
+	end)
+
+	T.it("plays the chosen hit and kill sounds, and every choice has a bundled source", function()
+		for _, id in SoundBank.HIT_SOUND_ORDER do
+			local layer = SoundBank.hit("Body", id, nil)
+			T.equal(type(layer.source) == "string" and string.sub(layer.source, 1, 10) == "rbxasset:/", true)
+			T.equal(SoundBank.hit("Head", id, nil).speed > layer.speed, true)
+		end
+		for _, id in SoundBank.KILL_SOUND_ORDER do
+			local layer = SoundBank.hit("Kill", nil, id)
+			T.equal(type(layer.source) == "string" and string.sub(layer.source, 1, 10) == "rbxasset:/", true)
+		end
+		T.equal(SoundBank.hit("Kill", nil, "Bass").source, SoundBank.SOURCES.bass)
+	end)
+
 	T.it("plays click, body and tail up close, body and tail at mid range, tail only far away", function()
 		local close = names(SoundBank.shot(WARDEN, 10))
 		T.equal(close.Mechanism and close.Body and close.Tail, true)

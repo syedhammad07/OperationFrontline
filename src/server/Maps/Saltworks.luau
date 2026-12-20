@@ -26,6 +26,11 @@ Saltworks.lighting = {
 	atmosphereHaze = 2.6,
 	atmosphereColor = Color3.fromRGB(225, 212, 188),
 	atmosphereDecay = Color3.fromRGB(170, 150, 120),
+	-- M6: bleached, warm grade and sun shafts through the salt haze.
+	grade = { brightness = 0.04, contrast = 0.1, saturation = -0.05, tint = Color3.fromRGB(255, 246, 228) },
+	bloom = { intensity = 0.5, size = 20, threshold = 2 },
+	sunRays = { intensity = 0.06, spread = 0.6 },
+	ambient = Color3.fromRGB(96, 90, 80),
 } :: MapKit.Lighting
 
 local HALF_X, HALF_Z = 140, 100
@@ -275,6 +280,11 @@ function Saltworks.build(map: Model)
 	yards(map)
 	spawns(map)
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 80)
+	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), MapKit.SAND, Enum.Material.Sand)
+	MapKit.weather(map, "Dust", Vector3.new(0, 2, 0), Vector2.new(2 * HALF_X, 2 * HALF_Z))
+	MapKit.menuShot(map, 1, Vector3.new(-130, 30, -96), Vector3.new(30, 0, 20))
+	MapKit.menuShot(map, 2, Vector3.new(130, 46, 96), Vector3.new(0, 0, 0))
+	MapKit.menuShot(map, 3, Vector3.new(-60, 26, 0), Vector3.new(80, 5, -30))
 end
 
 return Saltworks

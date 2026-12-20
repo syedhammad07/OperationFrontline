@@ -28,7 +28,54 @@ SoundBank.SOURCES = table.freeze({
 	jump = "rbxasset://sounds/action_jump.mp3",
 	water = "rbxasset://sounds/impact_water.mp3",
 	click = "rbxasset://sounds/volume_slider.ogg",
+	-- M6: hit and kill sound choices, gun sound packs (each checked in Studio).
+	ping = "rbxasset://sounds/electronicpingshort.wav",
+	snap = "rbxasset://sounds/snap.mp3",
+	tick = "rbxasset://sounds/clickfast.wav",
+	thud = "rbxasset://sounds/hit.wav",
+	bass = "rbxasset://sounds/bass.wav",
+	glass = "rbxasset://sounds/glassbreak.wav",
+	fanfare = "rbxasset://sounds/victory.wav",
+	boom = "rbxasset://sounds/impact_explosion_01.mp3",
 })
+
+-- Gun sound packs (Settings): a pitch and loudness scale over every gun's
+-- voice, plus an extra layer or a dropped tail. Scales of 1 or more keep the
+-- 0.05 pitch gap between guns; packs below 1 are checked by the tests.
+export type GunPack = {
+	read pitch: number,
+	read volume: number,
+	read boom: boolean, -- a deep extra report up close
+	read ping: boolean, -- an electronic edge (Retro)
+	read tail: boolean, -- false drops the echo
+}
+
+SoundBank.GUN_PACKS = table.freeze({
+	Classic = table.freeze({ pitch = 1, volume = 1, boom = false, ping = false, tail = true }),
+	Heavy = table.freeze({ pitch = 1, volume = 1.2, boom = true, ping = false, tail = true }),
+	Retro = table.freeze({ pitch = 1.25, volume = 0.85, boom = false, ping = true, tail = false }),
+	Muffled = table.freeze({ pitch = 1, volume = 0.6, boom = false, ping = false, tail = false }),
+} :: { [string]: GunPack })
+SoundBank.GUN_PACK_ORDER = table.freeze({ "Classic", "Heavy", "Retro", "Muffled" })
+
+-- Hit-marker and kill-confirm choices: source and pitch.
+type Choice = { read source: string, read speed: number, read volume: number }
+SoundBank.HIT_SOUNDS = table.freeze({
+	Click = table.freeze({ source = "click", speed = 2.2, volume = 0.5 }),
+	Ping = table.freeze({ source = "ping", speed = 1.6, volume = 0.35 }),
+	Snap = table.freeze({ source = "snap", speed = 1.2, volume = 0.5 }),
+	Tick = table.freeze({ source = "tick", speed = 1.4, volume = 0.5 }),
+	Thud = table.freeze({ source = "thud", speed = 1.3, volume = 0.45 }),
+} :: { [string]: Choice })
+SoundBank.HIT_SOUND_ORDER = table.freeze({ "Click", "Ping", "Snap", "Tick", "Thud" })
+SoundBank.KILL_SOUNDS = table.freeze({
+	Chime = table.freeze({ source = "click", speed = 1.3, volume = 0.8 }),
+	Ping = table.freeze({ source = "ping", speed = 0.9, volume = 0.5 }),
+	Bass = table.freeze({ source = "bass", speed = 1.4, volume = 0.6 }),
+	Glass = table.freeze({ source = "glass", speed = 1.6, volume = 0.35 }),
+	Fanfare = table.freeze({ source = "fanfare", speed = 1.6, volume = 0.35 }),
+} :: { [string]: Choice })
+SoundBank.KILL_SOUND_ORDER = table.freeze({ "Chime", "Ping", "Bass", "Glass", "Fanfare" })
 
 -- Distance bands for gunfire (studs from the listener).
 SoundBank.CLOSE_RANGE = 60
@@ -141,18 +188,25 @@ local PITCH_OVERRIDE: { [string]: number } = {
 	WispPDW = 4.1, -- between the Kestrel and the Hornet
 }
 
--- The weapon's voice: base pitch and loudness of its main report.
-function SoundBank.identity(weapon: WeaponLike): Identity
+local function pack(id: string?): GunPack
+	return (id and SoundBank.GUN_PACKS[id]) or SoundBank.GUN_PACKS.Classic
+end
+
+-- The weapon's voice: base pitch and loudness of its main report, in a pack.
+function SoundBank.identity(weapon: WeaponLike, packId: string?): Identity
 	local voice = CLASS_VOICE[weapon.class] or CLASS_VOICE.AssaultRifle
 	local pitch = PITCH_OVERRIDE[weapon.id] or voice.pitch + nudge(weapon.id)
-	return { pitch = pitch, volume = voice.volume }
+	local chosen = pack(packId)
+	return { pitch = pitch * chosen.pitch, volume = voice.volume * chosen.volume }
 end
 
 -- Layers for one shot heard from `distance` studs: close shots get the
 -- mechanical click, the body punch and the tail; far shots only the tail.
--- A suppressor drops the tail and most of the punch.
-function SoundBank.shot(weapon: WeaponLike, distance: number): { Layer }
-	local voice = SoundBank.identity(weapon)
+-- A suppressor drops the tail and most of the punch. The pack adds a deep
+-- boom or an electronic edge up close, or drops the tail.
+function SoundBank.shot(weapon: WeaponLike, distance: number, packId: string?): { Layer }
+	local voice = SoundBank.identity(weapon, packId)
+	local chosen = pack(packId)
 	local blast = SoundBank.SOURCES.blast
 	local layers: { Layer } = {}
 	local close = distance < SoundBank.CLOSE_RANGE
@@ -167,12 +221,27 @@ function SoundBank.shot(weapon: WeaponLike, distance: number): { Layer }
 	end
 	if close then
 		table.insert(layers, layer("Body", blast, voice.volume, voice.pitch))
-		table.insert(layers, layer("Tail", blast, voice.volume * 0.35, voice.pitch * 0.6))
+		if chosen.tail then
+			table.insert(layers, layer("Tail", blast, voice.volume * 0.35, voice.pitch * 0.6))
+		end
+		if chosen.boom then
+			table.insert(
+				layers,
+				layer("Boom", SoundBank.SOURCES.boom, voice.volume * 0.4, voice.pitch * 0.35)
+			)
+		end
+		if chosen.ping then
+			table.insert(layers, layer("Edge", SoundBank.SOURCES.ping, 0.15, voice.pitch * 0.4))
+		end
 	elseif distance < SoundBank.MID_RANGE then
 		table.insert(layers, layer("Body", blast, voice.volume * 0.55, voice.pitch * 0.9))
-		table.insert(layers, layer("Tail", blast, voice.volume * 0.3, voice.pitch * 0.55))
+		if chosen.tail then
+			table.insert(layers, layer("Tail", blast, voice.volume * 0.3, voice.pitch * 0.55))
+		end
 	else
-		table.insert(layers, layer("Tail", blast, voice.volume * 0.25, voice.pitch * 0.45))
+		-- Far away only the echo carries; a pack without one still keeps it faint.
+		local tail = if chosen.tail then 0.25 else 0.12
+		table.insert(layers, layer("Tail", blast, voice.volume * tail, voice.pitch * 0.45))
 	end
 	return layers
 end
@@ -211,9 +280,17 @@ function SoundBank.land(fallSpeed: number): Layer
 	return layer("Land", SoundBank.SOURCES.land, 0.25 + 0.5 * strength, 1)
 end
 
-function SoundBank.hit(kind: HitKind): Layer
-	local speed = if kind == "Head" then 3.2 elseif kind == "Kill" then 1.3 else 2.2
-	return layer(`Hit{kind}`, SoundBank.SOURCES.click, if kind == "Kill" then 0.8 else 0.5, speed)
+-- A hit marker (body or head, from the chosen hit sound) or a kill confirm
+-- (from the chosen kill sound). Headshots ring higher.
+function SoundBank.hit(kind: HitKind, hitSound: string?, killSound: string?): Layer
+	local choice: Choice
+	if kind == "Kill" then
+		choice = (killSound and SoundBank.KILL_SOUNDS[killSound]) or SoundBank.KILL_SOUNDS.Chime
+	else
+		choice = (hitSound and SoundBank.HIT_SOUNDS[hitSound]) or SoundBank.HIT_SOUNDS.Click
+	end
+	local speed = if kind == "Head" then choice.speed * 1.45 else choice.speed
+	return layer(`Hit{kind}`, (SoundBank.SOURCES :: any)[choice.source], choice.volume, speed)
 end
 
 function SoundBank.ui(kind: UiKind): Layer

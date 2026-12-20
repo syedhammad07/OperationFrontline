@@ -197,11 +197,29 @@ local function refresh()
 	CareerPanel.refresh()
 end
 
+local toggleListeners: { (open: boolean) -> () } = {}
+
 local function setOpen(open: boolean)
+	local changed = gui.Enabled ~= open
 	gui.Enabled = open
 	if open then
 		refresh()
 	end
+	if changed then
+		for _, listener in toggleListeners do
+			task.spawn(listener, open)
+		end
+	end
+end
+
+-- Opens or closes the picker (the home screen's Loadout button).
+function WeaponPicker.setOpen(open: boolean)
+	setOpen(open)
+end
+
+-- Called with true/false whenever the picker opens or closes.
+function WeaponPicker.onToggle(listener: (open: boolean) -> ())
+	table.insert(toggleListeners, listener)
 end
 
 local function onRowClicked(row: Row, chooseRemote: RemoteEvent)

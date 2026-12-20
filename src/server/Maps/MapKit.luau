@@ -38,7 +38,16 @@ export type Lighting = {
 	atmosphereHaze: number, -- 0..10
 	atmosphereColor: Color3,
 	atmosphereDecay: Color3,
+	-- M6 (look): optional post effects; MapService removes any the next map lacks.
+	grade: { brightness: number, contrast: number, saturation: number, tint: Color3 }?,
+	bloom: { intensity: number, size: number, threshold: number }?,
+	sunRays: { intensity: number, spread: number }?,
+	ambient: Color3?, -- indoor light (Lighting.Ambient)
+	exposure: number?, -- Lighting.ExposureCompensation
+	clouds: { cover: number, density: number, color: Color3 }?, -- Terrain clouds; nil = light default
 }
+
+export type Weather = "Snow" | "Dust" | "Embers"
 
 MapKit.FLOOR_HEIGHT = 12
 MapKit.WALL = 1
@@ -57,6 +66,29 @@ MapKit.WATER = Color3.fromRGB(40, 78, 96)
 MapKit.GRASS = Color3.fromRGB(86, 110, 70)
 MapKit.SAND = Color3.fromRGB(194, 178, 140)
 
+-- M6 (look): parts take a real material from their colour unless one is
+-- given, so every map built from these colours gets textured surfaces.
+local MATERIAL_FOR_COLOR: { { color: Color3, material: Enum.Material } } = {
+	{ color = MapKit.CONCRETE, material = Enum.Material.Concrete },
+	{ color = MapKit.PAVING, material = Enum.Material.Pavement },
+	{ color = MapKit.PLASTER, material = Enum.Material.Plaster },
+	{ color = MapKit.BRICK, material = Enum.Material.Brick },
+	{ color = MapKit.METAL, material = Enum.Material.Metal },
+	{ color = MapKit.RUST, material = Enum.Material.CorrodedMetal },
+	{ color = MapKit.WOOD, material = Enum.Material.WoodPlanks },
+	{ color = MapKit.GRASS, material = Enum.Material.Grass },
+	{ color = MapKit.SAND, material = Enum.Material.Sand },
+}
+
+local function materialFor(color: Color3): Enum.Material
+	for _, entry in MATERIAL_FOR_COLOR do
+		if entry.color == color then
+			return entry.material
+		end
+	end
+	return Enum.Material.SmoothPlastic
+end
+
 local DOOR_HEIGHT = 8
 local WINDOW_BOTTOM, WINDOW_TOP, WINDOW_WIDTH = 4, 8, 4
 local PARAPET = 3.5
@@ -74,8 +106,9 @@ function MapKit.part(
 	part.Anchored = true
 	part.Size = size
 	part.CFrame = cframe
-	part.Color = color or MapKit.CONCRETE
-	part.Material = material or Enum.Material.SmoothPlastic
+	local chosen = color or MapKit.CONCRETE
+	part.Color = chosen
+	part.Material = material or materialFor(chosen)
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = parent
@@ -346,6 +379,127 @@ function MapKit.spawn(parent: Instance, position: Vector3, team: string?, lookAt
 	part.CanQuery = false
 	part.CanTouch = false
 	part:SetAttribute("Team", team)
+end
+
+-- A camera position for the home screen behind the menu (M6): the camera
+-- sits at `eye` looking at `target`. Shots are shown in name order.
+function MapKit.menuShot(parent: Instance, index: number, eye: Vector3, target: Vector3)
+	local folder = parent:FindFirstChild("MenuShots")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "MenuShots"
+		folder.Parent = parent
+	end
+	local part =
+		MapKit.part(folder :: Instance, `Shot{index}`, Vector3.new(1, 1, 1), CFrame.lookAt(eye, target))
+	part.Transparency = 1
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+end
+
+-- A street lamp: a post with a glowing head and a real light (M6). `height`
+-- is the head's height above `base`.
+function MapKit.lamp(parent: Instance, base: Vector3, color: Color3, height: number?, range: number?)
+	local h = height or 10
+	MapKit.part(
+		parent,
+		"LampPost",
+		Vector3.new(0.5, h, 0.5),
+		CFrame.new(base + Vector3.new(0, h / 2, 0)),
+		MapKit.METAL
+	)
+	local head = MapKit.part(
+		parent,
+		"LampHead",
+		Vector3.new(1.4, 1.4, 1.4),
+		CFrame.new(base + Vector3.new(0, h + 0.7, 0)),
+		color,
+		Enum.Material.Neon
+	)
+	head.CastShadow = false
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = range or 24
+	light.Brightness = 1.6
+	light.Shadows = false
+	light.Parent = head
+	return head
+end
+
+-- Falling snow, drifting dust or rising embers over the whole map
+-- (M6): one large invisible emitter above the play area.
+function MapKit.weather(parent: Instance, kind: Weather, centre: Vector3, size: Vector2)
+	local part = MapKit.part(
+		parent,
+		`Weather{kind}`,
+		Vector3.new(size.X, 1, size.Y),
+		CFrame.new(centre),
+		Color3.new(1, 1, 1),
+		Enum.Material.SmoothPlastic
+	)
+	part.Transparency = 1
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Name = kind
+	emitter.EmissionDirection = Enum.NormalId.Bottom
+	emitter.LockedToPart = false
+	if kind == "Snow" then
+		-- Soft round flakes (the sparkle texture reads as stars; Studio, M6).
+		emitter.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		emitter.Rate = 260
+		emitter.Lifetime = NumberRange.new(12, 16)
+		emitter.Speed = NumberRange.new(4, 7)
+		emitter.Size = NumberSequence.new(0.3)
+		emitter.LightEmission = 0.4
+		emitter.SpreadAngle = Vector2.new(20, 20)
+		emitter.Color = ColorSequence.new(Color3.fromRGB(240, 245, 255))
+		emitter.Acceleration = Vector3.new(1.5, 0, 0.5)
+		emitter.RotSpeed = NumberRange.new(-60, 60)
+	elseif kind == "Dust" then
+		emitter.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		emitter.EmissionDirection = Enum.NormalId.Top
+		emitter.Rate = 14
+		emitter.Lifetime = NumberRange.new(8, 12)
+		emitter.Speed = NumberRange.new(0.5, 2)
+		emitter.Size = NumberSequence.new(10, 18)
+		emitter.Transparency = NumberSequence.new(0.92)
+		emitter.Color = ColorSequence.new(Color3.fromRGB(230, 200, 150))
+		emitter.Acceleration = Vector3.new(4, 0, 1)
+	else -- Embers
+		emitter.Texture = "rbxasset://textures/particles/fire_sparks_main.dds"
+		emitter.EmissionDirection = Enum.NormalId.Top
+		emitter.Rate = 40
+		emitter.Lifetime = NumberRange.new(4, 7)
+		emitter.Speed = NumberRange.new(1, 3)
+		emitter.Size = NumberSequence.new(0.25)
+		emitter.LightEmission = 1
+		emitter.Color = ColorSequence.new(Color3.fromRGB(255, 170, 80))
+	end
+	emitter.Parent = part
+	return part
+end
+
+-- Ground stretching to the horizon beyond the play area (M6): a ring of
+-- slabs around it, a little below the playable ground so the boundary reads
+-- as a kerb, not a cliff; nothing is filled inside (canals, trenches).
+function MapKit.surround(parent: Instance, half: Vector2, color: Color3, material: Enum.Material)
+	local far = 1200
+	local x, z = half.X, half.Y
+	for _, corners in
+		{
+			{ Vector3.new(-far, -6, -far), Vector3.new(far, -0.5, -z) },
+			{ Vector3.new(-far, -6, z), Vector3.new(far, -0.5, far) },
+			{ Vector3.new(-far, -6, -z), Vector3.new(-x, -0.5, z) },
+			{ Vector3.new(x, -6, -z), Vector3.new(far, -0.5, z) },
+		}
+	do
+		local plate = MapKit.box(parent, "Surround", corners[1], corners[2], color, material)
+		plate.CanQuery = false
+	end
 end
 
 return MapKit

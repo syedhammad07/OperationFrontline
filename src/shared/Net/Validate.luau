@@ -211,6 +211,16 @@ function Validate.equipCosmetic(kind: unknown, id: unknown, weaponId: unknown): 
 			return "Skin", id :: string, weaponId :: string
 		end
 	end
+	-- M6: cards and titles always name an item; kill effects and charms may be
+	-- "" to take them off.
+	if (kind == "Card" or kind == "Title") and isWord(id, MAX_WEAPON_ID_LENGTH) and weaponId == nil then
+		return kind :: string, id :: string, nil
+	end
+	if (kind == "KillEffect" or kind == "Charm") and weaponId == nil then
+		if id == "" or isWord(id, MAX_WEAPON_ID_LENGTH) then
+			return kind :: string, id :: string, nil
+		end
+	end
 	return nil, nil, nil
 end
 

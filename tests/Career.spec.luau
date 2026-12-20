@@ -10,6 +10,7 @@ local Catalog = require("../src/shared/Cosmetics/Catalog")
 local Profile = require("../src/shared/Progression/Profile")
 local Registry = require("../src/shared/Weapons/Registry")
 local Rewards = require("../src/shared/Progression/Rewards")
+local Settings = require("../src/shared/Settings/Settings")
 local Unlocks = require("../src/shared/Progression/Unlocks")
 local Xp = require("../src/shared/Progression/Xp")
 local T = require("./lib/TestKit")
@@ -276,7 +277,7 @@ T.describe("Cosmetics", function()
 			T.equal(Catalog.get("Skin", challenge.item) ~= nil, true)
 		end
 		for _, challenge in Rewards.CAREER do
-			T.equal(Catalog.get("Outfit", challenge.item) ~= nil, true)
+			T.equal(Catalog.get(challenge.kind or "Outfit", challenge.item) ~= nil, true)
 		end
 	end)
 
@@ -315,7 +316,7 @@ T.describe("Profile schema 2", function()
 		local loaded, reason = Profile.fromStored(v1)
 		T.equal(reason, nil)
 		assert(loaded)
-		T.equal(loaded.schema, 2)
+		T.equal(loaded.schema, Profile.SCHEMA_VERSION)
 		T.equal(loaded.kills, 40)
 		T.equal(loaded.rewardedLevel, 7)
 		T.equal(loaded.merits, 0)
@@ -364,6 +365,124 @@ T.describe("Profile schema 2", function()
 		Career.finishMatch(profile, summary({ xp = 5000, kills = 3 }))
 		T.equal(profile.xp, 0)
 		T.equal(table.isfrozen(profile), true)
+	end)
+end)
+
+T.describe("Profile schema 3 (M6)", function()
+	T.it("upgrades a schema-2 save: starter card and title owned and equipped, default settings", function()
+		local v2 = {
+			schema = 2,
+			xp = 0,
+			owned = { "Outfit:Recruit", "Skin:Ash@KR7" },
+			equipped = { outfit = "Recruit", skins = { KR7 = "Ash" } },
+		}
+		local loaded, reason = Profile.fromStored(v2)
+		T.equal(reason, nil)
+		assert(loaded)
+		T.equal(loaded.equipped.card, Catalog.DEFAULT_CARD)
+		T.equal(loaded.equipped.title, Catalog.DEFAULT_TITLE)
+		T.equal(loaded.equipped.killEffect, "")
+		T.equal(loaded.equipped.charm, "")
+		T.equal(Career.owns(loaded, "Card:Recruit"), true)
+		T.equal(Career.owns(loaded, "Title:Recruit"), true)
+		T.equal(Career.owns(loaded, "Skin:Ash@KR7"), true)
+		T.equal(loaded.settings.master, Settings.default().master)
+	end)
+
+	T.it("round-trips equipped items and settings", function()
+		local profile = Profile.edit(Profile.default(), function(u)
+			table.insert(u.owned, "KillEffect:Sparks")
+			u.equipped.killEffect = "Sparks"
+			u.settings = Settings.with(u.settings, "theme", "Violet")
+		end)
+		local loaded = Profile.fromStored(Profile.toStored(profile)) :: Profile.Profile
+		T.equal(loaded.equipped.killEffect, "Sparks")
+		T.equal(loaded.settings.theme, "Violet")
+	end)
+
+	T.it("keeps a profile whose settings are garbage, with default settings", function()
+		local stored = Profile.toStored(Profile.default())
+		stored.settings = { master = "loud", theme = "Neon", extra = true }
+		local loaded, reason = Profile.fromStored(stored)
+		T.equal(reason, nil)
+		assert(loaded)
+		T.equal(loaded.settings.master, Settings.default().master)
+		T.equal(loaded.settings.theme, "Amber")
+	end)
+
+	T.it("refuses a corrupt equipped card instead of dropping it", function()
+		local stored = Profile.toStored(Profile.default())
+		stored.equipped.card = "bad card!"
+		local loaded = Profile.fromStored(stored)
+		T.equal(loaded, nil)
+	end)
+end)
+
+T.describe("Cards, titles, kill effects and charms (M6)", function()
+	T.it("equips only owned items, and takes off effects and charms but not cards", function()
+		local profile = Profile.default()
+		T.equal(Career.equipItem(profile, "Card", "Dawn"), nil)
+		T.equal(Career.equipItem(profile, "Card", ""), nil)
+		local owned = Profile.edit(profile, function(u)
+			table.insert(u.owned, "Card:Dawn")
+			table.insert(u.owned, "Charm:Die")
+		end)
+		local carded = Career.equipItem(owned, "Card", "Dawn") :: Profile.Profile
+		T.equal(carded.equipped.card, "Dawn")
+		local charmed = Career.equipItem(carded, "Charm", "Die") :: Profile.Profile
+		T.equal(charmed.equipped.charm, "Die")
+		local bare = Career.equipItem(charmed, "Charm", "") :: Profile.Profile
+		T.equal(bare.equipped.charm, "")
+		T.equal(Career.equipItem(owned, "Skin", "Ash"), nil)
+	end)
+
+	T.it("gives a new player something at most levels below 20", function()
+		local rewarded = 0
+		for level = 2, 19 do
+			if Rewards.LEVEL_ITEMS[level] then
+				rewarded += 1
+			end
+		end
+		T.equal(rewarded >= 15, true)
+		local _, grants = Career.finishMatch(Profile.default(), summary({ xp = xpForLevel(5) }))
+		local got: { [string]: boolean } = {}
+		for _, key in grants.items do
+			got[key] = true
+		end
+		T.equal(got["Title:Private"] and got["Card:Dawn"] and got["KillEffect:Sparks"], true)
+	end)
+
+	T.it("gives career cards and titles from their challenges", function()
+		local profile = Profile.edit(Profile.default(), function(u)
+			u.kills = 499
+		end)
+		local before = Career.finishMatch(profile, summary({ kills = 0 }))
+		T.equal(Career.owns(before, "Title:Unstoppable"), false)
+		T.equal(Career.owns(before, "Card:Centurion"), true)
+		local after = Career.finishMatch(profile, summary({ kills = 1 }))
+		T.equal(Career.owns(after, "Title:Unstoppable"), true)
+	end)
+
+	T.it("puts every new kind in the crate pool", function()
+		local kinds: { [string]: boolean } = {}
+		for _, rarity in Catalog.RARITIES do
+			for _, key in Rewards.cratePool(rarity) do
+				kinds[(Catalog.parseKey(key))] = true
+			end
+		end
+		T.equal(kinds.Card and kinds.Title and kinds.KillEffect and kinds.Charm, true)
+	end)
+
+	T.it("uses only the styles each kind knows how to draw", function()
+		for _, item in Catalog.all() do
+			if item.kind == "Card" then
+				T.equal(table.find(Catalog.CARD_PATTERNS, item.style) ~= nil, true)
+			elseif item.kind == "KillEffect" then
+				T.equal(table.find(Catalog.EFFECT_STYLES, item.style) ~= nil, true)
+			elseif item.kind == "Charm" then
+				T.equal(table.find(Catalog.CHARM_SHAPES, item.style) ~= nil, true)
+			end
+		end
 	end)
 end)
 

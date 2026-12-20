@@ -340,13 +340,26 @@ end
 local function onKill(event: DamageService.KillEvent)
 	local feed = remotes.killFeed
 	if feed then
+		-- The killer's equipped kill effect (M6), drawn where the victim fell.
+		local killerEntry = if event.killerId then stats[event.killerId] else nil
+		local killerPlayer = if killerEntry then killerEntry.player else nil
+		local effect = if killerPlayer and event.killerId ~= event.victimId
+			then killerPlayer:GetAttribute("KillEffect")
+			else nil
+		-- Names are display names; clients find players by user id (M6).
+		local victimEntry = stats[event.victimId]
+		local victimPlayer = if victimEntry then victimEntry.player else nil
 		feed:FireAllClients(
 			event.killerName,
 			event.killerTeam,
 			event.victimName,
 			event.victimTeam,
 			event.weaponId,
-			event.headshot
+			event.headshot,
+			if typeof(effect) == "string" then effect else nil,
+			event.position,
+			if killerPlayer then killerPlayer.UserId else nil,
+			if victimPlayer then victimPlayer.UserId else nil
 		)
 	end
 	if state.phase ~= "Live" then

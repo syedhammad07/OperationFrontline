@@ -26,7 +26,8 @@ local Remotes = {}
 --            the player attribute AttChosen_<weaponId>, and the attachments
 --            fitted for the current life in AttActive_<weaponId>.
 -- KillFeed:  server -> all clients (killerName: string?, killerTeam: string?,
---            victimName: string, victimTeam: string?, weaponId: string?, headshot: boolean)
+--            victimName: string, victimTeam: string?, weaponId: string?, headshot: boolean,
+--            killEffect: string? (the killer's equipped effect), position: Vector3? (where the victim fell))
 -- MatchResults: server -> one client (results: table, see MatchService.resultsFor)
 -- MapVote:   server -> all clients (choices: { { id: string, name: string } }, endsAt: number);
 --            client -> server (choice: integer 1..3)
@@ -37,8 +38,15 @@ local Remotes = {}
 --            server -> client (weaponId: string, ok: boolean, message: string?)
 -- OpenCrate: client -> server (no arguments);
 --            server -> client (result: { item, rarity, duplicate, merits }?, message: string?)
--- EquipCosmetic: client -> server ("Skin", skinId or "", weaponId) or ("Outfit", outfitId);
---            server -> client (ok: boolean, message: string?)
+-- EquipCosmetic: client -> server ("Skin", skinId or "", weaponId) or ("Outfit", outfitId)
+--            or ("Card" | "Title", id) or ("KillEffect" | "Charm", id or "");
+--            server -> client (ok: boolean, message: string?). The server mirrors
+--            the equipped card, title and kill effect in the player attributes
+--            Card, Title and KillEffect, for other clients to draw.
+-- SaveSettings: client -> server (settings: table, see Shared/Settings); saved
+--            in the profile. No reply: the client already applied them.
+-- Deploy:    client -> server (no arguments) leaves the home screen and asks
+--            to spawn. The server keeps the player attribute InMenu until then.
 -- ShotRelay (unreliable, cosmetic only): server -> other clients
 --            (shooter: Player | Model (a bot), origin: Vector3, directions: { Vector3 }, weaponId: string,
 --            suppressed: boolean?) -- suppressed shots sound quieter and carry less far
@@ -60,6 +68,8 @@ export type EventName =
 	| "UnlockWeapon"
 	| "OpenCrate"
 	| "EquipCosmetic"
+	| "SaveSettings"
+	| "Deploy"
 export type UnreliableName = "ShotRelay"
 
 local EVENT_NAMES: { EventName } = {
@@ -78,6 +88,8 @@ local EVENT_NAMES: { EventName } = {
 	"UnlockWeapon",
 	"OpenCrate",
 	"EquipCosmetic",
+	"SaveSettings",
+	"Deploy",
 }
 local UNRELIABLE_NAMES: { UnreliableName } = { "ShotRelay" }
 local FOLDER_NAME = "Remotes"

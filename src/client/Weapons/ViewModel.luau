@@ -63,6 +63,10 @@ export type SkinColors = { [string]: { number } } -- body / furniture / metal â†
 
 local entries: { [string]: Entry } = {}
 local skins: { [string]: SkinColors } = {}
+-- The equipped gun charm (M6): a shape and a colour, or nil for none.
+export type CharmLook = { shape: string, color: { number } }
+local charm: CharmLook? = nil
+local CHARM_ANCHOR = Vector3.new(-0.16, -0.06, -0.15) -- left of the receiver
 local current: Entry? = nil
 local swayYaw = Spring.rest(0)
 local swayPitch = Spring.rest(0)
@@ -106,6 +110,70 @@ local function paint(entry: Entry, colors: SkinColors?)
 	end
 end
 
+-- Hangs the equipped charm off a built model (or takes it off).
+local function hangCharm(entry: Entry)
+	local old = entry.model:FindFirstChild("Charm")
+	if old then
+		old:Destroy()
+	end
+	local look = charm
+	if not look then
+		return
+	end
+	local holder = Instance.new("Model")
+	holder.Name = "Charm"
+	local function piece(name: string, size: Vector3, offset: CFrame, shape: Enum.PartType?)
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Shape = shape or Enum.PartType.Block
+		part.Size = size
+		part.CFrame = CFrame.new(CHARM_ANCHOR) * offset
+		part.Color = Color3.fromRGB(look.color[1], look.color[2], look.color[3])
+		part.Material = Enum.Material.Metal
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = false
+		part.Parent = holder
+		return part
+	end
+	local cord = piece("Cord", Vector3.new(0.015, 0.1, 0.015), CFrame.new(0, -0.05, 0))
+	cord.Color = Color3.fromRGB(40, 40, 40)
+	local below = CFrame.new(0, -0.15, 0)
+	local shape = look.shape
+	if shape == "Tag" then
+		piece("Body", Vector3.new(0.1, 0.14, 0.015), below)
+	elseif shape == "Cube" then
+		piece("Body", Vector3.new(0.08, 0.08, 0.08), below * CFrame.Angles(0.3, 0.5, 0))
+	elseif shape == "Coin" then
+		piece("Body", Vector3.new(0.02, 0.12, 0.12), below, Enum.PartType.Cylinder)
+	elseif shape == "Ball" then
+		piece("Body", Vector3.new(0.09, 0.09, 0.09), below, Enum.PartType.Ball)
+	elseif shape == "Gem" then
+		local gem =
+			piece("Body", Vector3.new(0.07, 0.07, 0.07), below * CFrame.Angles(math.rad(45), 0, math.rad(45)))
+		gem.Material = Enum.Material.Glass
+		gem.Transparency = 0.15
+	else -- Ring
+		piece("Body", Vector3.new(0.02, 0.13, 0.13), below, Enum.PartType.Cylinder)
+		local hole = piece("Hole", Vector3.new(0.025, 0.07, 0.07), below, Enum.PartType.Cylinder)
+		hole.Color = Color3.fromRGB(20, 20, 20)
+	end
+	-- Built around the weapon's origin; moved to wherever the model is now.
+	holder.WorldPivot = CFrame.new()
+	holder:PivotTo(entry.model:GetPivot())
+	holder.Parent = entry.model
+end
+
+-- The charm on every gun (M6: one charm for the whole loadout); nil for none.
+function ViewModel.setCharm(look: CharmLook?)
+	charm = look
+	for _, entry in entries do
+		hangCharm(entry)
+	end
+end
+
 -- The skin on each weapon (by weapon id); weapons not listed are plain.
 function ViewModel.setSkins(byWeapon: { [string]: SkinColors })
 	skins = byWeapon
@@ -131,6 +199,7 @@ function ViewModel.show(id: string)
 	if not entry then
 		entry = build(id)
 		paint(entry, skins[id])
+		hangCharm(entry)
 		entries[id] = entry
 	end
 	current = entry

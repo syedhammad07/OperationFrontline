@@ -21,6 +21,9 @@ local globals = {
 	CFrame = roblox.CFrame,
 	Color3 = roblox.Color3,
 	Enum = roblox.Enum,
+	ColorSequence = roblox.ColorSequence,
+	NumberSequence = roblox.NumberSequence,
+	NumberRange = roblox.NumberRange,
 	math = math,
 	table = table,
 	string = string,
@@ -70,8 +73,14 @@ local function solidParts(map: any): { any }
 	return parts
 end
 
-local MAP_PATHS =
-	{ "src/server/Maps/VessenQuay.luau", "src/server/Maps/Saltworks.luau", "src/server/Maps/Heliostat.luau" }
+local MAP_PATHS = {
+	"src/server/Maps/VessenQuay.luau",
+	"src/server/Maps/Saltworks.luau",
+	"src/server/Maps/Heliostat.luau",
+	"src/server/Maps/FrostlineYard.luau",
+	"src/server/Maps/LanternRow.luau",
+	"src/server/Maps/Dunemark.luau",
+}
 
 for _, path in MAP_PATHS do
 	local mapModule = loadMap(path)
@@ -121,6 +130,19 @@ for _, path in MAP_PATHS do
 					end
 				end
 				T.equal(onGround, true)
+			end
+		end)
+
+		T.it("has three home-screen camera shots, none inside a solid part", function()
+			local folder = map:FindFirstChild("MenuShots")
+			local shots = if folder then folder:GetChildren() else {}
+			T.equal(#shots, 3)
+			for _, shot in shots do
+				for _, part in solids do
+					if inside(part, shot.CFrame.Position) then
+						error(`{shot.Name} sits inside {part:GetFullName()}`)
+					end
+				end
 			end
 		end)
 

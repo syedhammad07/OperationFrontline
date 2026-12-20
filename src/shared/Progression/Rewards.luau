@@ -15,17 +15,36 @@ Rewards.MERITS_PER_LEVEL = 100
 Rewards.MATCHES_PER_CRATE = 3
 Rewards.FIRST_CRATE_LEVEL = 20 -- from here, every level also gives a crate
 
--- Named cosmetics on levels (every fifth level from 20).
+-- Named cosmetics on levels: something at almost every level to 19 (M6:
+-- titles, cards, kill effects, charms), then every fifth level from 20.
 Rewards.LEVEL_ITEMS = table.freeze({
+	[2] = { "Title:Private" },
+	[3] = { "Card:Dawn" },
+	[4] = { "KillEffect:Sparks" },
+	[5] = { "Title:Corporal" },
+	[6] = { "Card:Steel" },
+	[7] = { "Charm:DogTag" },
+	[8] = { "Title:Sergeant" },
+	[9] = { "Card:Signal" },
+	[10] = { "Charm:Die" },
+	[11] = { "KillEffect:Embers" },
+	[12] = { "Title:Lieutenant" },
+	[13] = { "Card:Canopy" },
+	[14] = { "Charm:Star" },
+	[15] = { "KillEffect:Confetti" },
+	[16] = { "Title:Captain" },
+	[17] = { "Card:Horizon" },
+	[18] = { "Charm:Coin" },
 	[20] = { "Skin:DesertHaze" },
+	[22] = { "Title:Major" },
 	[25] = { "Outfit:Urban" },
-	[30] = { "Skin:Arctic" },
+	[30] = { "Skin:Arctic", "Card:Tempest" },
 	[35] = { "Outfit:Woodland" },
-	[40] = { "Skin:Jungle" },
+	[40] = { "Skin:Jungle", "Title:Colonel" },
 	[45] = { "Outfit:Desert" },
 	[50] = { "Outfit:Officer" },
 	[55] = { "Skin:Crimson" },
-	[60] = { "Outfit:Night" },
+	[60] = { "Outfit:Night", "Title:General" },
 	[65] = { "Skin:Cobalt" },
 	[70] = { "Outfit:Snowfield" },
 	[75] = { "Skin:Carbon" },
@@ -47,6 +66,7 @@ export type Challenge = {
 	read item: string, -- cosmetic id
 	read goal: Goal,
 	read label: string,
+	read kind: Catalog.Kind?, -- career challenges: what the item is (default Outfit)
 }
 
 -- Camo challenges, the same for every gun; the skin is owned for that gun.
@@ -60,13 +80,26 @@ Rewards.CAMO = table.freeze({
 	{ item = "GoldStandard", goal = { kills = 300, headshots = 75 }, label = "300 kills and every camo" },
 }) :: { Challenge }
 
--- Career challenges over the whole profile; each gives an outfit.
+-- Career challenges over the whole profile; each gives an outfit, or (M6) a
+-- calling card or title. Listed in the order the screens suggest them.
 Rewards.CAREER = table.freeze({
 	{ item = "Field", goal = { kills = 100 }, label = "100 kills" },
 	{ item = "MarksmanKit", goal = { headshots = 50 }, label = "50 headshots" },
 	{ item = "Veteran", goal = { wins = 10 }, label = "10 wins" },
 	{ item = "Sharpshooter", goal = { accurateMatches = 10 }, label = "10 matches at 35%+ accuracy" },
 	{ item = "Elite", goal = { kills = 1000 }, label = "1,000 kills" },
+	{ item = "Headhunter", kind = "Card", goal = { headshots = 100 }, label = "100 headshots" },
+	{ item = "Centurion", kind = "Card", goal = { kills = 250 }, label = "250 kills" },
+	{ item = "Victor", kind = "Card", goal = { wins = 25 }, label = "25 wins" },
+	{ item = "Headhunter", kind = "Title", goal = { headshots = 150 }, label = "150 headshots" },
+	{
+		item = "SharpEye",
+		kind = "Title",
+		goal = { accurateMatches = 25 },
+		label = "25 matches at 35%+ accuracy",
+	},
+	{ item = "Victor", kind = "Title", goal = { wins = 50 }, label = "50 wins" },
+	{ item = "Unstoppable", kind = "Title", goal = { kills = 500 }, label = "500 kills" },
 }) :: { Challenge }
 
 -- A match counts as accurate with this many shots and this share on target.

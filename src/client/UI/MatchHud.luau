@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local AudioController = require(script.Parent.Parent.Audio.AudioController)
+local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local SoundBank = require(ReplicatedStorage.Shared.Audio.SoundBank)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
@@ -42,10 +43,14 @@ local announceLabel: TextLabel
 local ANNOUNCE_SECONDS = 2.5
 local announced = { phase = "", oneMinute = false, lead = "Even", hideAt = 0 }
 
-local function announce(kind: SoundBank.Announcement)
+local function announce(kind: SoundBank.Announcement, detail: string?)
 	announceLabel.Text = `<b>{AudioController.announce(kind)}</b>`
+	if detail then
+		-- M6 (Clearer): the start of a match says what wins it.
+		announceLabel.Text ..= `\n<font size="18" color="#ebebe6">{UiKit.escape(detail)}</font>`
+	end
 	announceLabel.Visible = true
-	announced.hideAt = os.clock() + ANNOUNCE_SECONDS
+	announced.hideAt = os.clock() + (if detail then ANNOUNCE_SECONDS * 2 else ANNOUNCE_SECONDS)
 end
 
 -- "Ahead", "Behind" or "Even" for the local player's team.
@@ -73,7 +78,9 @@ local function updateAnnouncements(match: Folder, phase: string, endsAt: unknown
 	end
 	if phase ~= announced.phase then
 		if phase == "Live" then
-			announce("MatchStart")
+			local mode = tostring(match:GetAttribute("Mode") or "Team Deathmatch")
+			local limit = tostring(match:GetAttribute("ScoreLimit") or "?")
+			announce("MatchStart", `{mode}: first team to {limit} kills wins`)
 			announced.oneMinute, announced.lead = false, "Even"
 		elseif phase == "Results" and UiKit.myTeam() then
 			-- Team modes only; Free For All gets its result from the results screen.
@@ -114,7 +121,10 @@ local function onKillFeed(
 	victimName: unknown,
 	victimTeam: unknown,
 	weaponId: unknown,
-	headshot: unknown
+	headshot: unknown,
+	_effect: unknown,
+	_position: unknown,
+	killerUserId: unknown
 )
 	if typeof(victimName) ~= "string" then
 		return
@@ -124,9 +134,20 @@ local function onKillFeed(
 	if headshot == true then
 		how ..= " · HS" -- Gotham has no glyph for ✛ (shows a box; Studio, 2026-12-19)
 	end
-	local killerText = if typeof(killerName) == "string"
-		then coloured(killerName, if typeof(killerTeam) == "string" then killerTeam else nil) .. "  "
-		else ""
+	local killerText = ""
+	if typeof(killerName) == "string" then
+		killerText = coloured(killerName, if typeof(killerTeam) == "string" then killerTeam else nil)
+		-- The killer's equipped title (M6), small and muted after the name.
+		local killer = if typeof(killerUserId) == "number"
+			then Players:GetPlayerByUserId(killerUserId)
+			else nil
+		local title = if killer then killer:GetAttribute("Title") else nil
+		local item = if typeof(title) == "string" then Catalog.get("Title", title) else nil
+		if item and item.text then
+			killerText ..= ` <font size="12" color="#a0a09b">{UiKit.escape(item.text)}</font>`
+		end
+		killerText ..= "  "
+	end
 	local label =
 		UiKit.text(feedFrame, "Entry", UDim2.new(1, 0, 0, 22), UDim2.new(), 15, Enum.TextXAlignment.Right)
 	label.Text = `{killerText}<font color="#a0a09b">[{UiKit.escape(how)}]</font>  {coloured(
@@ -199,15 +220,15 @@ function MatchHud.start()
 	local gui = UiKit.screen("MatchHud", 5)
 	topLabel = UiKit.text(gui, "Top", UDim2.fromOffset(520, 30), UDim2.new(0.5, -260, 0, 12), 22)
 	phaseLabel = UiKit.text(gui, "Phase", UDim2.fromOffset(520, 24), UDim2.new(0.5, -260, 0, 44), 16)
-	phaseLabel.TextColor3 = UiKit.ACCENT
+	UiKit.accented(phaseLabel, "TextColor3")
 	-- Low on the screen, so the weapon picker (opened on death) does not cover the respawn countdown.
 	centreLabel = UiKit.text(gui, "Centre", UDim2.fromOffset(520, 28), UDim2.new(0.5, -260, 1, -72), 20)
 	bannerLabel = UiKit.text(gui, "SaveBanner", UDim2.new(1, 0, 0, 26), UDim2.new(0, 0, 1, -30), 15)
 	bannerLabel.BackgroundTransparency = 0.2
 	bannerLabel.BackgroundColor3 = Color3.fromRGB(120, 40, 30)
 	bannerLabel.Visible = false
-	announceLabel = UiKit.text(gui, "Announce", UDim2.fromOffset(520, 40), UDim2.new(0.5, -260, 0.3, 0), 30)
-	announceLabel.TextColor3 = UiKit.ACCENT
+	announceLabel = UiKit.text(gui, "Announce", UDim2.fromOffset(640, 70), UDim2.new(0.5, -320, 0.3, 0), 30)
+	UiKit.accented(announceLabel, "TextColor3")
 	announceLabel.Visible = false
 	feedFrame = Instance.new("Frame")
 	feedFrame.Name = "KillFeed"

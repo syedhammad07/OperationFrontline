@@ -28,6 +28,11 @@ Heliostat.lighting = {
 	atmosphereHaze = 1.6,
 	atmosphereColor = Color3.fromRGB(240, 196, 150),
 	atmosphereDecay = Color3.fromRGB(190, 120, 90),
+	-- M6: rich sunset grade, strong sun shafts past the tower and mirrors.
+	grade = { brightness = 0.02, contrast = 0.15, saturation = 0.12, tint = Color3.fromRGB(255, 232, 210) },
+	bloom = { intensity = 0.8, size = 28, threshold = 1.4 },
+	sunRays = { intensity = 0.12, spread = 0.8 },
+	ambient = Color3.fromRGB(100, 80, 70),
 } :: MapKit.Lighting
 
 local HALF_X, HALF_Z = 150, 110
@@ -240,6 +245,11 @@ function Heliostat.build(map: Model)
 	eastAndWest(map)
 	spawns(map)
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 80)
+	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), MapKit.SAND, Enum.Material.Sand)
+	MapKit.weather(map, "Dust", Vector3.new(0, 2, 0), Vector2.new(2 * HALF_X, 2 * HALF_Z))
+	MapKit.menuShot(map, 1, Vector3.new(-140, 22, 104), Vector3.new(0, 30, 0))
+	MapKit.menuShot(map, 2, Vector3.new(140, 60, -104), Vector3.new(0, 10, 20))
+	MapKit.menuShot(map, 3, Vector3.new(-60, 18, 30), Vector3.new(60, 6, 70))
 end
 
 export type Mirror = { panel: BasePart, pivot: Vector3, group: number }

@@ -14,7 +14,11 @@ local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 
 local MovementController = require(script.Parent.Parent.Movement.MovementController)
+local SettingsClient = require(script.Parent.Parent.Settings.SettingsClient)
 local SoundBank = require(ReplicatedStorage.Shared.Audio.SoundBank)
+local SettingsModule = require(ReplicatedStorage.Shared.Settings.Settings)
+
+type Category = SettingsModule.Category
 
 local AudioController = {}
 
@@ -41,15 +45,17 @@ local function listener(): Vector3
 end
 
 -- `position` nil = the local player's own sound (flat, high priority).
-local function playLayer(layer: SoundBank.Layer, position: Vector3?)
+-- `category` picks the volume setting it follows (M6 Settings).
+local function playLayer(layer: SoundBank.Layer, position: Vector3?, category: Category)
 	local limit = if position then WORLD_VOICES else MAX_VOICES
-	if voices >= limit then
+	local loudness = SettingsClient.loudness(category)
+	if voices >= limit or loudness <= 0 then
 		return
 	end
 	local sound = Instance.new("Sound")
 	sound.Name = layer.name
 	sound.SoundId = layer.source
-	sound.Volume = layer.volume
+	sound.Volume = layer.volume * loudness
 	sound.PlaybackSpeed = layer.speed
 	local holder: Instance = sound
 	if position then
@@ -82,37 +88,39 @@ local function playLayer(layer: SoundBank.Layer, position: Vector3?)
 	Debris:AddItem(holder, LIFETIME_SECONDS)
 end
 
-local function playAll(layers: { SoundBank.Layer }, position: Vector3?)
+local function playAll(layers: { SoundBank.Layer }, position: Vector3?, category: Category)
 	for _, layer in layers do
-		playLayer(layer, position)
+		playLayer(layer, position, category)
 	end
 end
 
 -- A shot: the local player's own (no origin) or someone else's at `origin`.
 function AudioController.shot(weapon: WeaponLike, origin: Vector3?)
 	if origin then
-		playAll(SoundBank.shot(weapon, (origin - listener()).Magnitude), origin)
+		local distance = (origin - listener()).Magnitude
+		playAll(SoundBank.shot(weapon, distance, SettingsClient.get().gunPack), origin, "weapons")
 	else
-		playAll(SoundBank.shot(weapon, 0), nil)
+		playAll(SoundBank.shot(weapon, 0, SettingsClient.get().gunPack), nil, "weapons")
 	end
 end
 
 function AudioController.impact(material: Enum.Material, position: Vector3, onCharacter: boolean)
-	playLayer(SoundBank.impact(material.Name, onCharacter), position)
+	playLayer(SoundBank.impact(material.Name, onCharacter), position, "effects")
 end
 
 function AudioController.hit(kind: SoundBank.HitKind)
-	playLayer(SoundBank.hit(kind), nil)
+	local settings = SettingsClient.get()
+	playLayer(SoundBank.hit(kind, settings.hitSound, settings.killSound), nil, "interface")
 end
 
 function AudioController.ui(kind: SoundBank.UiKind)
-	playLayer(SoundBank.ui(kind), nil)
+	playLayer(SoundBank.ui(kind), nil, "interface")
 end
 
 -- Plays the tone for an announcement and returns its on-screen text.
 function AudioController.announce(kind: SoundBank.Announcement): string
 	local text, layer = SoundBank.announcement(kind)
-	playLayer(layer, nil)
+	playLayer(layer, nil, "interface")
 	return text
 end
 
@@ -153,7 +161,7 @@ local function ownFootsteps(dt: number)
 		return
 	end
 	if own.lastFallSpeed > 12 then
-		playLayer(SoundBank.land(own.lastFallSpeed), nil)
+		playLayer(SoundBank.land(own.lastFallSpeed), nil, "effects")
 	end
 	own.lastFallSpeed = 0
 	local stance = stepStance()
@@ -163,7 +171,7 @@ local function ownFootsteps(dt: number)
 	own.travelled += Vector3.new(velocity.X, 0, velocity.Z).Magnitude * dt
 	if own.travelled >= SoundBank.stride(stance) then
 		own.travelled = 0
-		playLayer(SoundBank.footstep(humanoid.FloorMaterial.Name, stance, false), nil)
+		playLayer(SoundBank.footstep(humanoid.FloorMaterial.Name, stance, false), nil, "effects")
 	end
 end
 
@@ -206,7 +214,8 @@ local function othersFootsteps()
 					walker.travelled = 0
 					playLayer(
 						SoundBank.footstep(humanoid.FloorMaterial.Name, stance, isEnemy(model)),
-						position - Vector3.new(0, 2.5, 0)
+						position - Vector3.new(0, 2.5, 0),
+						"effects"
 					)
 				end
 				walkers[model] = walker

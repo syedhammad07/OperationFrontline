@@ -255,7 +255,7 @@ function CareerPanel.build(parent: Frame, position: UDim2, getEditingId: () -> s
 		`<font color="#a0a09b">Free: one every {Rewards.MATCHES_PER_CRATE} matches and one per level from {Rewards.FIRST_CRATE_LEVEL}. Never sold.</font>`
 	buildPacks(column, 342)
 	statusLine = label(column, "Status", 446, 24, 13)
-	statusLine.TextColor3 = UiKit.ACCENT
+	UiKit.accented(statusLine, "TextColor3")
 	crateRemote.OnClientEvent:Connect(showCrate)
 	equipRemote.OnClientEvent:Connect(function(ok: unknown, message: unknown)
 		if ok ~= true and typeof(message) == "string" then
