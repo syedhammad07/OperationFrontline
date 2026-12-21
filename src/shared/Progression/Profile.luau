@@ -9,6 +9,7 @@
 -- the progression rules in Career.
 
 local Settings = require("../Settings/Settings")
+local Soldier = require("../Cosmetics/Soldier")
 local Xp = require("./Xp")
 
 local Profile = {}
@@ -54,6 +55,7 @@ export type Equipped = {
 	read title: string,
 	read killEffect: string, -- "" for none
 	read charm: string, -- "" for none
+	read soldier: Soldier.Look, -- M7; missing or unknown fields read as defaults
 }
 
 export type SavedLoadout = {
@@ -174,6 +176,7 @@ function Profile.default(): Profile
 			title = DEFAULT_TITLE,
 			killEffect = "",
 			charm = "",
+			soldier = Soldier.DEFAULT,
 		},
 		loadout = nil,
 		receipts = {},
@@ -321,6 +324,7 @@ local function readEquipped(raw: unknown): (Equipped?, string?)
 			title = DEFAULT_TITLE,
 			killEffect = "",
 			charm = "",
+			soldier = Soldier.DEFAULT,
 		},
 			nil
 	end
@@ -364,6 +368,7 @@ local function readEquipped(raw: unknown): (Equipped?, string?)
 		title = title,
 		killEffect = killEffect,
 		charm = charm,
+		soldier = Soldier.sanitize(data.soldier),
 	},
 		nil
 end

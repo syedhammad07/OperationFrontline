@@ -20,7 +20,7 @@ local TYPICAL_MATCH_XP = 2000 -- about 10 kills, a few assists, half the matches
 local function summary(fields: { [string]: any }?): Profile.MatchSummary
 	local base: { [string]: any } = {
 		mode = "TeamDeathmatch",
-		map = "VessenQuay",
+		map = "ShahiChowk",
 		result = "Loss",
 		score = 0,
 		kills = 0,

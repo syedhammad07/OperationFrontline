@@ -224,6 +224,26 @@ function Validate.equipCosmetic(kind: unknown, id: unknown, weaponId: unknown): 
 	return nil, nil, nil
 end
 
+-- EquipSoldier (M7): a table of at most the six look slots, each a short
+-- word. Whether each key is a real option is Soldier.sanitize's check.
+local SOLDIER_SLOTS =
+	{ body = true, face = true, skin = true, hair = true, facialHair = true, expression = true }
+function Validate.equipSoldier(look: unknown): { [string]: string }?
+	if typeof(look) ~= "table" then
+		return nil
+	end
+	local out: { [string]: string } = {}
+	local count = 0
+	for slot, key in look :: { [unknown]: unknown } do
+		count += 1
+		if count > 6 or typeof(slot) ~= "string" or not SOLDIER_SLOTS[slot] or not isWord(key, 32) then
+			return nil
+		end
+		out[slot :: string] = key :: string
+	end
+	return out
+end
+
 function Validate.vote(choice: unknown): number?
 	if isWhole(choice, 1, Validate.MAX_VOTE_CHOICES) then
 		return choice :: number

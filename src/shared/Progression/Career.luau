@@ -7,6 +7,7 @@
 -- locks, and the tests call all of it.
 
 local Catalog = require("../Cosmetics/Catalog")
+local Soldier = require("../Cosmetics/Soldier")
 local Profile = require("./Profile")
 local Rewards = require("./Rewards")
 local Unlocks = require("./Unlocks")
@@ -303,6 +304,18 @@ function Career.equipItem(profile: Profile.Profile, kind: Catalog.Kind, id: stri
 	end
 	return Profile.edit(profile, function(u)
 		u.equipped[field] = id
+	end)
+end
+
+-- Wears a soldier look (M7). Every option is free; unknown keys fall back to
+-- defaults (Soldier.sanitize). Nil when nothing changes.
+function Career.equipSoldier(profile: Profile.Profile, raw: unknown): Profile.Profile?
+	local look = Soldier.sanitize(raw)
+	if Soldier.key(look) == Soldier.key(profile.equipped.soldier) then
+		return nil
+	end
+	return Profile.edit(profile, function(u)
+		u.equipped.soldier = look
 	end)
 end
 

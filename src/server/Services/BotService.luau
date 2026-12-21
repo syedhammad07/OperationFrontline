@@ -8,7 +8,6 @@
 -- apply. Bots never reload; the pause between bursts stands in for it.
 
 local PathfindingService = game:GetService("PathfindingService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -18,15 +17,19 @@ local FireControl = require(ReplicatedStorage.Shared.Combat.FireControl)
 local HitZones = require(ReplicatedStorage.Shared.Combat.HitZones)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local Soldier = require(ReplicatedStorage.Shared.Cosmetics.Soldier)
 local TeamBalance = require(ReplicatedStorage.Shared.Match.TeamBalance)
 local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
 
 local DamageService = require(script.Parent.DamageService)
+local SoldierService = require(script.Parent.SoldierService)
 local SpawnService = require(script.Parent.SpawnService)
 local TargetRegistry = require(script.Parent.TargetRegistry)
 local TeamService = require(script.Parent.TeamService)
 
 local BotService = {}
+
+local lookRng = Random.new()
 
 export type BotInfo = { id: string, name: string, team: string? }
 
@@ -155,13 +158,12 @@ local function scheduleRespawn(bot: Bot, model: Model)
 end
 
 local function build(bot: Bot): Model
-	local description = Instance.new("HumanoidDescription")
+	-- A random soldier each life (M7), in the team's colours.
 	local colour = TeamService.colour(bot.team)
-	description.TorsoColor = colour
-	description.LeftArmColor, description.RightArmColor = colour, colour
-	description.LeftLegColor, description.RightLegColor =
-		colour:Lerp(Color3.new(), 0.4), colour:Lerp(Color3.new(), 0.4)
-	local model = Players:CreateHumanoidModelFromDescriptionAsync(description, Enum.HumanoidRigType.R15)
+	local model = SoldierService.model(
+		Soldier.random(lookRng),
+		{ shirt = colour, pants = colour:Lerp(Color3.new(), 0.4) }
+	)
 	model.Name = BOT_PREFIX .. bot.name
 	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
 	humanoid.DisplayName = model.Name

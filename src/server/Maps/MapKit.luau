@@ -2,9 +2,15 @@
 -- Grey-box building blocks for maps: plain anchored parts, walls with door
 -- and window openings, solid step stairs (1-stud rise, so characters walk
 -- them), floor slabs with stair holes, multi-floor buildings and spawn
--- points. No meshes, textures or outside assets; M4 replaces the look.
+-- points. M7 adds props: vetted free models (cars, street lights, barriers,
+-- barrels; assets/Props.rbxm, credited in docs/PROPS.md) placed by name.
 
 local MapKit = {}
+
+-- Where props are cloned from: ServerStorage.Props in the game, the same
+-- file loaded by the map tests. Without it, MapKit.prop places nothing.
+local propSource: Instance? = nil
+local warnedMissing: { [string]: boolean } = {}
 
 export type Opening = {
 	at: number, -- centre, in studs from the wall's start
@@ -346,6 +352,91 @@ function MapKit.cover(
 	)
 end
 
+function MapKit.setPropSource(source: Instance?)
+	propSource = source
+end
+
+local function scaleProp(model: Instance, factor: number)
+	for _, item in model:GetDescendants() do
+		if item:IsA("BasePart") then
+			local cframe = item.CFrame
+			item.Size *= factor
+			item.CFrame = cframe - cframe.Position + cframe.Position * factor
+		elseif item:IsA("SpecialMesh") then
+			item.Scale *= factor
+			item.Offset *= factor
+		elseif item:IsA("Attachment") then
+			-- pcall: outside Roblox (map tests) an attachment saved at its
+			-- default position has no readable Position.
+			pcall(function()
+				item.Position *= factor
+			end)
+		elseif item:IsA("PointLight") or item:IsA("SpotLight") or item:IsA("SurfaceLight") then
+			item.Range *= factor
+		end
+	end
+end
+
+-- Places a prop standing on `base`, turned `yaw` degrees about the vertical,
+-- optionally scaled. Props are anchored; their lights are tagged PropLight
+-- and the glowing parts of lit props LampGlow, so they switch with the time
+-- of day. Returns nil if the prop is not loaded.
+function MapKit.prop(parent: Instance, name: string, base: Vector3, yaw: number?, scale: number?): Model?
+	local source = if propSource then propSource:FindFirstChild(name) else nil
+	if not source then
+		if not warnedMissing[name] then
+			warnedMissing[name] = true
+			warn(`[MapKit] prop {name} is not loaded; skipping it`)
+		end
+		return nil
+	end
+	local model = source:Clone() :: Model
+	if scale and scale ~= 1 then
+		scaleProp(model, scale)
+	end
+	local place = CFrame.new(base) * CFrame.Angles(0, math.rad(yaw or 0), 0)
+	local lit = false
+	for _, item in model:GetDescendants() do
+		if item:IsA("Light") then
+			lit = true
+			item:SetAttribute("PropLight", true)
+		end
+	end
+	for _, item in model:GetDescendants() do
+		if item:IsA("BasePart") then
+			item.CFrame = place * item.CFrame
+			item.Anchored = true
+			if lit and item.Material == Enum.Material.Neon then
+				item:SetAttribute("LampGlow", true)
+			end
+		end
+	end
+	model:SetAttribute("Prop", name)
+	model.Parent = parent
+	return model
+end
+
+-- A prop that is also cover: if props are not loaded, a grey-box block of
+-- about the same size stands in, so the cover is there either way.
+function MapKit.propCover(
+	parent: Instance,
+	name: string,
+	base: Vector3,
+	yaw: number?,
+	scale: number?,
+	size: Vector3,
+	color: Color3?
+)
+	if not MapKit.prop(parent, name, base, yaw, scale) then
+		MapKit.cover(parent, name, base, size, color, yaw)
+	end
+end
+
+-- A parked car (a prop, or a grey-box block of about the same size).
+function MapKit.car(parent: Instance, name: string, base: Vector3, yaw: number?)
+	MapKit.propCover(parent, name, base, yaw, nil, Vector3.new(7.5, 5, 17), MapKit.METAL)
+end
+
 -- Invisible boundary walls around the playable area.
 function MapKit.boundary(parent: Instance, minCorner: Vector2, maxCorner: Vector2, height: number)
 	local folder = Instance.new("Folder")
@@ -418,11 +509,13 @@ function MapKit.lamp(parent: Instance, base: Vector3, color: Color3, height: num
 		Enum.Material.Neon
 	)
 	head.CastShadow = false
+	head:SetAttribute("LampGlow", true) -- glows only while lamps are on (TimeOfDay)
 	local light = Instance.new("PointLight")
 	light.Color = color
 	light.Range = range or 24
 	light.Brightness = 1.6
 	light.Shadows = false
+	light:SetAttribute("PropLight", true)
 	light.Parent = head
 	return head
 end

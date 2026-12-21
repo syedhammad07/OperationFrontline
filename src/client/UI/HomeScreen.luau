@@ -24,6 +24,7 @@ local Xp = require(ReplicatedStorage.Shared.Progression.Xp)
 
 local CardView = require(script.Parent.CardView)
 local CustomisePanel = require(script.Parent.CustomisePanel)
+local SoldierPanel = require(script.Parent.SoldierPanel)
 local MusicPlayer = require(script.Parent.Parent.Audio.MusicPlayer)
 local ProfileClient = require(script.Parent.Parent.Progression.ProfileClient)
 local SettingsClient = require(script.Parent.Parent.Settings.SettingsClient)
@@ -33,7 +34,7 @@ local WeaponPicker = require(script.Parent.WeaponPicker)
 
 local HomeScreen = {}
 
-type Page = "Home" | "Customise" | "Settings" | "HowTo"
+type Page = "Home" | "Customise" | "Soldier" | "Settings" | "HowTo"
 
 local SHOT_SECONDS = 9 -- each menu shot in the tour
 local DRIFT_STUDS = 14 -- how far the camera glides during one shot
@@ -289,10 +290,13 @@ local function buildLeft()
 	menuButton(left, "CUSTOMISE", 2, function()
 		showPage("Customise")
 	end)
-	menuButton(left, "SETTINGS", 3, function()
+	menuButton(left, "SOLDIER", 3, function()
+		showPage("Soldier")
+	end)
+	menuButton(left, "SETTINGS", 4, function()
 		showPage("Settings")
 	end)
-	menuButton(left, "HOW TO PLAY", 4, function()
+	menuButton(left, "HOW TO PLAY", 5, function()
 		showPage("HowTo")
 	end)
 	local hint = UiKit.text(
@@ -364,6 +368,7 @@ local function buildPages()
 	end
 	SettingsPanel.build(pageFrame("Settings"))
 	CustomisePanel.build(pageFrame("Customise"))
+	SoldierPanel.build(pageFrame("Soldier"))
 	local howTo = pageFrame("HowTo")
 	local text = UiKit.text(howTo, "Text", UDim2.fromScale(1, 1), UDim2.new(), 16, Enum.TextXAlignment.Left)
 	text.TextYAlignment = Enum.TextYAlignment.Top
@@ -399,7 +404,7 @@ local function buildBackdrop()
 	gradient.Parent = leftFade
 end
 
--- Studio-only test hook: "Play", "Loadout", "Customise", "Settings", "HowTo",
+-- Studio-only test hook: "Play", "Loadout", "Customise", "Soldier", "Settings", "HowTo",
 -- "Home", "Toggle", "Step:<setting>:<±1>", "Tab:<Kind>", "Page:<Sound|...>".
 local function onDevCommand()
 	local command = player:GetAttribute("OF_DevHome")
@@ -421,7 +426,13 @@ local function onDevCommand()
 	elseif verb == "Page" and a then
 		showPage("Settings")
 		SettingsPanel.showPage(a)
-	elseif verb == "Customise" or verb == "Settings" or verb == "HowTo" or verb == "Home" then
+	elseif
+		verb == "Customise"
+		or verb == "Soldier"
+		or verb == "Settings"
+		or verb == "HowTo"
+		or verb == "Home"
+	then
 		if not isOpen then
 			setOpen(true)
 		end

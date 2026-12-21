@@ -11,6 +11,7 @@ A modern military multiplayer FPS for Roblox.
 - Milestone 4 status and Studio checklist: [docs/M4_STATUS.md](docs/M4_STATUS.md)
 - Milestone 5 status (progression and customisation): [docs/M5_STATUS.md](docs/M5_STATUS.md)
 - Milestone 6 status (home screen, settings, maps, look): [docs/M6_STATUS.md](docs/M6_STATUS.md)
+- Milestone 7 status (soldiers, time of day, props): [docs/M7_STATUS.md](docs/M7_STATUS.md)
 - Known issues: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)
 
 ## Controls
@@ -30,19 +31,27 @@ A modern military multiplayer FPS for Roblox.
 
 ## Two ways to play in Studio
 
-- **Match (default):** you join on the home screen; press PLAY to spawn into Team Deathmatch on one of the six maps below, with bots filling empty slots. Progress and settings save only in a published place with Studio API access turned on; otherwise a red banner says it isn't saving.
+- **Match (default):** you join on the home screen; press PLAY to spawn into Team Deathmatch on one of the ten maps below, with bots filling empty slots. Progress and settings save only in a published place with Studio API access turned on; otherwise a red banner says it isn't saving.
 - **Test range:** set the Workspace attribute `OF_TestRange` to `true` before pressing Play. You get the M1/M2 range with practice dummies and no match.
 
 ## Maps
 
-| Map | Setting |
-|---|---|
-| Vessen Quay | Canal-side town under low cloud |
-| Saltworks | Coastal desalination plant: evaporation ponds, pump hall, service tunnel |
-| Heliostat | Solar power station at sunset; half the mirror rows tilt every 90 seconds, moving the open sightlines |
-| Frostline Yard | Snowy rail yard, overcast, with falling snow |
-| Lantern Row | Night market lit by lamps and neon signs |
-| Dunemark | Walled desert outpost at dusk |
+Ten maps, each set in a real city's streets with an original 6v6 layout (design: [docs/CITY_MAPS_DESIGN.md](docs/CITY_MAPS_DESIGN.md)).
+
+| Map | City | Setting |
+|---|---|---|
+| Shahi Chowk | Lahore | Walled City bazaar lanes, a clock-tower square and the old gate, at dusk |
+| Morro Azul | Rio de Janeiro | Hillside favela on three terraces up to a football court, at midday |
+| Khan al-Hareer | Aleppo | Vaulted souq lanes and a caravanserai courtyard, in the morning |
+| Girni Lane | Mumbai | Chawl galleries, a market street and a local train at the platform, in monsoon haze |
+| Old Clock Square | Prague | Cobbled lanes and arcades around a clock-tower square, at dusk |
+| Iron Loop | Chicago | Streets under the elevated railway, its station and a parking garage, overcast |
+| Paseo Azul | Havana | Seawall promenade, a columned arcade street and old cars, in the morning |
+| Kitsune Alley | Tokyo | Lantern-lit bar alleys, a rail viaduct and a neon crossing, at night |
+| Bab al-Nahas | Cairo | Lanes under wooden lattice bays, a market gate with minarets, a courtyard house, at midday |
+| Rue des Escaliers | Montreal | Brick terraces with iron outdoor stairs, snowy back lanes and a church, at a snowy dusk |
+
+Every map can come up in the morning, at midday, at dusk or at night: the map vote offers a map and a time together. Street lights and lamps switch on at dusk and night. Players build their soldier (man or woman, face, skin, hair, facial hair, expression) on the home screen's SOLDIER page.
 
 ## Layout
 

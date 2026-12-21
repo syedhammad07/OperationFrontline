@@ -20,6 +20,14 @@ local TargetRegistry = require(script.Parent.TargetRegistry)
 
 local SpawnService = {}
 
+-- How a player looks when they spawn (CareerService: their soldier, M7);
+-- nil = their own Roblox avatar.
+local describer: ((Player) -> HumanoidDescription?)? = nil
+
+function SpawnService.setDescriber(describe: (Player) -> HumanoidDescription?)
+	describer = describe
+end
+
 SpawnService.PROTECTION_SECONDS = 1.5
 local RECENT_DEATH_SECONDS = 10
 local EYE_HEIGHT = Vector3.new(0, 4.5, 0) -- spawn point is at foot level
@@ -100,7 +108,12 @@ function SpawnService.spawnPlayer(player: Player)
 	generation[player] = (generation[player] or 0) + 1
 	player:SetAttribute(RESPAWN_AT_ATTRIBUTE, nil)
 	local ok, message = pcall(function()
-		player:LoadCharacterAsync()
+		local description = if describer then describer(player) else nil
+		if description then
+			player:LoadCharacterWithHumanoidDescriptionAsync(description)
+		else
+			player:LoadCharacterAsync()
+		end
 	end)
 	if not ok then
 		warn(`[SpawnService] LoadCharacter failed for {player.Name}: {message}`)

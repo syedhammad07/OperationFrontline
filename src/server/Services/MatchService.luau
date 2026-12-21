@@ -22,6 +22,7 @@ local Validate = require(ReplicatedStorage.Shared.Net.Validate)
 local BotService = require(script.Parent.BotService)
 local DamageService = require(script.Parent.DamageService)
 local MapService = require(script.Parent.Parent.Maps.MapService)
+local TimeOfDay = require(script.Parent.Parent.Maps.TimeOfDay)
 local ProgressionService = require(script.Parent.ProgressionService)
 local ShotTally = require(script.Parent.ShotTally)
 local SpawnService = require(script.Parent.SpawnService)
@@ -53,7 +54,11 @@ local state = MatchState.new()
 local stats: { [string]: Stats } = {}
 local matchFolder: Folder
 local rosterFolder: Folder
-local voteChoices: { string } = {}
+type VoteChoice = { read id: string, read time: TimeOfDay.Time }
+local voteChoices: { VoteChoice } = {}
+-- Chance a vote choice shows its map at the time it was made for; the rest
+-- are spread over the other three times.
+local NATIVE_TIME_CHANCE = 0.4
 local votes: { [Player]: number } = {}
 local remotes: { killFeed: RemoteEvent?, results: RemoteEvent?, mapVote: RemoteEvent? } = {}
 local voteLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 1 })
@@ -150,6 +155,7 @@ local function publishState()
 	end
 	local map = MapService.current()
 	matchFolder:SetAttribute("Map", if map then MapService.displayName(map) else nil)
+	matchFolder:SetAttribute("TimeOfDay", MapService.currentTime())
 end
 
 -- Results ------------------------------------------------------------------
@@ -231,11 +237,30 @@ local function openVote()
 		local other = math.random(index)
 		shuffled[index], shuffled[other] = shuffled[other], shuffled[index]
 	end
-	voteChoices = { table.unpack(shuffled, 1, math.min(Validate.MAX_VOTE_CHOICES, #shuffled)) }
+	voteChoices = {}
+	for index = 1, math.min(Validate.MAX_VOTE_CHOICES, #shuffled) do
+		local id = shuffled[index]
+		local native = MapService.nativeTime(id)
+		local time = native
+		if math.random() >= NATIVE_TIME_CHANCE then
+			local others = {}
+			for _, other in TimeOfDay.TIMES do
+				if other ~= native then
+					table.insert(others, other)
+				end
+			end
+			time = others[math.random(#others)]
+		end
+		table.insert(voteChoices, { id = id, time = time })
+	end
 	table.clear(votes)
 	local payload = {}
-	for index, id in voteChoices do
-		table.insert(payload, { id = id, name = MapService.displayName(id) })
+	for index, choice in voteChoices do
+		table.insert(payload, {
+			id = choice.id,
+			time = choice.time,
+			name = `{MapService.displayName(choice.id)} · {TimeOfDay.NAMES[choice.time]}`,
+		})
 		matchFolder:SetAttribute(`Vote{index}`, 0)
 	end
 	local voteRemote = remotes.mapVote
@@ -273,7 +298,7 @@ local function closeVote()
 	end
 	local counts = countVotes()
 	local best = math.max(table.unpack(counts))
-	local leaders = {}
+	local leaders: { VoteChoice } = {}
 	for index, count in counts do
 		if count == best then
 			table.insert(leaders, voteChoices[index])
@@ -284,8 +309,10 @@ local function closeVote()
 		matchFolder:SetAttribute(`Vote{index}`, nil)
 	end
 	voteChoices = {}
-	if winner ~= MapService.current() then
-		MapService.load(winner)
+	if winner.id ~= MapService.current() then
+		MapService.load(winner.id, winner.time)
+	elseif winner.time ~= MapService.currentTime() then
+		MapService.relight(winner.time) -- same map, new time: no rebuild
 	end
 end
 

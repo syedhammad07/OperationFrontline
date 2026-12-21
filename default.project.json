@@ -13,6 +13,9 @@
     "ReplicatedStorage": {
       "Shared": { "$path": "src/shared" }
     },
+    "ServerStorage": {
+      "Props": { "$path": "assets/Props.rbxm" }
+    },
     "ServerScriptService": {
       "Server": { "$path": "src/server" }
     },

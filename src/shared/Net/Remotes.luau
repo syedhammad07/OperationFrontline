@@ -45,6 +45,11 @@ local Remotes = {}
 --            Card, Title and KillEffect, for other clients to draw.
 -- SaveSettings: client -> server (settings: table, see Shared/Settings); saved
 --            in the profile. No reply: the client already applied them.
+-- EquipSoldier: client -> server (look: { body, face, skin, hair, facialHair,
+--            expression }: option keys, see Shared/Cosmetics/Soldier) wears it
+--            and rebuilds the player's preview model in
+--            ReplicatedStorage.SoldierPreviews (named by UserId);
+--            server -> client (ok: boolean, message: string?)
 -- Deploy:    client -> server (no arguments) leaves the home screen and asks
 --            to spawn. The server keeps the player attribute InMenu until then.
 -- ShotRelay (unreliable, cosmetic only): server -> other clients
@@ -70,6 +75,7 @@ export type EventName =
 	| "EquipCosmetic"
 	| "SaveSettings"
 	| "Deploy"
+	| "EquipSoldier"
 export type UnreliableName = "ShotRelay"
 
 local EVENT_NAMES: { EventName } = {
@@ -90,6 +96,7 @@ local EVENT_NAMES: { EventName } = {
 	"EquipCosmetic",
 	"SaveSettings",
 	"Deploy",
+	"EquipSoldier",
 }
 local UNRELIABLE_NAMES: { UnreliableName } = { "ShotRelay" }
 local FOLDER_NAME = "Remotes"

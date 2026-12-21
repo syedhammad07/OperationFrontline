@@ -43,6 +43,7 @@ else
 	TeamService.start()
 	ProgressionService.start()
 	CareerService.start()
+	SpawnService.setDescriber(CareerService.describe) -- players spawn as their soldier (M7)
 	SpawnService.start()
 	BotService.start()
 	MatchService.start()

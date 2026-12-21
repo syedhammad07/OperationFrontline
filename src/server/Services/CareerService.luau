@@ -24,9 +24,11 @@ local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
 local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Settings = require(ReplicatedStorage.Shared.Settings.Settings)
+local Soldier = require(ReplicatedStorage.Shared.Cosmetics.Soldier)
 local Validate = require(ReplicatedStorage.Shared.Net.Validate)
 
 local ProgressionService = require(script.Parent.ProgressionService)
+local SoldierService = require(script.Parent.SoldierService)
 
 local CareerService = {}
 
@@ -38,8 +40,10 @@ local crateLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 1 })
 local equipLimiter = RateLimiter.new({ capacity = 8, refillPerSecond = 2 })
 -- The client sends settings a moment after the last change; this allows bursts.
 local settingsLimiter = RateLimiter.new({ capacity = 4, refillPerSecond = 0.5 })
+-- Each soldier change rebuilds a preview model (and the live character).
+local soldierLimiter = RateLimiter.new({ capacity = 4, refillPerSecond = 1 })
 local rng = Random.new()
-local remotes: { unlock: RemoteEvent?, crate: RemoteEvent?, equip: RemoteEvent? } = {}
+local remotes: { unlock: RemoteEvent?, crate: RemoteEvent?, equip: RemoteEvent?, soldier: RemoteEvent? } = {}
 
 local function allowed(limiter: RateLimiter.Limiter, player: Player): boolean
 	return RateLimiter.tryConsume(limiter, tostring(player.UserId), Workspace:GetServerTimeNow())
@@ -121,7 +125,66 @@ local function dressCharacter(player: Player, character: Model)
 	fitArmband(player, character)
 end
 
+-- Soldiers (M7) -------------------------------------------------------------
+
+local function soldierFor(player: Player): Soldier.Look
+	local profile = ProgressionService.profile(player)
+	return if profile then profile.equipped.soldier else Soldier.DEFAULT
+end
+
+local function coloursFor(player: Player): SoldierService.Colours
+	local outfit = outfitFor(player)
+	return { shirt = rgb(outfit.colors.shirt), pants = rgb(outfit.colors.pants) }
+end
+
+-- The description a player spawns with (SpawnService).
+function CareerService.describe(player: Player): HumanoidDescription?
+	return SoldierService.describe(soldierFor(player), coloursFor(player))
+end
+
+-- Puts the player's current soldier on their live character, if any.
+local function refreshSoldier(player: Player)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	local ok, message = pcall(function()
+		humanoid:ApplyDescriptionAsync(CareerService.describe(player) :: HumanoidDescription)
+	end)
+	if not ok then
+		warn(`[CareerService] dressing {player.Name} as their soldier failed: {message}`)
+	elseif player.Character == character then
+		dressCharacter(player, character :: Model)
+	end
+end
+
+local function onEquipSoldier(player: Player, raw: unknown)
+	local look = Validate.equipSoldier(raw)
+	local remote = remotes.soldier
+	if not look or not remote or not allowed(soldierLimiter, player) then
+		return
+	end
+	local changed = false
+	local ok, message = ProgressionService.update(player, function(profile)
+		local updated = Career.equipSoldier(profile, look)
+		changed = updated ~= nil
+		return updated, if updated then nil else "unchanged"
+	end)
+	local saved = ok or message == "unchanged"
+	remote:FireClient(player, saved, if saved then nil else message)
+	SoldierService.showPreview(
+		player,
+		if saved then soldierFor(player) else Soldier.sanitize(look),
+		coloursFor(player)
+	)
+	if changed then
+		task.spawn(refreshSoldier, player)
+	end
+end
+
 local function onCharacterAdded(player: Player, character: Model)
+	SoldierService.harden(character)
 	-- The avatar's clothing and body colours can arrive after the character.
 	character.ChildAdded:Connect(function(child)
 		if isClothing(child) then
@@ -240,6 +303,8 @@ local function onPlayerRemoving(player: Player)
 	RateLimiter.forget(crateLimiter, key)
 	RateLimiter.forget(equipLimiter, key)
 	RateLimiter.forget(settingsLimiter, key)
+	RateLimiter.forget(soldierLimiter, key)
+	SoldierService.forget(player)
 end
 
 function CareerService.start()
@@ -250,12 +315,14 @@ function CareerService.start()
 	Remotes.event("OpenCrate").OnServerEvent:Connect(onOpenCrate)
 	Remotes.event("EquipCosmetic").OnServerEvent:Connect(onEquipCosmetic)
 	Remotes.event("SaveSettings").OnServerEvent:Connect(onSaveSettings)
+	remotes.soldier = Remotes.event("EquipSoldier")
+	Remotes.event("EquipSoldier").OnServerEvent:Connect(onEquipSoldier)
 	MarketplaceService.ProcessReceipt = processReceipt
 	-- The profile can load after the first spawn; dress again once it has.
 	ProgressionService.onLoaded(function(player)
 		publishCosmetics(player)
 		if player.Character then
-			dressCharacter(player, player.Character)
+			task.spawn(refreshSoldier, player) -- their saved soldier, not the default
 		end
 	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)

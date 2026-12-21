@@ -83,7 +83,7 @@ end)
 local function summary(result: Profile.Result, index: number): Profile.MatchSummary
 	return {
 		mode = "TeamDeathmatch",
-		map = "VessenQuay",
+		map = "ShahiChowk",
 		result = result,
 		score = 1000,
 		kills = 5,

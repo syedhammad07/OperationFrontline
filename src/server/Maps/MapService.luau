@@ -3,21 +3,31 @@
 -- geometry plus a "Spawns" folder of invisible parts tagged with a Team
 -- attribute ("Alpha", "Bravo", or none for free-for-all). The match service
 -- asks for the vote choices and loads the winner between matches.
--- A map with moving parts also registers a runner in RUNNERS, started after
--- it loads and expected to stop once the map is removed (Heliostat's mirrors).
+-- M7: every map can be played in the morning, at midday, at dusk or at night
+-- (TimeOfDay); lights tagged PropLight, and parts tagged LampGlow, are on only
+-- at dusk and at night. City maps (CityKit) add lit windows (WindowGlow, with
+-- DayColor and NightColor) and sign GUIs (SignGlow) to the same switch.
 
 local Lighting = game:GetService("Lighting")
+local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
-local Dunemark = require(script.Parent.Dunemark)
-local FrostlineYard = require(script.Parent.FrostlineYard)
-local Heliostat = require(script.Parent.Heliostat)
-local LanternRow = require(script.Parent.LanternRow)
+local BabAlNahas = require(script.Parent.BabAlNahas)
+local GirniLane = require(script.Parent.GirniLane)
+local IronLoop = require(script.Parent.IronLoop)
+local KhanAlHareer = require(script.Parent.KhanAlHareer)
+local KitsuneAlley = require(script.Parent.KitsuneAlley)
 local MapKit = require(script.Parent.MapKit)
-local Saltworks = require(script.Parent.Saltworks)
-local VessenQuay = require(script.Parent.VessenQuay)
+local MorroAzul = require(script.Parent.MorroAzul)
+local OldClockSquare = require(script.Parent.OldClockSquare)
+local PaseoAzul = require(script.Parent.PaseoAzul)
+local RueDesEscaliers = require(script.Parent.RueDesEscaliers)
+local ShahiChowk = require(script.Parent.ShahiChowk)
+local TimeOfDay = require(script.Parent.TimeOfDay)
 
 local MapService = {}
+
+MapKit.setPropSource(ServerStorage:FindFirstChild("Props"))
 
 export type MapModule = {
 	read id: string,
@@ -34,15 +44,25 @@ export type SpawnPoint = {
 local MAP_NAME = "Map"
 local SPAWNS_FOLDER = "Spawns"
 
-local MAPS: { MapModule } = { VessenQuay, Saltworks, Heliostat, FrostlineYard, LanternRow, Dunemark }
--- Maps with moving parts: started after the map loads, stop once it is removed.
-local RUNNERS: { [string]: (map: Model) -> () } = { [Heliostat.id] = Heliostat.run }
+local MAPS: { MapModule } = {
+	ShahiChowk,
+	MorroAzul,
+	KhanAlHareer,
+	GirniLane,
+	OldClockSquare,
+	IronLoop,
+	PaseoAzul,
+	KitsuneAlley,
+	BabAlNahas,
+	RueDesEscaliers,
+}
 local byId: { [string]: MapModule } = {}
 for _, map in MAPS do
 	byId[map.id] = map
 end
 
 local currentId: string? = nil
+local currentTime: TimeOfDay.Time? = nil
 local spawnCache: { SpawnPoint } = {}
 
 function MapService.ids(): { string }
@@ -60,6 +80,39 @@ end
 
 function MapService.current(): string?
 	return currentId
+end
+
+function MapService.currentTime(): TimeOfDay.Time?
+	return currentTime
+end
+
+-- The time a map looks its own best in (the one its lighting was tuned for).
+function MapService.nativeTime(id: string): TimeOfDay.Time
+	local map = byId[id]
+	return if map then TimeOfDay.nativeOf(map.lighting) else "Day"
+end
+
+local GLOW_ON = Enum.Material.Neon
+local GLOW_OFF = Enum.Material.Glass
+local SIGN_BRIGHTNESS = 1.4 -- a lit sign at night
+
+local function setLamps(model: Instance, on: boolean)
+	for _, descendant in model:GetDescendants() do
+		if descendant:GetAttribute("PropLight") == true and descendant:IsA("Light") then
+			descendant.Enabled = on
+		elseif descendant:GetAttribute("LampGlow") == true and descendant:IsA("BasePart") then
+			descendant.Material = if on then GLOW_ON else GLOW_OFF
+		elseif descendant:GetAttribute("WindowGlow") == true and descendant:IsA("BasePart") then
+			local color = descendant:GetAttribute(if on then "NightColor" else "DayColor")
+			descendant.Material = if on then GLOW_ON else GLOW_OFF
+			if typeof(color) == "Color3" then
+				descendant.Color = color
+			end
+		elseif descendant:GetAttribute("SignGlow") == true and descendant:IsA("SurfaceGui") then
+			descendant.LightInfluence = if on then 0 else 1
+			descendant.Brightness = if on then SIGN_BRIGHTNESS else 1
+		end
+	end
 end
 
 local function readSpawns(model: Model): { SpawnPoint }
@@ -149,8 +202,27 @@ local function applyLighting(settings: MapKit.Lighting)
 	end
 end
 
--- Replaces the current map. Returns false (keeping the old map) if building fails.
-function MapService.load(id: string): boolean
+local function light(map: MapModule, model: Instance, time: TimeOfDay.Time)
+	applyLighting(TimeOfDay.lighting(map.lighting, time))
+	setLamps(model, TimeOfDay.lampsOn(time))
+	model:SetAttribute("TimeOfDay", time)
+	currentTime = time
+end
+
+-- Changes the time of day on the loaded map, without rebuilding it.
+function MapService.relight(time: TimeOfDay.Time): boolean
+	local map = if currentId then byId[currentId] else nil
+	local model = Workspace:FindFirstChild(MAP_NAME)
+	if not map or not model then
+		return false
+	end
+	light(map, model, time)
+	return true
+end
+
+-- Replaces the current map, at `time` (default: the map's own time).
+-- Returns false (keeping the old map) if building fails.
+function MapService.load(id: string, time: TimeOfDay.Time?): boolean
 	local map = byId[id]
 	if not map then
 		warn(`[MapService] unknown map {id}`)
@@ -171,18 +243,9 @@ function MapService.load(id: string): boolean
 	model:SetAttribute("MapId", id)
 	model:SetAttribute("DisplayName", map.displayName)
 	model.Parent = Workspace
-	applyLighting(map.lighting)
 	currentId = id
+	light(map, model, time or TimeOfDay.nativeOf(map.lighting))
 	spawnCache = readSpawns(model)
-	local run = RUNNERS[id]
-	if run then
-		task.spawn(function()
-			local ran, problem = pcall(run, model)
-			if not ran then
-				warn(`[MapService] {id} stopped its moving parts: {problem}`)
-			end
-		end)
-	end
 	return true
 end
 
