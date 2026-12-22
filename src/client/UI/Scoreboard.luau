@@ -111,10 +111,11 @@ local function drawColumn(
 end
 
 local function redraw()
-	board:ClearAllChildren()
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 4)
-	corner.Parent = board
+	for _, child in board:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy() -- not the corner or the scale
+		end
+	end
 	local folder = match
 	local roster = folder and folder:FindFirstChild("Roster")
 	if not folder or not roster then
@@ -142,7 +143,7 @@ local function redraw()
 	end
 end
 
-local function setVisible(visible: boolean)
+function Scoreboard.setVisible(visible: boolean)
 	gui.Enabled = visible
 	if visible then
 		redraw()
@@ -156,14 +157,15 @@ function Scoreboard.start()
 	gui = UiKit.screen("Scoreboard", 20)
 	gui.Enabled = false
 	board = UiKit.panel(gui, "Board", UDim2.fromOffset(768, 360), UDim2.fromScale(0.5, 0.45))
+	UiKit.fit(board, 800, 400)
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if not processed and input.KeyCode == Enum.KeyCode.Tab then
-			setVisible(true)
+			Scoreboard.setVisible(true)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
 		if input.KeyCode == Enum.KeyCode.Tab then
-			setVisible(false)
+			Scoreboard.setVisible(false)
 		end
 	end)
 	task.spawn(function()

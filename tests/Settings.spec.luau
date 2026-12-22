@@ -33,6 +33,28 @@ T.describe("Settings", function()
 		T.equal(Settings.loudness(defaults, "weapons") > 0, true)
 	end)
 
+	T.it("starts in first person with the death replay on, and offers third person", function()
+		local defaults = Settings.default()
+		T.equal(defaults.view, "First")
+		T.equal(defaults.killcam, true)
+		local third = Settings.step(defaults, "view", 1)
+		T.equal(third.view, "Third")
+		T.equal(Settings.display(third, "view"), "Third person")
+		T.equal(Settings.clean({ view = "Overhead" }).view, "First")
+	end)
+
+	T.it("draws a moving, dark-edged crosshair that turns red on enemies unless told not to", function()
+		local defaults = Settings.default()
+		for _, key in { "crosshairOutline", "crosshairMotion", "crosshairEnemy" } do
+			T.equal((defaults :: any)[key], true)
+			T.equal((Settings.step(defaults, key, 1) :: any)[key], false)
+			T.equal((Settings.clean({ [key] = "no" }) :: any)[key], true)
+		end
+		local shaped = Settings.with(defaults, "crosshairStyle", "T")
+		T.equal(shaped.crosshairStyle, "T")
+		T.equal(Settings.display(shaped, "crosshairStyle"), "T shape")
+	end)
+
 	T.it("replaces bad fields with defaults and drops unknown keys", function()
 		local cleaned = Settings.clean({
 			master = "loud",

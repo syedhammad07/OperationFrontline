@@ -113,6 +113,9 @@ local function validateDamage(problems: { string }, damage: any)
 	checkRange(problems, "damage.falloffStart", damage.falloffStart, 0, 2000)
 	checkRange(problems, "damage.falloffEnd", damage.falloffEnd, 0, 4000)
 	checkRange(problems, "damage.headMultiplier", damage.headMultiplier, 1, 3)
+	if damage.stomachMultiplier ~= nil then
+		checkRange(problems, "damage.stomachMultiplier", damage.stomachMultiplier, 0.5, 1)
+	end
 	if isFiniteNumber(damage.minDamage) and isFiniteNumber(damage.maxDamage) then
 		if damage.minDamage > damage.maxDamage then
 			table.insert(problems, "damage.minDamage must not exceed damage.maxDamage")

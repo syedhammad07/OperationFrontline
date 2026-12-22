@@ -9,10 +9,14 @@
 --   * the galleries along both rows (height), up straight iron stairs;
 --   * the two ruelles (close), squeezed between garages in the middle, with
 --     yards to duck into; passages through the rows join them to the street.
+-- Each half of the street has an outdoor ice rink with market huts beside it,
+-- a snowed-in bus, and lit firs; the ruelles have painted garage walls.
 
 local CityKit = require(script.Parent.CityKit)
+local CityLandmarks = require(script.Parent.CityLandmarks)
 local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
+local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
 
 local RueDesEscaliers = {}
@@ -83,7 +87,8 @@ local PLATEAU: CityKit.Style = {
 	signs = SIGNS,
 	signColors = SIGN_COLORS,
 	awningColors = { Color3.fromRGB(150, 40, 40), Color3.fromRGB(30, 60, 50), Color3.fromRGB(40, 50, 80) },
-	awningChance = 0.4,
+	awningChance = 0, -- the galleries hang where awnings would
+	signHeight = 7.9, -- under them
 	awningDepth = 2.2,
 	parapet = Color3.fromRGB(120, 112, 104),
 	litChance = 0.6,
@@ -99,11 +104,25 @@ local BRICK: { CityRows.Wall } = {
 	{ color = Color3.fromRGB(170, 110, 80), material = Enum.Material.Brick },
 	{ color = Color3.fromRGB(110, 96, 86), material = Enum.Material.Brick },
 	{ color = Color3.fromRGB(196, 186, 170), material = Enum.Material.Limestone },
+	-- The Plateau's painted fronts.
+	{ color = Color3.fromRGB(74, 112, 136), material = Enum.Material.Brick },
+	{ color = Color3.fromRGB(196, 152, 72), material = Enum.Material.Brick },
+	{ color = Color3.fromRGB(92, 124, 96), material = Enum.Material.Brick },
+	{ color = Color3.fromRGB(176, 108, 112), material = Enum.Material.Brick },
+}
+local TRIMS = {
+	Color3.fromRGB(36, 74, 92),
+	Color3.fromRGB(140, 44, 48),
+	Color3.fromRGB(44, 86, 66),
+	Color3.fromRGB(206, 164, 80),
+	Color3.fromRGB(88, 60, 104),
 }
 
 local IRON = Color3.fromRGB(34, 36, 40)
-local SNOW = Color3.fromRGB(236, 240, 246)
+local SNOW = Color3.fromRGB(206, 214, 226) -- any paler and it glares by day
 local STONE = Color3.fromRGB(150, 150, 146)
+local FIR = Color3.fromRGB(44, 82, 62)
+local STM_BLUE = Color3.fromRGB(30, 110, 180)
 local WOOD = Color3.fromRGB(120, 100, 80)
 
 local function span(a: number, b: number): (number, number)
@@ -156,14 +175,27 @@ local function ground(map: Instance)
 		Enum.Material.Asphalt
 	)
 	for _, sx in { -1, 1 } do
-		for _, x in { 108, 76, 30 } do
-			MapKit.cover(map, "SnowBank", Vector3.new(sx * x, 0.1, 0), Vector3.new(7, 1.8, 3), SNOW, 0).Material =
-				Enum.Material.Snow
+		for _, sz in { -1, 1 } do
+			CityLandmarks.snowBank(map, Vector3.new(sx * 105, 0.1, sz * 16.5), 9, 4, 2.6)
+			CityLandmarks.snowBank(map, Vector3.new(sx * 50, 0.1, sz * 16.8), 8, 3.6, 2.4)
 		end
 	end
 end
 
 -- The rows ---------------------------------------------------------------------------
+
+-- Upstairs the open houses let out onto the gallery.
+local GALLERY_DOORS: { Houses.FloorKind } = { "Door", "Door" }
+
+-- Snow, a painted cornice and sometimes a mansard or a turret on each house.
+-- `out` is the way its front looks along z; plain backs get the snow only.
+local function tops(map: Instance, out: number, plain: boolean): (Vector2, Vector2, number, number) -> ()
+	return function(min, max, top, seed)
+		local rand = CityKit.random(seed)
+		local kind = if plain then 0 else rand(0, 2)
+		CityLandmarks.houseTop(map, min, max, top, out, CityKit.pick(rand, TRIMS), kind)
+	end
+end
 
 local function rows(map: Instance)
 	for index, sz in { -1, 1 } do
@@ -185,6 +217,11 @@ local function rows(map: Instance)
 			seed = 800 + index * 10,
 			style = PLATEAU,
 			walls = BRICK,
+			onBlock = tops(map, -sz, false),
+			houses = {
+				{ from = -48, to = -22, front = GALLERY_DOORS, plan = if sz > 0 then "Store" else "Cafe" },
+			},
+			turned = sz < 0,
 		}, { { -PASSAGE[2], -PASSAGE[1] } })
 		-- The next street's backs across the ruelle.
 		CityRows.mirrored(map, {
@@ -199,7 +236,26 @@ local function rows(map: Instance)
 			seed = 820 + index * 10,
 			style = BACK,
 			walls = BRICK,
+			onBlock = tops(map, -sz, true),
+			houses = {
+				{ from = -44, to = -18, cellar = "Side", plan = if sz > 0 then "Hall" else "Shop" },
+			},
 		})
+		for _, sx in { -1, 1 } do
+			local x0, x1 = span(sx * 22, sx * 48)
+			local roof = 2 * PLATEAU.floorHeight + 1.4
+			CityLandmarks.houseTop(
+				map,
+				Vector2.new(x0, b.row[1]),
+				Vector2.new(x1, b.row[2]),
+				roof,
+				-sz,
+				TRIMS[if sz > 0 then 1 else 2],
+				1
+			)
+		end
+		local cellarZ = (b.back[1] + b.back[2]) / 2
+		Houses.tunnel(map, { Vector2.new(-18, cellarZ), Vector2.new(18, cellarZ) })
 	end
 end
 
@@ -267,6 +323,23 @@ local function galleries(map: Instance)
 	end
 end
 
+local MURALS: { { Color3 } } = {
+	{
+		Color3.fromRGB(28, 58, 92),
+		Color3.fromRGB(250, 196, 80),
+		Color3.fromRGB(226, 88, 72),
+		Color3.fromRGB(84, 168, 164),
+		Color3.fromRGB(240, 226, 200),
+	},
+	{
+		Color3.fromRGB(240, 150, 110),
+		Color3.fromRGB(250, 236, 190),
+		Color3.fromRGB(110, 74, 130),
+		Color3.fromRGB(60, 120, 150),
+		Color3.fromRGB(44, 62, 88),
+	},
+}
+
 -- The ruelles: fences, gates, sheds, and garages either side of the middle.
 local function ruelles(map: Instance)
 	local rand = CityKit.random(840)
@@ -292,6 +365,19 @@ local function ruelles(map: Instance)
 				SNOW,
 				Enum.Material.Snow
 			)
+		end
+		-- Each garage wall that looks down a yard or lane is painted.
+		for index, band in { b.yard, b.backYard } do
+			for _, sx in { -1, 1 } do
+				local wall = Vector3.new(sx * GARAGE_X, 4.6, (band[1] + band[2]) / 2)
+				CityLandmarks.mural(
+					map,
+					face(wall, Vector3.new(sx, 0, 0)),
+					Vector2.new(5.6, 7.6),
+					MURALS[index],
+					CityKit.random(880 + index)
+				)
+			end
 		end
 		-- Firewood stacked against one garage: cover in the middle of the lane.
 		local woodZ = edge + sz * 1.6
@@ -364,6 +450,15 @@ local function ruelles(map: Instance)
 			local rx0, rx1 = span(sx * GARAGE_X, sx * EDGE_X)
 			CityRows.wires(map, rx0, rx1, b.ruelle[1], b.ruelle[2], 0, 850 + sx + sz * 3)
 			MapKit.lamp(map, Vector3.new(sx * 50, 0, b.ruelle[1] + 0.8), Color3.fromRGB(255, 200, 140), 9, 24)
+			-- Washing out over the yards, whatever the weather.
+			for _, x in { 34, 82, 100 } do
+				CityProps.laundry(
+					map,
+					Vector3.new(sx * x, 13, b.yard[if sz > 0 then 1 else 2]),
+					Vector3.new(sx * x, 12, b.backYard[if sz > 0 then 1 else 2]),
+					CityKit.random(890 + x)
+				)
+			end
 			MapKit.prop(
 				map,
 				"OilBarrel",
@@ -470,46 +565,105 @@ end
 
 -- The street -------------------------------------------------------------------------
 
+local HUTS: { { text: CityKit.SignText, colors: CityKit.SignColors } } = {
+	{ text = { text = "CHOCOLAT CHAUD" }, colors = SIGN_COLORS[2] },
+	{ text = { text = "QUEUES DE CASTOR" }, colors = SIGN_COLORS[4] },
+}
+
 local function street(map: Instance)
-	local rand = CityKit.random(870)
+	local kerb = STREET - GALLERY.depth
 	for _, sx in { -1, 1 } do
+		-- The rink, with a lane down each side of it.
+		local x0, x1 = span(sx * 44, sx * 78)
+		CityLandmarks.rink(map, Vector2.new(x0, -6.5), Vector2.new(x1, 6.5), 0.1, CityKit.random(871))
+		-- A bus the snow has stopped, across the view from the end of the street.
+		CityLandmarks.bus(map, Vector3.new(sx * 99, 0.1, 0), -sx, STM_BLUE, "55 PLATEAU")
+		-- Market huts and firs in front of the church.
+		for index, sz in { -1, 1 } do
+			local hut = HUTS[index]
+			CityLandmarks.hut(map, Vector3.new(sx * 36, 0.1, sz * 5), -sx, hut.text, hut.colors)
+			CityLandmarks.fir(
+				map,
+				Vector3.new(sx * 21, 0.1, sz * 11),
+				17,
+				FIR,
+				{ snow = true, lights = CityKit.random(872 + sz) }
+			)
+			CityLandmarks.fir(map, Vector3.new(sx * 113, 0.1, sz * 12), 13, FIR, { snow = true })
+		end
 		-- Snowed-in cars along the kerbs, gaps for the stairs.
-		MapKit.car(
-			map,
-			if sx < 0 then "CarArti" else "CarGordw",
-			Vector3.new(sx * 60, 0.1, -STREET + GALLERY.depth + 4.4),
-			90
-		)
-		MapKit.car(
-			map,
-			if sx < 0 then "CarGordw" else "CarArti",
-			Vector3.new(sx * 72, 0.1, STREET - GALLERY.depth - 4.8),
-			90
-		)
+		MapKit.car(map, if sx < 0 then "CarArti" else "CarGordw", Vector3.new(sx * 60, 0.1, -kerb + 3.4), 90)
+		MapKit.car(map, if sx < 0 then "CarGordw" else "CarArti", Vector3.new(sx * 72, 0.1, kerb - 3.6), 90)
 		for _, sz in { -1, 1 } do
 			for _, x in { 112, 70, 24 } do
 				MapKit.lamp(
 					map,
-					Vector3.new(sx * x, 0.1, sz * (STREET - GALLERY.depth - 0.6)),
+					Vector3.new(sx * x, 0.1, sz * (kerb - 0.6)),
 					Color3.fromRGB(255, 206, 150),
 					11,
 					30
 				)
 			end
 		end
-		-- Bare trees on the pavement.
-		for _, x in { 108, 46 } do
-			CityProps.tree(
-				map,
-				Vector3.new(sx * x, 0.1, -STREET + GALLERY.depth + 1.2),
-				12,
-				5,
-				rand,
-				Color3.fromRGB(96, 84, 76)
-			)
-		end
 	end
 	MapKit.weather(map, "Snow", Vector3.new(0, 70, 0), Vector2.new(2 * HALF_X, 2 * HALF_Z))
+end
+
+-- The cross streets at both ends, where the teams start: a metro kiosk, firs,
+-- snow ploughed into banks and hoardings with posters to leave by.
+local function ends(map: Instance)
+	for _, sx in { -1, 1 } do
+		local x = sx * 129
+		-- The way down to the metro, shut for the storm.
+		MapKit.box(
+			map,
+			"MetroKiosk",
+			Vector3.new(x - 4, 0, -5),
+			Vector3.new(x + 4, 8, 5),
+			Color3.fromRGB(70, 92, 108),
+			Enum.Material.Glass
+		)
+		CityKit.detail(
+			map,
+			"MetroRoof",
+			Vector3.new(9.4, 0.9, 11.4),
+			CFrame.new(x, 8.4, 0),
+			Color3.fromRGB(44, 48, 54),
+			Enum.Material.Metal
+		)
+		CityKit.detail(
+			map,
+			"MetroSnow",
+			Vector3.new(9, 0.5, 11),
+			CFrame.new(x, 9.1, 0),
+			SNOW,
+			Enum.Material.Snow
+		)
+		local front = Vector3.new(x - sx * 4.2, 6.6, 0)
+		CityKit.sign(
+			map,
+			face(front, Vector3.new(-sx, 0, 0)),
+			Vector2.new(8, 1.8),
+			{ text = "MÉTRO" },
+			{ bg = STM_BLUE, fg = Color3.fromRGB(255, 255, 255) },
+			Enum.Font.GothamBold
+		)
+		for _, sz in { -1, 1 } do
+			-- Hides the start from the upstairs windows far down the street.
+			CityLandmarks.hoarding(map, Vector3.new(sx * 119.5, 0, sz * 19), 8, TRIMS)
+			CityLandmarks.fir(map, Vector3.new(sx * 134, 0, sz * 12), 15, FIR, { snow = true })
+			CityLandmarks.fir(map, Vector3.new(sx * 121, 0, sz * 41), 19, FIR, {
+				snow = true,
+				lights = CityKit.random(876 + sz),
+			})
+			CityLandmarks.fir(map, Vector3.new(sx * 135, 0, sz * 46), 13, FIR, { snow = true })
+			CityLandmarks.snowBank(map, Vector3.new(sx * 128, 0, sz * 36), 12, 6, 4.4)
+			CityLandmarks.snowBank(map, Vector3.new(sx * 136, 0, sz * 76), 14, 5, 3.4, true)
+			CityLandmarks.snowBank(map, Vector3.new(sx * 120, 0, sz * 76), 8, 4, 2.6, true)
+			MapKit.car(map, if sz < 0 then "CarArti" else "CarGordw", Vector3.new(sx * 134.5, 0, sz * 57), 0)
+			MapKit.lamp(map, Vector3.new(sx * 118, 0, sz * 56), Color3.fromRGB(255, 206, 150), 11, 30)
+		end
+	end
 end
 
 local function skyline(map: Instance)
@@ -528,12 +682,13 @@ function RueDesEscaliers.build(map: Model)
 	ruelles(map)
 	church(map)
 	street(map)
+	ends(map)
 	skyline(map)
 	CityRows.spawns(map, SPAWN_X, 0, { -88, -64, -24, 24, 64, 88 })
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 100)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), SNOW, Enum.Material.Snow)
-	MapKit.menuShot(map, 1, Vector3.new(-90, 8, 0), Vector3.new(0, 30, 0))
-	MapKit.menuShot(map, 2, Vector3.new(-80, 14, 21), Vector3.new(-30, 10, 14))
+	MapKit.menuShot(map, 1, Vector3.new(-83, 9, 10), Vector3.new(-10, 15, -4))
+	MapKit.menuShot(map, 2, Vector3.new(-82, 18, 9), Vector3.new(-32, 9, 2))
 	MapKit.menuShot(map, 3, Vector3.new(-104, 6, 53), Vector3.new(-40, 6, 53))
 end
 

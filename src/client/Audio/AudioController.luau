@@ -4,13 +4,16 @@
 -- (3D, fading with distance). A cap on voices keeps a firefight from
 -- stacking hundreds of sounds. Also runs footsteps (by distance walked and
 -- floor material, for the local player and anyone within earshot) and
--- landings. Grey box: the sources are placeholders (see SoundBank).
+-- landings. Recordings are loaded before the first match; one that cannot
+-- load is swapped for a bundled sound (SoundBank.backup).
 
+local ContentProvider = game:GetService("ContentProvider")
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local MovementController = require(script.Parent.Parent.Movement.MovementController)
@@ -23,10 +26,11 @@ type Category = SettingsModule.Category
 local AudioController = {}
 
 local LIFETIME_SECONDS = 3 -- backstop: a voice is normally freed when its sound ends
-local MAX_VOICES = 32
+local FADE_SECONDS = 0.18
+local MAX_VOICES = 56
 -- World sounds (impacts, others' footsteps and shots) stop here, leaving the
 -- rest of the voices for the player's own shots and hit confirms.
-local WORLD_VOICES = 24
+local WORLD_VOICES = 36
 local EARSHOT = 90 -- studs: other people's footsteps beyond this are skipped
 local STEP_SCAN_SECONDS = 0.1
 local ROLL_OFF_MAX = 700
@@ -36,6 +40,7 @@ type Walker = { last: Vector3, travelled: number }
 
 local player = Players.LocalPlayer
 local voices = 0
+local failed: { [string]: boolean } = {} -- recordings that could not load
 local walkers: { [Model]: Walker } = {}
 local own = { travelled = 0, lastFallSpeed = 0 }
 
@@ -46,7 +51,8 @@ end
 
 -- `position` nil = the local player's own sound (flat, high priority).
 -- `category` picks the volume setting it follows (M6 Settings).
-local function playLayer(layer: SoundBank.Layer, position: Vector3?, category: Category)
+local function playLayer(wanted: SoundBank.Layer, position: Vector3?, category: Category)
+	local layer = if failed[wanted.source] then SoundBank.backup(wanted) else wanted
 	local limit = if position then WORLD_VOICES else MAX_VOICES
 	local loudness = SettingsClient.loudness(category)
 	if voices >= limit or loudness <= 0 then
@@ -57,6 +63,11 @@ local function playLayer(layer: SoundBank.Layer, position: Vector3?, category: C
 	sound.SoundId = layer.source
 	sound.Volume = layer.volume * loudness
 	sound.PlaybackSpeed = layer.speed
+	if layer.muffle then
+		local muffle = Instance.new("EqualizerSoundEffect")
+		muffle.LowGain, muffle.MidGain, muffle.HighGain = 0, -layer.muffle / 3, -layer.muffle
+		muffle.Parent = sound
+	end
 	local holder: Instance = sound
 	if position then
 		local attachment = Instance.new("Attachment")
@@ -84,7 +95,20 @@ local function playLayer(layer: SoundBank.Layer, position: Vector3?, category: C
 		holder:Destroy()
 	end)
 	holder.Destroying:Once(release)
+	if layer.start then
+		sound.TimePosition = layer.start
+	end
 	sound:Play()
+	local length = layer.length
+	if length then
+		-- Cut long recordings short with a fade, so automatic fire stays clean.
+		task.delay(length / layer.speed, function()
+			if not released then
+				TweenService:Create(sound, TweenInfo.new(FADE_SECONDS), { Volume = 0 }):Play()
+				Debris:AddItem(holder, FADE_SECONDS)
+			end
+		end)
+	end
 	Debris:AddItem(holder, LIFETIME_SECONDS)
 end
 
@@ -108,9 +132,31 @@ function AudioController.impact(material: Enum.Material, position: Vector3, onCh
 	playLayer(SoundBank.impact(material.Name, onCharacter), position, "effects")
 end
 
+-- The player's own hands: reload steps, the pump, drawing, a dry trigger.
+function AudioController.handling(kind: SoundBank.HandlingKind, class: string)
+	playLayer(SoundBank.handling(kind, class), nil, "weapons")
+end
+
+function AudioController.glass(position: Vector3)
+	playLayer(SoundBank.glass(), position, "effects")
+end
+
+function AudioController.whiz(position: Vector3)
+	playLayer(SoundBank.whiz(), position, "effects")
+end
+
 function AudioController.hit(kind: SoundBank.HitKind)
 	local settings = SettingsClient.get()
 	playLayer(SoundBank.hit(kind, settings.hitSound, settings.killSound), nil, "interface")
+end
+
+local LEVEL_NOTE_SECONDS = 0.13 -- between the notes
+
+-- A rising three-note call.
+function AudioController.levelUp()
+	for index, note in SoundBank.levelUp() do
+		task.delay(LEVEL_NOTE_SECONDS * (index - 1), playLayer, note, nil, "interface")
+	end
 end
 
 function AudioController.ui(kind: SoundBank.UiKind)
@@ -229,7 +275,27 @@ local function othersFootsteps()
 	end
 end
 
+-- Fetches every recording once, noting any that Roblox refuses to serve.
+local function preload()
+	local sounds: { Instance } = {}
+	for _, id in SoundBank.recordingIds() do
+		local sound = Instance.new("Sound")
+		sound.SoundId = id
+		table.insert(sounds, sound)
+	end
+	ContentProvider:PreloadAsync(sounds, function(id: string, status: Enum.AssetFetchStatus)
+		if status ~= Enum.AssetFetchStatus.Success then
+			failed[id] = true
+			warn(`[AudioController] {id} did not load ({status.Name}); using a bundled sound`)
+		end
+	end)
+	for _, sound in sounds do
+		sound:Destroy()
+	end
+end
+
 function AudioController.start()
+	task.spawn(preload)
 	RunService.RenderStepped:Connect(ownFootsteps)
 	task.spawn(function()
 		while true do

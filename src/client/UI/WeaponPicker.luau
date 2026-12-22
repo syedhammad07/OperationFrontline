@@ -36,6 +36,9 @@ local SLOT_ROW = 32
 local PANEL_SIZE = Vector2.new(830, 580)
 local PANEL_TOP = 76 -- just under the score bar
 local COUNTDOWN_CLEARANCE = 110 -- the respawn countdown and save banner below
+local SMALL_SCREEN = 560 -- shorter than this, the panel takes the whole height and scrolls
+local SMALL_MARGIN = 6
+local LEAST_SCALE = 0.7 -- below this the text is too small to read
 
 type Row = { button: TextButton, id: string, slot: string, name: string }
 
@@ -230,8 +233,9 @@ local function onRowClicked(row: Row, chooseRemote: RemoteEvent)
 	end
 end
 
--- Shrinks the panel on short or narrow screens so the respawn countdown low
--- on the screen (MatchHud) stays visible below it.
+-- Fits the panel to the screen's width, leaving room below for the respawn
+-- countdown (MatchHud). What does not fit in the height scrolls: shrinking it
+-- all to fit made the text about 6 pixels tall on a phone (B-26).
 local function fitToScreen(panel: Frame)
 	local scale = Instance.new("UIScale")
 	scale.Parent = panel
@@ -241,9 +245,14 @@ local function fitToScreen(panel: Frame)
 			return
 		end
 		local view = camera.ViewportSize
-		local tall = (view.Y - PANEL_TOP - COUNTDOWN_CLEARANCE) / PANEL_SIZE.Y
-		local wide = (view.X - 32) / PANEL_SIZE.X
-		scale.Scale = math.clamp(math.min(tall, wide), 0.5, 1)
+		local small = view.Y < SMALL_SCREEN
+		local top = if small then SMALL_MARGIN else PANEL_TOP
+		local room = view.Y - top - (if small then SMALL_MARGIN else COUNTDOWN_CLEARANCE)
+		local wide = math.min(1, (view.X - 32) / PANEL_SIZE.X)
+		-- As large as the width allows, but no taller than needed to show it all.
+		scale.Scale = math.clamp(math.min(wide, math.max(room / PANEL_SIZE.Y, LEAST_SCALE)), 0.4, 1)
+		panel.Position = UDim2.new(0.5, 0, 0, top)
+		panel.Size = UDim2.fromOffset(PANEL_SIZE.X, math.min(PANEL_SIZE.Y, room / scale.Scale))
 	end
 	update()
 	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(update)
@@ -259,7 +268,7 @@ local function heading(parent: Instance, text: string, order: number)
 	label.LayoutOrder = order
 end
 
-local function buildList(panel: Frame)
+local function buildList(panel: Instance)
 	local list = Instance.new("ScrollingFrame")
 	list.Name = "Weapons"
 	list.Size = UDim2.fromOffset(LIST_WIDTH, 440)
@@ -297,7 +306,7 @@ local function buildList(panel: Frame)
 	end
 end
 
-local function buildAttachments(panel: Frame)
+local function buildAttachments(panel: Instance)
 	local x = 16 + LIST_WIDTH + 16
 	local title =
 		UiKit.text(panel, "AttachmentsTitle", UDim2.fromOffset(COLUMN_WIDTH, 24), UDim2.fromOffset(x, 40), 16)
@@ -315,7 +324,7 @@ local function buildAttachments(panel: Frame)
 	)
 	tabButton.TextSize = 14
 	levelLine =
-		UiKit.text(panel, "WeaponLevel", UDim2.fromOffset(COLUMN_WIDTH, 20), UDim2.fromOffset(x, 100), 13)
+		UiKit.text(panel, "WeaponLevel", UDim2.fromOffset(COLUMN_WIDTH, 20), UDim2.fromOffset(x, 100), 14)
 	for index, slot in Attachments.SLOTS do
 		local button = UiKit.button(
 			panel,
@@ -335,7 +344,7 @@ local function buildAttachments(panel: Frame)
 		"AttachmentNote",
 		UDim2.fromOffset(COLUMN_WIDTH, 44),
 		UDim2.fromOffset(x, 92 + (#Attachments.SLOTS + 1) * SLOT_ROW),
-		11
+		13
 	)
 	note.TextWrapped = true
 	note.Text =
@@ -353,21 +362,41 @@ function WeaponPicker.start()
 		Vector2.new(0.5, 0)
 	)
 	fitToScreen(panel)
+	local page = Instance.new("ScrollingFrame")
+	page.Name = "Page"
+	page.BackgroundTransparency = 1
+	page.BorderSizePixel = 0
+	page.Position = UDim2.fromOffset(0, 40)
+	page.Size = UDim2.new(1, 0, 1, -40)
+	page.CanvasSize = UDim2.fromOffset(0, PANEL_SIZE.Y - 40)
+	page.ScrollBarThickness = 6
+	page.ScrollingDirection = Enum.ScrollingDirection.Y
+	page.Parent = panel
+	local content = Instance.new("Frame") -- keeps the panel's own coordinates
+	content.Name = "Content"
+	content.BackgroundTransparency = 1
+	content.Position = UDim2.fromOffset(0, -40)
+	content.Size = UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y)
+	content.Parent = page
+	local close = UiKit.button(panel, "Close", UDim2.fromOffset(110, 30), UDim2.new(1, -122, 0, 6), function()
+		setOpen(false)
+	end)
+	close.Text = "◀ BACK"
 	local title = UiKit.text(panel, "Title", UDim2.fromOffset(400, 28), UDim2.fromOffset(16, 8), 20)
 	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = '<b>LOADOUT</b>  <font color="#a0a09b">(next spawn · B to close)</font>'
-	headerLine = UiKit.text(panel, "Header", UDim2.fromOffset(400, 28), UDim2.new(1, -416, 0, 8), 16)
+	title.Text = '<b>LOADOUT</b>  <font color="#a0a09b">(from your next spawn)</font>'
+	headerLine = UiKit.text(panel, "Header", UDim2.fromOffset(330, 28), UDim2.new(1, -464, 0, 8), 16)
 	headerLine.TextXAlignment = Enum.TextXAlignment.Right
 	local listTitle =
-		UiKit.text(panel, "ListTitle", UDim2.fromOffset(LIST_WIDTH, 22), UDim2.fromOffset(16, 40), 13)
+		UiKit.text(content, "ListTitle", UDim2.fromOffset(LIST_WIDTH, 22), UDim2.fromOffset(16, 40), 14)
 	listTitle.TextXAlignment = Enum.TextXAlignment.Left
-	listTitle.Text = '<font color="#a0a09b">A new gun every level to 19, or unlock early with Merits.</font>'
+	listTitle.Text = '<font color="#a0a09b">A new gun every level, or early with Merits.</font>'
 	attachmentRemote = Remotes.event("ChooseAttachments")
 	unlockRemote = Remotes.event("UnlockWeapon")
-	buildList(panel)
-	buildAttachments(panel)
-	CareerPanel.build(panel, UDim2.fromOffset(16 + LIST_WIDTH + 16 + COLUMN_WIDTH + 16, 40), editingId)
-	statLine = UiKit.text(panel, "Stats", UDim2.new(1, -32, 0, 36), UDim2.new(0, 16, 1, -46), 13)
+	buildList(content)
+	buildAttachments(content)
+	CareerPanel.build(content, UDim2.fromOffset(16 + LIST_WIDTH + 16 + COLUMN_WIDTH + 16, 40), editingId)
+	statLine = UiKit.text(content, "Stats", UDim2.new(1, -32, 0, 36), UDim2.new(0, 16, 1, -46), 15)
 	statLine.TextWrapped = true
 	unlockRemote.OnClientEvent:Connect(function(weaponId: unknown, ok: unknown, message: unknown)
 		local config = if typeof(weaponId) == "string" then Registry.get(weaponId) else nil
@@ -396,19 +425,10 @@ function WeaponPicker.start()
 			setOpen(not gui.Enabled)
 		end
 	end)
-	local function watch(character: Model)
+	-- Closed on spawning; Killcam opens it after a death.
+	player.CharacterAdded:Connect(function()
 		setOpen(false)
-		local humanoid = character:WaitForChild("Humanoid", 10)
-		if humanoid and humanoid:IsA("Humanoid") then
-			humanoid.Died:Connect(function()
-				setOpen(true)
-			end)
-		end
-	end
-	if player.Character then
-		task.spawn(watch, player.Character)
-	end
-	player.CharacterAdded:Connect(watch)
+	end)
 end
 
 return WeaponPicker

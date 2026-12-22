@@ -30,7 +30,8 @@ local ROWS: { Row } = {
 }
 local ROW_HEIGHT = 58
 local SEND_DELAY = 0.35 -- seconds after the last click before the look is sent
-local TURN_SPEED = 0.35 -- radians per second
+local SWAY_SPEED = 0.6 -- radians per second
+local SWAY = math.rad(50) -- how far the soldier turns either way from facing you
 local PREVIEW_FOLDER = "SoldierPreviews"
 local HEAD_WAIT = 10 -- seconds to wait for a preview's head to replicate
 local LATE_CHILD_DELAY = 0.2 -- seconds to gather late children before re-showing
@@ -45,6 +46,7 @@ local statusLabel: TextLabel
 local world: WorldModel
 local shown: Model? = nil
 local turn = 0
+local clock = 0
 local rowViews: { [string]: RowView } = {}
 
 local function choicesFor(slot: Soldier.Slot): { Soldier.Option }
@@ -311,7 +313,8 @@ function SoldierPanel.build(parent: Frame)
 			remote:FireServer(draft)
 		end
 		if parent.Visible then
-			turn = (turn + dt * TURN_SPEED) % (2 * math.pi)
+			clock += dt
+			turn = math.pi + math.sin(clock * SWAY_SPEED) * SWAY
 			placeCamera(camera)
 		end
 	end)

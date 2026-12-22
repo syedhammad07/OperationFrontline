@@ -21,6 +21,7 @@ local gui: ScreenGui
 local holder: Frame
 local detail: TextLabel
 local shownAt = 0
+local last: string? = nil -- this death in one line, for the lobby
 
 local function onKillFeed(
 	killerName: unknown,
@@ -55,6 +56,7 @@ local function onKillFeed(
 		UiKit.escape(if weapon then weapon.displayName else "Unknown"),
 		if headshot == true then "  ·  <b>HEADSHOT</b>" else ""
 	)
+	last = `Killed by <b>{UiKit.escape(killerName)}</b>  ·  {detail.Text}`
 	gui.Enabled = true
 	shownAt = os.clock()
 	local mine = shownAt
@@ -65,11 +67,22 @@ local function onKillFeed(
 	end)
 end
 
+-- Who ended the last life, in one line, until the next one starts.
+function KilledBy.last(): string?
+	return last
+end
+
+-- Makes room for the lobby.
+function KilledBy.hide()
+	gui.Enabled = false
+end
+
 function KilledBy.start()
 	gui = UiKit.screen("KilledBy", 30)
 	gui.Enabled = false
 	local panel =
 		UiKit.panel(gui, "Panel", UDim2.fromOffset(380, 150), UDim2.new(0, 32, 0.5, 0), Vector2.new(0, 0.5))
+	UiKit.fit(panel, 900, 480)
 	local header = UiKit.text(
 		panel,
 		"Header",
@@ -99,6 +112,7 @@ function KilledBy.start()
 	-- Gone once the player is back in.
 	player.CharacterAdded:Connect(function()
 		gui.Enabled = false
+		last = nil
 	end)
 end
 

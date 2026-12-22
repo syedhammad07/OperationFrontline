@@ -12,6 +12,7 @@ A modern military multiplayer FPS for Roblox.
 - Milestone 5 status (progression and customisation): [docs/M5_STATUS.md](docs/M5_STATUS.md)
 - Milestone 6 status (home screen, settings, maps, look): [docs/M6_STATUS.md](docs/M6_STATUS.md)
 - Milestone 7 status (soldiers, time of day, props): [docs/M7_STATUS.md](docs/M7_STATUS.md)
+- Latest audit (6.5/10): [docs/AUDIT_2026-12-22_v2.md](docs/AUDIT_2026-12-22_v2.md)
 - Known issues: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)
 
 ## Controls
@@ -25,18 +26,26 @@ A modern military multiplayer FPS for Roblox.
 | Fire / aim down sights | Left / right mouse | R2 / L2 |
 | Reload / fire mode | R / V | X / D-pad up |
 | Scoreboard (hold) | Tab | — |
-| Choose weapons and attachments for next spawn | B (also opens on death) | — |
+| Choose weapons and attachments for next spawn | B (or LOADOUT in the lobby) | — |
 | Menu (settings, customise, pause) | M | — |
 | Roblox menu (frees the mouse) | Esc | Start |
 
 ## Two ways to play in Studio
 
-- **Match (default):** you join on the home screen; press PLAY to spawn into Team Deathmatch on one of the ten maps below, with bots filling empty slots. Progress and settings save only in a published place with Studio API access turned on; otherwise a red banner says it isn't saving.
+- **Match (default):** you join on the home screen; press DEPLOY to spawn into a match on one of the twelve maps below, with bots filling empty slots. Progress and settings save only in a published place with Studio API access turned on; otherwise a red banner says it isn't saving.
 - **Test range:** set the Workspace attribute `OF_TestRange` to `true` before pressing Play. You get the M1/M2 range with practice dummies and no match.
+
+## Modes, bots and rewards
+
+- **Modes:** Team Deathmatch (first to 75, 6v6), Free For All (first to 25, 10 players), Domination (hold zones A, B and C, first to 150, 6v6) and Capture the Flag (first to 5, 6v6). The vote after each match offers a map, a time of day and a mode together.
+- **Bots** have three skill levels, mixed by the players' level and eased or stepped up with the score (`src/shared/Match/BotSkill.luau`).
+- **Lobby:** you start there, and go back to it after every death (once the replay ends) and at every new match. Change guns or your soldier, then press DEPLOY. Each team starts on its own side of the map.
+- **Daily missions:** three a day plus a first-win bonus, paid in Merits (`src/shared/Progression/Missions.luau`). Standing still earns nothing.
+- **Phones and tablets** get on-screen buttons for everything (`src/client/UI/TouchControls.luau`).
 
 ## Maps
 
-Ten maps, each set in a real city's streets with an original 6v6 layout (design: [docs/CITY_MAPS_DESIGN.md](docs/CITY_MAPS_DESIGN.md)).
+Twelve maps, each set in a real city's streets with an original 6v6 layout (design: [docs/CITY_MAPS_DESIGN.md](docs/CITY_MAPS_DESIGN.md)).
 
 | Map | City | Setting |
 |---|---|---|
@@ -50,8 +59,16 @@ Ten maps, each set in a real city's streets with an original 6v6 layout (design:
 | Kitsune Alley | Tokyo | Lantern-lit bar alleys, a rail viaduct and a neon crossing, at night |
 | Bab al-Nahas | Cairo | Lanes under wooden lattice bays, a market gate with minarets, a courtyard house, at midday |
 | Rue des Escaliers | Montreal | Brick terraces with iron outdoor stairs, snowy back lanes and a church, at a snowy dusk |
+| Canal Dorato | Venice | A great canal with a covered bridge, a fish market, side canals and a campo under a bell tower, at dusk |
+| Jade Harbour | Hong Kong | A tram street under bamboo scaffolds, a wet market, a neon night market and the harbour promenade, at night |
+
+Each map has 4 to 8 buildings you can go into, with furniture, an upstairs and windows you can shoot through and break, in five floor plans. Most have roof terraces, and all but Morro Azul have two cellars joined by a tunnel.
 
 Every map can come up in the morning, at midday, at dusk or at night: the map vote offers a map and a time together. Street lights and lamps switch on at dusk and night. Players build their soldier (man or woman, face, skin, hair, facial hair, expression) on the home screen's SOLDIER page.
+
+## View and death replay
+
+Settings > Display has a first-person / third-person **view** choice (aiming down sights always goes to first person) and a **death replay** switch. After a death you see the last seconds from behind your killer; Space, A or a tap skips it.
 
 ## Layout
 

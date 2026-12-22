@@ -16,6 +16,7 @@
 local CityKit = require(script.Parent.CityKit)
 local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
+local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
 
 local GirniLane = {}
@@ -195,6 +196,7 @@ type RowArgs = {
 	seed: number,
 	style: CityKit.Style?,
 	cuts: { CityRows.Range }?,
+	houses: { CityRows.OpenHouse }?,
 }
 
 -- A row given in the half's own coordinates.
@@ -225,6 +227,8 @@ local function row(h: Half, map: Instance, args: RowArgs)
 		seed = args.seed + (if h.sx < 0 then 5000 else 0),
 		style = args.style or MUMBAI,
 		walls = WALLS,
+		houses = if h.sx < 0 then CityRows.mirrorHouses(args.houses) else args.houses,
+		turned = h.sx < 0,
 	}, cuts)
 end
 
@@ -305,7 +309,7 @@ local function handcart(h: Half, map: Instance, x: number, z: number, yaw: numbe
 		Vector3.new(3.6, 1.4, 6),
 		frame * CFrame.new(0, 3.6, 0.4),
 		load,
-		Enum.Material.Fabric
+		Enum.Material.Leather
 	)
 	for _, side in { -1, 1 } do
 		local wheel = CityKit.detail(
@@ -402,6 +406,7 @@ local function rows(h: Half, map: Instance)
 		shopFaces = { "N" },
 		floors = { 3, 4 },
 		seed = 110,
+		houses = { { from = -112, to = -86, solidFloors = 1 }, { from = -78, to = -52, cellar = "Side" } },
 		last = true,
 	})
 	row(h, map, {
@@ -424,6 +429,7 @@ local function rows(h: Half, map: Instance)
 		shopFaces = { "S" },
 		floors = { 3, 4 },
 		seed = 130,
+		houses = { { from = -96, to = -70 } },
 		last = true,
 	})
 	row(h, map, {
@@ -1016,6 +1022,9 @@ function GirniLane.build(map: Model)
 		marketLife(h, map)
 		forecourt(h, map)
 	end
+	-- The cellars' tunnel, under the forecourt and turned like the rest.
+	local z = (GALI[2] + MARKET[1]) / 2
+	Houses.tunnel(map, { Vector2.new(-52, z), Vector2.new(0, z), Vector2.new(0, -z), Vector2.new(52, -z) })
 	railway(map)
 	backdrop(map)
 	CityRows.spawns(map, SPAWN_X, 0, { -90, -76, -36, 2, 30, 66 })
@@ -1023,7 +1032,7 @@ function GirniLane.build(map: Model)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), Color3.fromRGB(124, 120, 114), Enum.Material.Concrete)
 	MapKit.menuShot(map, 1, Vector3.new(4, PLATFORM_Y + 6, -76), Vector3.new(0, 12, 0))
 	MapKit.menuShot(map, 2, Vector3.new(-62, 2 * STOREY + 6, 22), Vector3.new(-80, 8, 40))
-	MapKit.menuShot(map, 3, Vector3.new(-110, 7, -36), Vector3.new(-60, 9, -36))
+	MapKit.menuShot(map, 3, Vector3.new(-16, 21, -80), Vector3.new(19, 20, -45))
 end
 
 return GirniLane

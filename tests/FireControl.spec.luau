@@ -55,15 +55,31 @@ T.describe("FireControl fire rate", function()
 		T.equal(shots, 1)
 	end)
 
-	T.it("semi-auto presses faster than the rate cap are ignored (450 rpm cap)", function()
+	T.it("semi-auto presses faster than the rate cap wait for it (450 rpm cap)", function()
 		local state = FireControl.new(P9)
 		local result
 		state, result = FireControl.tryFire(state, P9, 0, PRESS)
 		T.equal(result, "Fired")
 		state, result = FireControl.tryFire(state, P9, 0.1, PRESS) -- cap interval is 0.133 s
 		T.equal(result, "Blocked")
-		state, result = FireControl.tryFire(state, P9, 0.14, PRESS)
+		state, result = FireControl.tryFire(state, P9, 0.13, HELD)
+		T.equal(result, "Blocked")
+		state, result = FireControl.tryFire(state, P9, 0.16, HELD) -- the early click counts
 		T.equal(result, "Fired")
+		state, result = FireControl.tryFire(state, P9, 0.5, HELD) -- but only once
+		T.equal(result, "Idle")
+	end)
+
+	T.it("a click far too early, or left waiting too long, is forgotten", function()
+		local slow = with(P9, { fireRateRpm = 60 })
+		local state = FireControl.tryFire(FireControl.new(slow), slow, 0, PRESS)
+		local early, result = FireControl.tryFire(state, slow, 0.3, PRESS)
+		T.equal(result, "Blocked")
+		early, result = FireControl.tryFire(early, slow, 1.01, HELD)
+		T.equal(result, "Idle")
+		local late = FireControl.tryFire(state, slow, 0.9, PRESS)
+		late, result = FireControl.tryFire(late, slow, 1.5, HELD)
+		T.equal(result, "Idle")
 	end)
 
 	T.it("does nothing while the trigger is up", function()
@@ -125,6 +141,16 @@ T.describe("FireControl ammunition", function()
 		T.equal(state.magazine, 0)
 		local _, result = FireControl.tryFire(state, WARDEN, 10, PRESS)
 		T.equal(result, "Empty")
+	end)
+end)
+
+T.describe("FireControl.resupply", function()
+	T.it("adds a spare magazine, up to what the weapon starts with", function()
+		local empty = with(FireControl.new(WARDEN) :: any, { magazine = 3, reserve = 0 }) :: any
+		local once = FireControl.resupply(empty, WARDEN)
+		T.equal(once.reserve, WARDEN.magazineSize)
+		T.equal(once.magazine, 3)
+		T.equal(FireControl.resupply(FireControl.new(WARDEN), WARDEN).reserve, WARDEN.reserveAmmo)
 	end)
 end)
 
@@ -318,6 +344,72 @@ T.describe("FireControl.serverBudget", function()
 		local ridgeback = Registry.get("RidgebackBR") :: WeaponConfig.Config
 		T.equal(FireControl.serverBudget(ridgeback, TOLERANCE, SLACK).capacity, 5)
 		T.equal(FireControl.serverBudget(WARDEN, TOLERANCE, SLACK).capacity, 3)
+	end)
+
+	-- Fires for `seconds` with uneven human clicks, each shot arriving with lag.
+	local function humanArrivals(config: WeaponConfig.Config, clicksPerSecond: number, seconds: number)
+		local random = 12345
+		local function roll(): number
+			random = (random * 1103515245 + 12345) % 2147483648
+			return random / 2147483648
+		end
+		local free = with(config, { magazineSize = 10000 })
+		local state = FireControl.new(free)
+		local nextClick, arrivals, last = 0, {}, 0
+		for frame = 0, seconds * 60 do
+			local t = frame / 60
+			local pressed = t >= nextClick
+			if pressed then
+				nextClick = t + (0.7 + 0.6 * roll()) / clicksPerSecond
+			end
+			local result
+			state, result = FireControl.tryFire(state, free, t, { pressed = pressed, held = pressed })
+			if result == "Fired" then
+				last = math.max(last, t + 0.05 + 0.08 * roll()) -- remotes arrive in order
+				table.insert(arrivals, last)
+			end
+		end
+		return arrivals
+	end
+
+	local function longRunRefusals(config: WeaponConfig.Config, arrivals: { number }): number
+		local limiter = RateLimiter.new(FireControl.longRunBudget(config, 0.5))
+		local refused = 0
+		for _, t in arrivals do
+			if not RateLimiter.tryConsume(limiter, "p", t) then
+				refused += 1
+			end
+		end
+		return refused
+	end
+
+	T.it("never refuses honest clicking on any single-shot gun, however fast", function()
+		for _, config in Registry.all() do
+			if table.find(config.fireModes :: { string }, "Auto") then
+				continue
+			end
+			for _, clicks in { 3, 6, 9, 14 } do
+				local arrivals = humanArrivals(config, clicks, 60)
+				T.equal(refusals(config, arrivals), 0)
+				T.equal(longRunRefusals(config, arrivals), 0)
+			end
+		end
+	end)
+
+	T.it("fast honest clicking gets nearly the full rate, so a held trigger gains little", function()
+		local raptor = Registry.get("Raptor12") :: WeaponConfig.Config
+		local possible = 60 * raptor.fireRateRpm / 60
+		T.equal(#humanArrivals(raptor, 7, 60) > possible * 0.93, true)
+	end)
+
+	T.it("holds a cheat to the gun's own rate in the long run", function()
+		local arrivals = {}
+		for shot = 0, 599 do
+			table.insert(arrivals, shot * 60 / (P9.fireRateRpm * 1.14)) -- inside the short-run limit
+		end
+		T.equal(refusals(P9, arrivals), 0)
+		local landed = #arrivals - longRunRefusals(P9, arrivals)
+		T.equal(landed <= arrivals[#arrivals] * P9.fireRateRpm / 60 * 1.02 + 8, true)
 	end)
 
 	T.it("accepts burst after burst when lag bunches them together by 60 ms either way", function()

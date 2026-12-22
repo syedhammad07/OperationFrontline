@@ -1,6 +1,6 @@
 --!strict
 -- The match state machine (GDD, Game modes > Shared match system):
--- waiting for players → warm-up (15 s) → live → results (20 s) → map vote →
+-- waiting for players → warm-up (8 s) → live → results (12 s) → map vote →
 -- the next warm-up. The server owns the state; clients only display it.
 --
 -- Pure and immutable: every function returns a new frozen state, so a whole
@@ -24,6 +24,8 @@ export type KillEvent = {
 export type Mode = {
 	read id: string,
 	read displayName: string,
+	read goal: string, -- what wins it, for the start of a match
+	read objective: ("Zones" | "Flags")?, -- what is fought over besides kills
 	read teams: { string }, -- empty for free-for-all modes
 	read teamSize: number, -- players per team (or per match without teams)
 	read scoreLimit: number,
@@ -50,9 +52,10 @@ export type State = {
 }
 
 MatchState.DEFAULT_TIMING = table.freeze({
-	warmUpSeconds = 15,
-	resultsSeconds = 20, -- GDD, One match: 20-second results screen
-	voteSeconds = 15, -- placeholder; the GDD gives no vote length
+	-- Half a minute between fights in all (AUDIT_2026-12-22 measured 50 s).
+	warmUpSeconds = 8,
+	resultsSeconds = 12,
+	voteSeconds = 10,
 	joinCutoffSeconds = 120, -- GDD: joinable until 2 minutes remain
 }) :: Timing
 
@@ -141,18 +144,54 @@ function MatchState.update(state: State, mode: Mode, timing: Timing, now: number
 	return startWarmUp(state.matchNumber + 1, timing, now) -- after the vote
 end
 
--- Scores a kill. Only live kills count; the score limit ends the match.
-function MatchState.recordKill(state: State, mode: Mode, timing: Timing, event: KillEvent, now: number): State
-	if state.phase ~= "Live" then
-		return state
-	end
-	local scores = mode.scoreKill(state.scores, event)
+-- Takes new scores into a live match; the score limit ends it.
+local function withScores(
+	state: State,
+	mode: Mode,
+	timing: Timing,
+	scores: { [string]: number },
+	now: number
+): State
 	for id, score in scores do
 		if score >= mode.scoreLimit then
 			return finish(state, scores, id, "ScoreLimit", timing, now)
 		end
 	end
 	return make("Live", state.matchNumber, state.phaseEndsAt, scores, nil, nil)
+end
+
+-- Scores a kill. Only live kills count.
+function MatchState.recordKill(state: State, mode: Mode, timing: Timing, event: KillEvent, now: number): State
+	if state.phase ~= "Live" then
+		return state
+	end
+	return withScores(state, mode, timing, mode.scoreKill(state.scores, event), now)
+end
+
+-- Points for zones held or a flag brought home, for one or both teams at once.
+-- If both reach the limit together, the one with more wins; level is a draw.
+function MatchState.addScores(
+	state: State,
+	mode: Mode,
+	timing: Timing,
+	points: { [string]: number },
+	now: number
+): State
+	if state.phase ~= "Live" then
+		return state
+	end
+	local scores = table.clone(state.scores)
+	local reached = 0
+	for id, amount in points do
+		scores[id] = (scores[id] or 0) + amount
+		if scores[id] >= mode.scoreLimit then
+			reached += 1
+		end
+	end
+	if reached > 1 then
+		return finish(state, scores, mode.leader(scores), "ScoreLimit", timing, now)
+	end
+	return withScores(state, mode, timing, scores, now)
 end
 
 -- Whether a new player may join this match now.

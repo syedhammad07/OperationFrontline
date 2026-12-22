@@ -14,6 +14,7 @@ local RunService = game:GetService("RunService")
 local AudioController = require(script.Parent.Parent.Audio.AudioController)
 local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
+local LeadCalls = require(ReplicatedStorage.Shared.Match.LeadCalls)
 local SoundBank = require(ReplicatedStorage.Shared.Audio.SoundBank)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local UiKit = require(script.Parent.UiKit)
@@ -41,7 +42,31 @@ local centreLabel: TextLabel
 local bannerLabel: TextLabel
 local announceLabel: TextLabel
 local ANNOUNCE_SECONDS = 2.5
-local announced = { phase = "", oneMinute = false, lead = "Even", hideAt = 0 }
+local ANNOUNCE_STROKE = 0.6
+local FEED_TOP = 16 -- pixels from the top edge
+local FEED_TOP_TOUCH = 44 -- below the score, which reaches further across a phone
+local BACKING = Color3.fromRGB(12, 14, 18) -- behind text that sits on the world
+local BACKING_TRANSPARENCY = 0.45
+local announced = {
+	phase = "",
+	oneMinute = false,
+	lead = "Even" :: LeadCalls.Standing, -- as last announced
+	leadAt = 0,
+	hideAt = 0,
+}
+
+-- A dark plate just as wide as the text, so it reads against a bright wall.
+local function backed(label: TextLabel)
+	label.AutomaticSize = Enum.AutomaticSize.X
+	label.BackgroundColor3 = BACKING
+	label.BackgroundTransparency = BACKING_TRANSPARENCY
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = label
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft, padding.PaddingRight = UDim.new(0, 10), UDim.new(0, 10)
+	padding.Parent = label
+end
 
 local function announce(kind: SoundBank.Announcement, detail: string?)
 	announceLabel.Text = `<b>{AudioController.announce(kind)}</b>`
@@ -53,11 +78,37 @@ local function announce(kind: SoundBank.Announcement, detail: string?)
 	announced.hideAt = os.clock() + (if detail then ANNOUNCE_SECONDS * 2 else ANNOUNCE_SECONDS)
 end
 
--- "Ahead", "Behind" or "Even" for the local player's team.
-local function standing(match: Folder): string
+-- Free For All: the local player's kills and the best of everyone else's.
+local function killRace(match: Folder): (number, number)
+	local mine, best = 0, 0
+	local roster = match:FindFirstChild("Roster")
+	for _, item in if roster then roster:GetChildren() else {} do
+		local kills = item:GetAttribute("Kills")
+		local count = if typeof(kills) == "number" then kills else 0
+		if item.Name == `p{player.UserId}` then
+			mine = count
+		else
+			best = math.max(best, count)
+		end
+	end
+	return mine, best
+end
+
+local function compare(mine: number, best: number): (LeadCalls.Standing, number)
+	if mine == best then
+		return "Even", mine
+	end
+	return if mine > best then "Ahead" else "Behind", math.max(mine, best)
+end
+
+-- How the local player or their team stands, and the leader's kills.
+local function standing(match: Folder): (LeadCalls.Standing, number)
+	if UiKit.freeForAll() then
+		return compare(killRace(match))
+	end
 	local mine = UiKit.myTeam()
 	if not mine then
-		return "Even"
+		return "Even", 0
 	end
 	local myScore = match:GetAttribute(`Score_{mine}`) or 0
 	local best = -math.huge
@@ -66,10 +117,10 @@ local function standing(match: Folder): string
 			best = math.max(best, (match:GetAttribute(`Score_{team}`) or 0) :: number)
 		end
 	end
-	if best == -math.huge or myScore == best then
-		return "Even"
+	if best == -math.huge then
+		return "Even", 0
 	end
-	return if (myScore :: number) > best then "Ahead" else "Behind"
+	return compare(myScore :: number, best)
 end
 
 local function updateAnnouncements(match: Folder, phase: string, endsAt: unknown)
@@ -79,11 +130,9 @@ local function updateAnnouncements(match: Folder, phase: string, endsAt: unknown
 	if phase ~= announced.phase then
 		if phase == "Live" then
 			local mode = tostring(match:GetAttribute("Mode") or "Team Deathmatch")
-			local limit = tostring(match:GetAttribute("ScoreLimit") or "?")
-			announce("MatchStart", `{mode}: first team to {limit} kills wins`)
-			announced.oneMinute, announced.lead = false, "Even"
-		elseif phase == "Results" and UiKit.myTeam() then
-			-- Team modes only; Free For All gets its result from the results screen.
+			announce("MatchStart", `{mode}: {tostring(match:GetAttribute("Goal") or "")}`)
+			announced.oneMinute, announced.lead, announced.leadAt = false, "Even", 0
+		elseif phase == "Results" and (UiKit.myTeam() or UiKit.freeForAll()) then
 			local final = standing(match)
 			announce(if final == "Ahead" then "Victory" elseif final == "Behind" then "Defeat" else "Draw")
 		end
@@ -96,14 +145,11 @@ local function updateAnnouncements(match: Folder, phase: string, endsAt: unknown
 		announced.oneMinute = true
 		announce("OneMinute")
 	end
-	local now = standing(match)
-	if now ~= announced.lead then
-		if now == "Ahead" then
-			announce("LeadTaken")
-		elseif announced.lead == "Ahead" then
-			announce("LeadLost")
-		end
-		announced.lead = now
+	local now, top = standing(match)
+	local call = LeadCalls.next(announced.lead, now, top, os.clock() - announced.leadAt)
+	if call then
+		announce(call)
+		announced.lead, announced.leadAt = now, os.clock()
 	end
 end
 
@@ -149,7 +195,8 @@ local function onKillFeed(
 		killerText ..= "  "
 	end
 	local label =
-		UiKit.text(feedFrame, "Entry", UDim2.new(1, 0, 0, 22), UDim2.new(), 15, Enum.TextXAlignment.Right)
+		UiKit.text(feedFrame, "Entry", UDim2.fromOffset(0, 22), UDim2.new(), 15, Enum.TextXAlignment.Right)
+	backed(label)
 	label.Text = `{killerText}<font color="#a0a09b">[{UiKit.escape(how)}]</font>  {coloured(
 		victimName,
 		if typeof(victimTeam) == "string" then victimTeam else nil
@@ -165,6 +212,10 @@ local function onKillFeed(
 end
 
 local function scoreLine(match: Folder): string
+	if UiKit.freeForAll() then
+		local mine, best = killRace(match)
+		return `<font color="#{UiKit.ALLY:ToHex()}">YOU {mine}</font>  –  <font color="#{UiKit.ENEMY:ToHex()}">BEST {best}</font>`
+	end
 	local teams = string.split(tostring(match:GetAttribute("Teams") or ""), ",")
 	local mine = UiKit.myTeam()
 	local parts = {}
@@ -186,14 +237,24 @@ local function update(match: Folder)
 	local endsAt = match:GetAttribute("PhaseEndsAt")
 	local timeLeft = if typeof(endsAt) == "number" then UiKit.clock(endsAt - UiKit.now()) else "--:--"
 	local limit = match:GetAttribute("ScoreLimit")
-	topLabel.Text =
-		`{scoreLine(match)}    <b>{timeLeft}</b>    <font color="#a0a09b">first to {limit or "?"}</font>`
+	-- A phone has no room for the score limit beside the kill feed.
+	local touch = UiKit.touch()
+	local target = if touch then "" else `    <font color="#a0a09b">first to {limit or "?"}</font>`
+	topLabel.Text = `{scoreLine(match)}    <b>{timeLeft}</b>{target}`
+	-- Menus are see-through: keep the match text out from behind them.
+	local covered = UiKit.menuOpen()
+	topLabel.Visible = not covered
+	phaseLabel.Visible = not covered and phaseLabel.Text ~= ""
+	feedFrame.Visible = not covered
+	announceLabel.TextTransparency = if covered then 1 else 0
+	announceLabel.TextStrokeTransparency = if covered then 1 else ANNOUNCE_STROKE
+	feedFrame.Position = UDim2.new(1, -436, 0, if touch then FEED_TOP_TOUCH else FEED_TOP)
 	phaseLabel.Text = PHASE_TEXT[phase] or ""
 	local respawnAt = player:GetAttribute("RespawnAt")
 	local character = player.Character
-	if typeof(respawnAt) == "number" then
-		centreLabel.Text =
-			`Respawning in {math.max(0, math.ceil(respawnAt - UiKit.now()))}  ·  B: choose weapons`
+	centreLabel.Visible = not covered
+	if phase == "Live" and typeof(respawnAt) == "number" and respawnAt > UiKit.now() then
+		centreLabel.Text = `Deploy in {math.ceil(respawnAt - UiKit.now())}`
 	elseif character and character:GetAttribute("SpawnProtected") then
 		centreLabel.Text = "Spawn protection"
 	else
@@ -218,27 +279,28 @@ end
 
 function MatchHud.start()
 	local gui = UiKit.screen("MatchHud", 5)
-	topLabel = UiKit.text(gui, "Top", UDim2.fromOffset(520, 30), UDim2.new(0.5, -260, 0, 12), 22)
+	topLabel = UiKit.text(gui, "Top", UDim2.fromOffset(0, 30), UDim2.new(0.5, 0, 0, 12), 22)
+	topLabel.AnchorPoint = Vector2.new(0.5, 0)
+	backed(topLabel)
 	phaseLabel = UiKit.text(gui, "Phase", UDim2.fromOffset(520, 24), UDim2.new(0.5, -260, 0, 44), 16)
 	UiKit.accented(phaseLabel, "TextColor3")
-	-- Low on the screen, so the weapon picker (opened on death) does not cover the respawn countdown.
 	centreLabel = UiKit.text(gui, "Centre", UDim2.fromOffset(520, 28), UDim2.new(0.5, -260, 1, -72), 20)
 	bannerLabel = UiKit.text(gui, "SaveBanner", UDim2.new(1, 0, 0, 26), UDim2.new(0, 0, 1, -30), 15)
 	bannerLabel.BackgroundTransparency = 0.2
 	bannerLabel.BackgroundColor3 = Color3.fromRGB(120, 40, 30)
 	bannerLabel.Visible = false
-	announceLabel = UiKit.text(gui, "Announce", UDim2.fromOffset(640, 70), UDim2.new(0.5, -320, 0.3, 0), 30)
+	announceLabel = UiKit.text(gui, "Announce", UDim2.fromOffset(640, 70), UDim2.new(0.5, -320, 0.14, 0), 26)
 	UiKit.accented(announceLabel, "TextColor3")
 	announceLabel.Visible = false
 	feedFrame = Instance.new("Frame")
 	feedFrame.Name = "KillFeed"
 	feedFrame.BackgroundTransparency = 1
 	feedFrame.Size = UDim2.fromOffset(420, FEED_LIMIT * 24)
-	feedFrame.Position = UDim2.new(1, -436, 0, 16)
 	feedFrame.Parent = gui
 	local layout = Instance.new("UIListLayout")
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, 2)
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 	layout.Parent = feedFrame
 	Remotes.event("KillFeed").OnClientEvent:Connect(onKillFeed)
 	task.spawn(function()

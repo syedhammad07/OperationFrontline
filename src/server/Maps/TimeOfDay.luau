@@ -3,8 +3,8 @@
 -- Each map's own lighting is kept for its own time (from its clockTime); the
 -- other times swap in a preset for the sun, sky, ambient light, exposure and
 -- grade tint, blended with the map's air colour so it keeps its character
--- (atmosphere density, haze, clouds and weather are the map's own). Night has
--- a floor on ambient light and exposure so enemies stay readable. Lamps and
+-- (atmosphere density, haze, clouds and weather are the map's own). Night and
+-- dusk have a floor on light, even over a map's own, so enemies stay readable. Lamps and
 -- prop lights are on at dusk and at night.
 
 local MapKit = require(script.Parent.MapKit)
@@ -58,7 +58,7 @@ local PRESETS: { [Time]: Preset } = {
 		sunRays = nil,
 	},
 	Evening = {
-		clockTime = 18.1,
+		clockTime = 17.5,
 		brightness = 1.6,
 		outdoorAmbient = Color3.fromRGB(140, 112, 100),
 		colorShiftTop = Color3.fromRGB(255, 150, 90),
@@ -83,10 +83,20 @@ local PRESETS: { [Time]: Preset } = {
 	},
 }
 
--- The floor at night, on each colour channel (0..255) and on exposure.
-TimeOfDay.NIGHT_MIN_AMBIENT = 60
-TimeOfDay.NIGHT_MIN_OUTDOOR = 80
-TimeOfDay.NIGHT_MIN_EXPOSURE = 0.4
+-- How dark dusk and night may get, whoever tuned the lighting: a floor on each
+-- colour channel of the ambient light (0..255) and on exposure, and a cap on
+-- contrast, which crushes shadows to black (B-15: enemies vanished in them).
+export type Floor = {
+	ambient: number,
+	outdoor: number,
+	exposure: number,
+	contrast: number,
+	latest: number?, -- the sun stays up at dusk: after 18:00 nothing lights the ground
+}
+TimeOfDay.FLOORS = table.freeze({
+	Evening = table.freeze({ ambient = 115, outdoor = 140, exposure = 0.35, contrast = 0.08, latest = 17.5 }),
+	Night = table.freeze({ ambient = 125, outdoor = 145, exposure = 0.65, contrast = 0.05 }),
+}) :: { [string]: Floor }
 local AIR_BLEND = 0.6 -- how far a map's air colour moves toward the preset's
 
 function TimeOfDay.isTime(value: unknown): boolean
@@ -115,10 +125,32 @@ local function atLeast(colour: Color3, floor: number): Color3
 	return Color3.new(math.max(colour.R, f), math.max(colour.G, f), math.max(colour.B, f))
 end
 
--- The lighting for `map` at `time`: the map's own at its native time, else a new table.
+local function readable(lighting: MapKit.Lighting, time: Time): MapKit.Lighting
+	local floor = TimeOfDay.FLOORS[time]
+	if not floor then
+		return lighting
+	end
+	local out = table.clone(lighting) :: any
+	out.ambient = atLeast(lighting.ambient or Color3.new(), floor.ambient)
+	out.outdoorAmbient = atLeast(lighting.outdoorAmbient, floor.outdoor)
+	out.exposure = math.max(lighting.exposure or 0, floor.exposure)
+	if floor.latest then
+		out.clockTime = math.min(lighting.clockTime, floor.latest)
+	end
+	local grade = lighting.grade
+	if grade then
+		local softer = table.clone(grade) :: any
+		softer.contrast = math.min(grade.contrast, floor.contrast)
+		out.grade = softer
+	end
+	return out
+end
+
+-- The lighting for `map` at `time`: the map's own at its native time, else a
+-- new table; dusk and night never darker than their floor.
 function TimeOfDay.lighting(map: MapKit.Lighting, time: Time): MapKit.Lighting
 	if time == TimeOfDay.nativeOf(map) then
-		return map
+		return readable(map, time)
 	end
 	local preset = PRESETS[time]
 	local out = table.clone(map) :: any
@@ -139,12 +171,9 @@ function TimeOfDay.lighting(map: MapKit.Lighting, time: Time): MapKit.Lighting
 		tint = preset.tint,
 	}
 	if time == "Night" then
-		out.ambient = atLeast(out.ambient, TimeOfDay.NIGHT_MIN_AMBIENT)
-		out.outdoorAmbient = atLeast(out.outdoorAmbient, TimeOfDay.NIGHT_MIN_OUTDOOR)
-		out.exposure = math.max(out.exposure, TimeOfDay.NIGHT_MIN_EXPOSURE)
 		out.bloom = map.bloom or { intensity = 0.7, size = 24, threshold = 1.1 }
 	end
-	return out :: MapKit.Lighting
+	return readable(out :: MapKit.Lighting, time)
 end
 
 return TimeOfDay

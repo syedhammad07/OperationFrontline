@@ -19,8 +19,9 @@ local ENEMY_COLOR = Color3.fromRGB(255, 70, 60)
 
 local player = Players.LocalPlayer
 local pool: { Highlight } = {}
+local paused = false
 
-local function isEnemy(model: Model): boolean
+function Outlines.isEnemy(model: Model): boolean
 	local myTeam = player.Team
 	if not myTeam then
 		return true -- free-for-all: everyone else is an enemy
@@ -67,8 +68,18 @@ local function highlight(index: number, parent: Instance): Highlight
 	return created
 end
 
+-- Off while the killcam plays: it hides the live soldiers.
+function Outlines.setPaused(value: boolean)
+	paused = value
+	if value then
+		for _, outline in pool do
+			outline.Enabled = false
+		end
+	end
+end
+
 local function scan(parent: Instance)
-	local enabled = SettingsClient.get().outlines
+	local enabled = SettingsClient.get().outlines and not paused
 	local camera = Workspace.CurrentCamera
 	type Candidate = { model: Model, distance: number }
 	local chosen: { Candidate } = {}
@@ -77,7 +88,13 @@ local function scan(parent: Instance)
 		for _, model in candidates() do
 			local humanoid = model:FindFirstChildOfClass("Humanoid")
 			local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
-			if humanoid and humanoid.Health > 0 and root and root:IsA("BasePart") and isEnemy(model) then
+			if
+				humanoid
+				and humanoid.Health > 0
+				and root
+				and root:IsA("BasePart")
+				and Outlines.isEnemy(model)
+			then
 				local distance = (root.Position - eye).Magnitude
 				if distance <= MAX_DISTANCE then
 					table.insert(chosen, { model = model, distance = distance })

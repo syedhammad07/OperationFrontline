@@ -14,6 +14,7 @@
 local CityKit = require(script.Parent.CityKit)
 local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
+local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
 
 local PaseoAzul = {}
@@ -141,7 +142,7 @@ local function ground(map: Instance)
 		HALF_X,
 		90,
 		0.05,
-		Color3.fromRGB(70, 70, 72),
+		Color3.fromRGB(112, 112, 116),
 		Enum.Material.Asphalt
 	)
 	CityRows.ground(
@@ -246,6 +247,10 @@ local function rows(map: Instance)
 		seed = 200,
 		style = HAVANA,
 		walls = PASTELS,
+		houses = {
+			{ from = -100, to = -74 },
+			{ from = -46, to = -20, cellar = "Side" }, -- the tunnel runs under the kiosk and fort stair
+		},
 	}, { CALLEJON })
 	-- South side of the arcade street, beside the courtyard house.
 	CityRows.mirrored(map, {
@@ -660,11 +665,12 @@ local function fort(map: Instance)
 		Vector3.new(0.1, 3, 5),
 		CFrame.new(0, f.top + 12.4, 87.4),
 		Color3.fromRGB(30, 90, 140),
-		Enum.Material.Fabric
+		Enum.Material.Leather
 	)
 end
 
--- A 1950s car built from parts: long body, cabin, fins and chrome.
+-- A 1950s car built from parts: long body, cabin, fins and chrome. The paint is
+-- mid-toned: anything brighter blooms white when the low dusk sun is on it.
 local function classicCar(map: Instance, base: Vector3, yaw: number, color: Color3)
 	local frame = CFrame.new(base) * CFrame.Angles(0, math.rad(yaw), 0)
 	local chrome = Color3.fromRGB(220, 222, 226)
@@ -681,7 +687,7 @@ local function classicCar(map: Instance, base: Vector3, yaw: number, color: Colo
 		"ClassicCabin",
 		Vector3.new(6, 2.4, 7),
 		frame * CFrame.new(0, 5, 0.5),
-		Color3.fromRGB(240, 240, 236),
+		Color3.fromRGB(172, 170, 162),
 		Enum.Material.SmoothPlastic
 	)
 	CityKit.detail(
@@ -735,12 +741,12 @@ end
 
 local function streets(map: Instance)
 	local colors = {
-		Color3.fromRGB(230, 110, 150),
-		Color3.fromRGB(60, 190, 200),
-		Color3.fromRGB(220, 50, 50),
-		Color3.fromRGB(250, 210, 60),
-		Color3.fromRGB(100, 170, 240),
-		Color3.fromRGB(120, 200, 120),
+		Color3.fromRGB(176, 84, 114),
+		Color3.fromRGB(46, 142, 150),
+		Color3.fromRGB(168, 40, 40),
+		Color3.fromRGB(180, 142, 40),
+		Color3.fromRGB(74, 124, 176),
+		Color3.fromRGB(88, 148, 90),
 	}
 	for i, sx in { -1, 1 } do
 		-- Classic cars along the Malecón and the arcade street.
@@ -805,6 +811,7 @@ end
 function PaseoAzul.build(map: Model)
 	ground(map)
 	rows(map)
+	Houses.tunnel(map, { Vector2.new(-20, 57), Vector2.new(20, 57) })
 	courtyard(map)
 	porticoes(map)
 	church(map)
@@ -815,9 +822,9 @@ function PaseoAzul.build(map: Model)
 	CityRows.spawns(map, SPAWN_X, 0, { -80, -56, -20, 31, 60, 86 })
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 100)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), Color3.fromRGB(196, 186, 168), Enum.Material.Pavement)
-	MapKit.menuShot(map, 1, Vector3.new(-60, 7, 84), Vector3.new(0, 12, 90))
+	MapKit.menuShot(map, 1, Vector3.new(-62, 12, 76), Vector3.new(20, 14, 96))
 	MapKit.menuShot(map, 2, Vector3.new(-24, 6, 12), Vector3.new(0, 22, -26))
-	MapKit.menuShot(map, 3, Vector3.new(-100, 6, 31), Vector3.new(-40, 9, 31))
+	MapKit.menuShot(map, 3, Vector3.new(13, 23, 29), Vector3.new(-22, 24, -5))
 end
 
 return PaseoAzul

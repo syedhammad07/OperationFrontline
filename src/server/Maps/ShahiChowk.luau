@@ -19,6 +19,8 @@
 
 local CityKit = require(script.Parent.CityKit)
 local CityProps = require(script.Parent.CityProps)
+local CityRows = require(script.Parent.CityRows)
+local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
 
 local ShahiChowk = {}
@@ -243,6 +245,27 @@ local function row(
 	end
 end
 
+-- Houses players can go into, besides the haveli.
+local ROAD_HOUSES: { CityRows.OpenHouse } = { { from = -60, to = -34 }, { from = 34, to = 60 } }
+local CHOWK_HOUSES: { CityRows.OpenHouse } = {
+	{ from = -92, to = -66, cellar = "Side" },
+	{ from = 66, to = 92, cellar = "Side" },
+}
+
+local function openHouse(map: Model, house: CityRows.OpenHouse, z0: number, z1: number, seed: number)
+	CityRows.openHouse(map, {
+		x0 = house.from,
+		x1 = house.to,
+		z0 = z0,
+		z1 = z1,
+		fronts = { "S" },
+		floors = { 2, 2 },
+		seed = seed,
+		style = LAHORE,
+		walls = WALLS,
+	}, house, false, false)
+end
+
 -- Lanes -------------------------------------------------------------------------
 
 local function ground(map: Model)
@@ -259,7 +282,7 @@ local function ground(map: Model)
 		"Road",
 		Vector3.new(-HALF_X, 0, ROAD_Z0),
 		Vector3.new(HALF_X, 0.05, ROAD_Z1),
-		Color3.fromRGB(64, 62, 64),
+		Color3.fromRGB(112, 108, 108),
 		Enum.Material.Asphalt
 	)
 	CityProps.dashes(
@@ -482,7 +505,12 @@ local function galiRows(map: Model)
 	table.insert(cuts, { -HAVELI_X, HAVELI_X })
 	for index, piece in without(-GATE_X, GATE_X, cuts) do
 		local ends = { west = isEdge(piece[1], ALLEYS_SOUTH), east = isEdge(piece[2], ALLEYS_SOUTH) }
-		row(map, piece[1], piece[2], ROAD_Z1, ROW_SPLIT_A, "S", ends, 300 + index, { 2, 4 })
+		CityRows.around(piece[1], piece[2], ROAD_HOUSES, function(x0, x1, first, last)
+			local shown = { west = first and ends.west, east = last and ends.east }
+			row(map, x0, x1, ROAD_Z1, ROW_SPLIT_A, "S", shown, 300 + index + math.floor(x0), { 2, 4 })
+		end, function(house)
+			openHouse(map, house, ROAD_Z1, ROW_SPLIT_A, 320 + index)
+		end)
 	end
 	-- Facing the chowk road.
 	for index, piece in without(-GATE_X, GATE_X, ALLEYS_NORTH) do
@@ -500,7 +528,12 @@ local function northRows(map: Model)
 		end
 		local seed = if sx < 0 then 500 else 600
 		local fx0, fx1 = span(GATE_X, 60)
-		row(map, fx0, fx1, CHOWK_Z1, 66, "S", { west = false, east = false }, seed + 1, { 2, 3 })
+		CityRows.around(fx0, fx1, CHOWK_HOUSES, function(x0, x1)
+			local ends = { west = false, east = false }
+			row(map, x0, x1, CHOWK_Z1, 66, "S", ends, seed + 10 + math.floor(x0), { 2, 3 })
+		end, function(house)
+			openHouse(map, house, CHOWK_Z1, 66, seed + 6)
+		end)
 		local bx0, bx1 = span(GATE_X, 60)
 		row(map, bx0, bx1, 66, HALF_Z, "S", { west = false, east = false }, seed + 2, { 4, 5 }, LAHORE_BACK)
 		local cx0, cx1 = span(60, SQUARE_X)
@@ -986,6 +1019,8 @@ function ShahiChowk.build(map: Model)
 	gateWalls(map)
 	galiRows(map)
 	northRows(map)
+	local cellarZ = (CHOWK_Z1 + 66) / 2
+	Houses.tunnel(map, { Vector2.new(-66, cellarZ), Vector2.new(66, cellarZ) })
 	haveli(map)
 	mosque(map)
 	clockTower(map)
@@ -1004,7 +1039,7 @@ function ShahiChowk.build(map: Model)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), Color3.fromRGB(140, 120, 104), Enum.Material.Pavement)
 	MapKit.weather(map, "Dust", Vector3.new(0, 1, 50), Vector2.new(2 * SQUARE_X, 48))
 	MapKit.menuShot(map, 1, Vector3.new(-22, 8, 46), Vector3.new(0, 20, 86))
-	MapKit.menuShot(map, 2, Vector3.new(-104, 7, -18), Vector3.new(-66, 9, -24))
+	MapKit.menuShot(map, 2, Vector3.new(22, 24, 70), Vector3.new(-12, 25, 34))
 	MapKit.menuShot(map, 3, Vector3.new(70, 70, -60), Vector3.new(0, 18, 30))
 end
 

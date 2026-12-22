@@ -21,14 +21,18 @@ export type XpParts = {
 	kills: number,
 	assists: number,
 	headshots: number,
+	objectives: number,
 	win: number,
 	time: number,
 	total: number,
 }
 
 -- Scoreboard score uses the XP values, so the two never disagree.
-function Results.score(kills: number, assists: number, headshots: number): number
-	return kills * Xp.RULES.kill + assists * Xp.RULES.assist + headshots * Xp.RULES.headshot
+function Results.score(kills: number, assists: number, headshots: number, objectives: number?): number
+	return (objectives or 0)
+		+ kills * Xp.RULES.kill
+		+ assists * Xp.RULES.assist
+		+ headshots * Xp.RULES.headshot
 end
 
 local function ranksAbove(a: Row, b: Row): boolean
@@ -54,17 +58,24 @@ function Results.outcome(side: string?, winner: string?): Outcome
 	return if side == winner then "Win" else "Loss"
 end
 
+-- Whether someone played enough of a match to share in the win: at least half
+-- of the time they were in it. Standing still in a corner earns nothing.
+function Results.tookPart(activeSeconds: number, presentSeconds: number): boolean
+	return activeSeconds > 0 and activeSeconds >= presentSeconds / 2
+end
+
 function Results.xpBreakdown(stats: Xp.MatchStats): XpParts
 	local rules = Xp.RULES
 	local parts: XpParts = {
 		kills = stats.kills * rules.kill,
 		assists = stats.assists * rules.assist,
 		headshots = stats.headshots * rules.headshot,
+		objectives = stats.objectives or 0,
 		win = if stats.won then rules.win else 0,
 		time = math.floor(math.max(0, stats.secondsPlayed) / 60) * rules.perMinute,
 		total = 0,
 	}
-	parts.total = parts.kills + parts.assists + parts.headshots + parts.win + parts.time
+	parts.total = parts.kills + parts.assists + parts.headshots + parts.objectives + parts.win + parts.time
 	return parts
 end
 

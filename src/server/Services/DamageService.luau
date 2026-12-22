@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 
 local Damage = require(ReplicatedStorage.Shared.Combat.Damage)
 local KillCredit = require(ReplicatedStorage.Shared.Progression.KillCredit)
+local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 
 local TargetRegistry = require(script.Parent.TargetRegistry)
 
@@ -21,6 +22,7 @@ export type KillEvent = {
 	killerId: string?,
 	killerName: string?,
 	killerTeam: string?,
+	killerModel: Model?, -- for the victim's killcam
 	victimId: string,
 	victimName: string,
 	victimTeam: string?,
@@ -45,6 +47,7 @@ local PROTECTED_ATTRIBUTE = "SpawnProtected" -- read by the client to show prote
 local lives: { [Model]: LifeState } = setmetatable({}, { __mode = "k" }) :: any
 local killListeners: { KillListener } = {}
 local enabled = true
+local damageTaken: RemoteEvent? = nil
 
 local function now(): number
 	return Workspace:GetServerTimeNow()
@@ -82,6 +85,7 @@ local function killEvent(
 		killerId = killerId,
 		killerName = if killer then killer.displayName else nil,
 		killerTeam = if killer then TargetRegistry.teamOf(killer) else nil,
+		killerModel = if killer then killer.model else nil,
 		victimId = victim.id,
 		victimName = victim.displayName,
 		victimTeam = TargetRegistry.teamOf(victim),
@@ -122,6 +126,9 @@ function DamageService.apply(
 	life.ledger = KillCredit.record(life.ledger, attacker.id, dealt, t)
 	life.lastDamagedAt = t
 	victim.humanoid:TakeDamage(amount)
+	if victim.player and damageTaken then
+		damageTaken:FireClient(victim.player, attacker.root.Position, dealt)
+	end
 	if victim.humanoid.Health > 0 or life.dead then
 		return dealt, false
 	end
@@ -177,6 +184,7 @@ local function watch(target: Target)
 end
 
 function DamageService.start()
+	damageTaken = Remotes.event("DamageTaken")
 	TargetRegistry.onRegistered(watch)
 	for _, target in TargetRegistry.all() do
 		watch(target)

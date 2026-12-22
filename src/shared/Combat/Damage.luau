@@ -6,7 +6,7 @@
 
 local Damage = {}
 
-export type HitZone = "Head" | "Torso" | "Limb"
+export type HitZone = "Head" | "Torso" | "Stomach" | "Limb"
 
 export type DamageProfile = {
 	maxDamage: number, -- damage at or inside falloffStart (studs)
@@ -14,6 +14,9 @@ export type DamageProfile = {
 	falloffStart: number,
 	falloffEnd: number,
 	headMultiplier: number, -- 1.4 rifles, 1.5 pistols, 2.0 snipers (GDD)
+	-- Below the ribs. Left out (1.0) for most guns; snipers set it under 1, so a
+	-- one-shot kill needs the chest or the head.
+	stomachMultiplier: number?,
 }
 
 local PLAYER_HEALTH = 100
@@ -36,6 +39,8 @@ local function zoneMultiplier(profile: DamageProfile, zone: HitZone): number
 		return profile.headMultiplier
 	elseif zone == "Torso" then
 		return TORSO_MULTIPLIER
+	elseif zone == "Stomach" then
+		return profile.stomachMultiplier or TORSO_MULTIPLIER
 	elseif zone == "Limb" then
 		return LIMB_MULTIPLIER
 	end

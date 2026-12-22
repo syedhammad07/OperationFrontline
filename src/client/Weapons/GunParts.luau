@@ -1,0 +1,141 @@
+--!strict
+-- What every gun-drawing module shares: the shape of a piece, the builder that
+-- collects them, the plan and look a gun is drawn from, and the colours of the
+-- small parts. Pure (no Instances), so tests can check every gun without Studio.
+
+local GunParts = {}
+
+-- A cylinder's length runs along z. A wedge slopes from its front bottom edge
+-- (-z) up to its back top edge (+z).
+export type Shape = "Block" | "Cylinder" | "Ball" | "Wedge"
+export type Group = "Gun" | "Magazine" | "Bolt" | "Pump" | "Support" -- what moves together
+export type Role = "body" | "furniture" | "metal"
+export type Piece = {
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: string,
+	shape: Shape,
+	group: Group,
+	role: Role?, -- which skin colour it takes; nil keeps its own
+	fine: boolean, -- only drawn in first person
+	arm: boolean,
+	transparency: number,
+}
+
+export type PartSpec = { name: string, size: Vector3, offset: Vector3 }
+export type Receiver =
+	"Modern"
+	| "Stamped"
+	| "Tube"
+	| "Slab"
+	| "Action"
+	| "Lever"
+	| "Break"
+	| "Pdw"
+	| "Bullpup"
+export type Handguard = "Slim" | "Quad" | "Ribbed" | "Wood" | "Shroud"
+export type Stock = "Collapsible" | "Fixed" | "Skeleton" | "Wire" | "Chassis" | "Thumbhole" | "Wood" | "Stub"
+export type Optic = "RedDot" | "Reflex" | "Holo" | "Prism" | "Scope"
+export type Muzzle = "Birdcage" | "Slant" | "Cone" | "Brake" | "BigBrake" | "Hood" | "Bare"
+-- What makes a gun look like itself.
+export type Look = {
+	body: Color3,
+	furniture: Color3,
+	metal: Color3?,
+	receiver: Receiver?,
+	handguard: Handguard?,
+	stock: Stock?,
+	optic: Optic?, -- fitted from the factory; an attachment replaces it
+	muzzle: Muzzle?,
+	wood: boolean?, -- the furniture is wooden
+	extras: { [string]: boolean }?, -- GasTube, FrontTower, HeatShield, Shells, CarryHandle...
+}
+export type ModelSpec = {
+	hold: CFrame, -- position relative to the camera when at rest
+	adsHold: CFrame, -- position when aiming: the sight line sits on the screen centre
+	muzzle: Vector3, -- barrel tip, relative to the weapon (for flash and tracers)
+	look: Look,
+	parts: { PartSpec },
+}
+export type Fitted = { [string]: boolean } -- attachment ids on the gun
+
+export type Options = {
+	shape: Shape?,
+	group: Group?,
+	role: Role?,
+	material: string?,
+	fine: boolean?,
+	arm: boolean?,
+	transparency: number?,
+}
+export type Builder = {
+	list: { Piece },
+	add: (name: string, size: Vector3, at: CFrame, color: Color3, options: Options?) -> (),
+}
+
+GunParts.DARK = Color3.fromRGB(26, 27, 30)
+GunParts.STEEL = Color3.fromRGB(150, 153, 158)
+GunParts.RUBBER = Color3.fromRGB(30, 30, 31)
+GunParts.BRASS = Color3.fromRGB(196, 152, 72)
+GunParts.GLASS = Color3.fromRGB(70, 110, 130)
+GunParts.RETICLE = Color3.fromRGB(255, 60, 50)
+GunParts.BARREL = Color3.fromRGB(52, 54, 58)
+
+function GunParts.builder(): Builder
+	local list: { Piece } = {}
+	return {
+		list = list,
+		add = function(name: string, size: Vector3, at: CFrame, color: Color3, options: Options?)
+			local o: Options = options or {}
+			table.insert(
+				list,
+				{
+					name = name,
+					size = size,
+					cframe = at,
+					color = color,
+					material = o.material or "SmoothPlastic",
+					shape = o.shape or "Block",
+					group = o.group or "Gun",
+					role = o.role,
+					fine = o.fine == true,
+					arm = o.arm == true,
+					transparency = o.transparency or 0,
+				} :: Piece
+			)
+		end,
+	}
+end
+
+function GunParts.at(x: number, y: number, z: number): CFrame
+	return CFrame.new(x, y, z)
+end
+
+-- Lays something whose length runs along z across the gun instead.
+GunParts.ACROSS = CFrame.Angles(0, math.pi / 2, 0)
+
+-- The first part of the plan with one of these names.
+function GunParts.find(spec: ModelSpec, ...: string): PartSpec?
+	for _, name in { ... } do
+		for _, item in spec.parts do
+			if item.name == name then
+				return item
+			end
+		end
+	end
+	return nil
+end
+
+function GunParts.has(look: Look, extra: string): boolean
+	local extras = look.extras
+	return extras ~= nil and extras[extra] == true
+end
+
+-- A little lighter or darker, for panels and edges.
+function GunParts.shade(color: Color3, amount: number): Color3
+	return color:Lerp(if amount > 0 then Color3.new(1, 1, 1) else Color3.new(), math.abs(amount))
+end
+
+return GunParts

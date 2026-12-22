@@ -6,12 +6,25 @@
 
 local CityKit = require(script.Parent.CityKit)
 local CityProps = require(script.Parent.CityProps)
+local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
 
 local CityRows = {}
 
 export type Range = { number }
 export type Wall = { color: Color3, material: Enum.Material }
+-- A stretch of a row built as a house players can go into (Houses).
+export type OpenHouse = {
+	from: number, -- along the row, like the cuts
+	to: number,
+	cellar: ("Side" | "Front" | "Back")?,
+	depth: number?, -- behind a single street front, solid from here back
+	solidFloors: number?,
+	floorHeight: number?,
+	front: { Houses.FloorKind }?, -- each floor of the south wall, or of the only street front
+	back: { Houses.FloorKind }?,
+	plan: string?, -- its floor plan by name (Interiors.PLANS); otherwise the next in turn
+}
 export type RowSpec = {
 	x0: number,
 	x1: number,
@@ -32,6 +45,8 @@ export type RowSpec = {
 	-- Called for each building with its footprint and the height of its
 	-- flat roof (parapet included), to add a pitched roof or the like.
 	onBlock: ((min: Vector2, max: Vector2, top: number, seed: number) -> ())?,
+	houses: { OpenHouse }?, -- rows along x only
+	turned: boolean?, -- open houses face the other way (a half turned round, not mirrored)
 }
 
 -- [a, b] with the cut ranges taken out.
@@ -123,6 +138,109 @@ function CityRows.row(parent: Instance, spec: RowSpec)
 	end
 end
 
+local THROUGH: { Houses.FloorKind } = { "Door", "Windows" }
+local SHUT: { Houses.FloorKind } = { "Closed", "Closed" }
+
+-- Builds one open house where a row would have had solid ones.
+function CityRows.openHouse(parent: Instance, spec: RowSpec, house: OpenHouse, west: boolean, east: boolean)
+	local fronts: { any } = spec.fronts
+	local south = table.find(fronts, "S") ~= nil
+	local north = table.find(fronts, "N") ~= nil
+	local fromNorth = if south and north then spec.turned == true else north
+	local seed = spec.seed * 11 + math.floor(math.abs(house.from + house.to))
+	local wall = CityKit.pick(CityKit.random(seed), spec.walls)
+	local z0, z1 = spec.z0, spec.z1
+	if house.depth then
+		local back = Vector2.new(z0, z1)
+		if fromNorth then
+			z0 = z1 - house.depth
+			back = Vector2.new(spec.z0, z0)
+		else
+			z1 = z0 + house.depth
+			back = Vector2.new(z1, spec.z1)
+		end
+		CityKit.block(parent, {
+			name = "HouseBack",
+			min = Vector2.new(house.from, back.X),
+			max = Vector2.new(house.to, back.Y),
+			base = spec.base,
+			floors = spec.floors[2],
+			color = wall.color,
+			material = wall.material,
+			fronts = {},
+			style = spec.style,
+			seed = seed + 9,
+		})
+	end
+	Houses.build(parent, {
+		min = Vector2.new(house.from, z0),
+		max = Vector2.new(house.to, z1),
+		base = spec.base,
+		fromNorth = fromNorth,
+		front = house.front or THROUGH,
+		back = house.back or (if south and north then THROUGH else SHUT),
+		sideWest = west,
+		sideEast = east,
+		floorHeight = house.floorHeight,
+		solidFloors = house.solidFloors,
+		cellar = house.cellar,
+		color = wall.color,
+		material = wall.material,
+		style = spec.style,
+		seed = seed,
+		plan = house.plan,
+	})
+end
+
+-- For maps that build their own rows: calls `solid` for each stretch between
+-- the houses that lie in x0..x1 (told whether it has the row's west and east
+-- end) and `open` for each of the houses.
+function CityRows.around(
+	x0: number,
+	x1: number,
+	houses: { OpenHouse },
+	solid: (x0: number, x1: number, first: boolean, last: boolean) -> (),
+	open: (house: OpenHouse) -> ()
+)
+	local at = x0
+	for _, house in houses do
+		if house.from < x0 or house.to > x1 then
+			continue
+		end
+		if house.from > at then
+			solid(at, house.from, at == x0, false)
+		end
+		open(house)
+		at = house.to
+	end
+	if x1 > at then
+		solid(at, x1, at == x0, true)
+	end
+end
+
+-- One uncut piece of a row, with its open houses.
+local function pieceWithHouses(parent: Instance, spec: RowSpec, houses: { OpenHouse })
+	local at, first = spec.x0, spec.first
+	for index, house in houses do
+		if house.from > at then
+			local part = table.clone(spec)
+			part.x0, part.x1, part.first, part.last = at, house.from, first, false
+			part.seed = spec.seed + index * 100
+			CityRows.row(parent, part)
+		end
+		local west = house.from == spec.x0 and spec.first == true
+		local east = house.to == spec.x1 and spec.last == true
+		CityRows.openHouse(parent, spec, house, west, east)
+		at, first = house.to, false
+	end
+	if spec.x1 > at then
+		local part = table.clone(spec)
+		part.x0, part.first = at, false
+		part.seed = spec.seed + 900
+		CityRows.row(parent, part)
+	end
+end
+
 -- A row with gaps cut out of it; each piece's ends facing a gap get dressed.
 function CityRows.cutRow(parent: Instance, spec: RowSpec, cuts: { Range })
 	local alongZ = spec.axis == "Z"
@@ -138,7 +256,20 @@ function CityRows.cutRow(parent: Instance, spec: RowSpec, cuts: { Range })
 		part.first = spec.first or CityRows.isEdge(piece[1], cuts)
 		part.last = spec.last or CityRows.isEdge(piece[2], cuts)
 		part.seed = spec.seed * 7 + index
-		CityRows.row(parent, part)
+		local houses: { OpenHouse } = {}
+		for _, house in spec.houses or {} do
+			if house.from >= piece[1] and house.to <= piece[2] then
+				table.insert(houses, house)
+			end
+		end
+		if #houses == 0 then
+			CityRows.row(parent, part)
+			continue
+		end
+		table.sort(houses, function(a: OpenHouse, b: OpenHouse)
+			return a.from < b.from
+		end)
+		pieceWithHouses(parent, part, houses)
 	end
 end
 
@@ -159,6 +290,20 @@ local function turnFaces(list: { CityKit.Face }?): { CityKit.Face }?
 	return out
 end
 
+-- The same open houses on the other side of x = 0.
+function CityRows.mirrorHouses(houses: { OpenHouse }?): { OpenHouse }?
+	if not houses then
+		return nil
+	end
+	local out: { OpenHouse } = {}
+	for _, house in houses do
+		local copy = table.clone(house)
+		copy.from, copy.to = -house.to, -house.from
+		table.insert(out, copy)
+	end
+	return out
+end
+
 function CityRows.mirrored(parent: Instance, spec: RowSpec, cuts: { Range }?)
 	local westCuts = cuts or {}
 	CityRows.cutRow(parent, spec, westCuts)
@@ -167,6 +312,7 @@ function CityRows.mirrored(parent: Instance, spec: RowSpec, cuts: { Range }?)
 	east.fronts = turnFaces(spec.fronts) :: { CityKit.Face }
 	east.shopFaces = turnFaces(spec.shopFaces)
 	east.seed = spec.seed + 7000
+	east.houses = CityRows.mirrorHouses(spec.houses)
 	local eastCuts: { Range } = westCuts
 	if spec.axis == "Z" then
 		-- Along z the row keeps its ends; only its faces turn.

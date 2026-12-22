@@ -7,6 +7,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local AudioController = require(script.Parent.Parent.Audio.AudioController)
@@ -103,6 +104,31 @@ function UiKit.panel(parent: Instance, name: string, size: UDim2, position: UDim
 	return frame
 end
 
+-- Shrinks something built for a desktop window so it fits a smaller screen.
+-- `width` and `height` are what it needs in all, margins and neighbours
+-- included. Never enlarges it.
+function UiKit.fit(target: GuiObject, width: number, height: number): UIScale
+	local scale = Instance.new("UIScale")
+	scale.Parent = target
+	local function update()
+		local camera = Workspace.CurrentCamera
+		if camera then
+			local view = camera.ViewportSize
+			scale.Scale = math.clamp(math.min(view.X / width, view.Y / height), 0.4, 1)
+		end
+	end
+	update()
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(update)
+	end
+	return scale
+end
+
+-- True while the player is using a touch screen.
+function UiKit.touch(): boolean
+	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+end
+
 function UiKit.text(
 	parent: Instance,
 	name: string,
@@ -191,6 +217,12 @@ function UiKit.matchFolder(): Folder?
 	return if folder and folder:IsA("Folder") then folder else nil
 end
 
+-- True when the match being played has no teams (Free For All).
+function UiKit.freeForAll(): boolean
+	local match = ReplicatedStorage:FindFirstChild("Match")
+	return match ~= nil and match:GetAttribute("Teams") == ""
+end
+
 function UiKit.myTeam(): string?
 	local team = Players.LocalPlayer.Team
 	return if team then team.Name else nil
@@ -199,7 +231,7 @@ end
 -- Colour for a team name from the local player's point of view.
 function UiKit.teamColour(team: string?): Color3
 	if team == nil then
-		return UiKit.TEXT
+		return if UiKit.freeForAll() then UiKit.ENEMY else UiKit.TEXT
 	end
 	return if team == UiKit.myTeam() then UiKit.ALLY else UiKit.ENEMY
 end

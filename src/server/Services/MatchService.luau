@@ -2,27 +2,34 @@
 -- Runs matches (GDD, Game modes > Shared match system): the MatchState phase
 -- clock, the scoreboard roster, kill scoring, results and XP, and the map
 -- vote. Clients read everything from attributes on ReplicatedStorage.Match:
---   Match:  Mode, Map, Phase, PhaseEndsAt, MatchNumber, ScoreLimit, Winner,
---           EndReason, Score_<team>, Vote1..Vote3 (live vote counts)
+--   Match:  Mode, Goal (what wins it), Objective ("Zones", "Flags" or none), Teams, Map, Phase, PhaseEndsAt, MatchNumber, ScoreLimit,
+--           Winner, WinnerName, EndReason, Score_<team>, Vote1..Vote3 (live
+--           vote counts). Teams is empty in Free For All, where the roster's
+--           Kills are the scores.
 --   Match.Roster.<id>: Name, Team, IsBot, UserId, Score, Kills, Deaths,
 --           Assists, Headshots, Ping (ms)
 -- Kills, results and the vote choices go out through remotes.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local BotSkill = require(ReplicatedStorage.Shared.Match.BotSkill)
 local MatchState = require(ReplicatedStorage.Shared.Match.MatchState)
+local ModeList = require(ReplicatedStorage.Shared.Match.ModeList)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
 local Results = require(ReplicatedStorage.Shared.Match.Results)
-local TeamDeathmatch = require(ReplicatedStorage.Shared.Match.Modes.TeamDeathmatch)
 local Validate = require(ReplicatedStorage.Shared.Net.Validate)
 
+local AnalyticsReporter = require(script.Parent.AnalyticsReporter)
 local BotService = require(script.Parent.BotService)
 local DamageService = require(script.Parent.DamageService)
 local MapService = require(script.Parent.Parent.Maps.MapService)
+local MovementService = require(script.Parent.MovementService)
 local TimeOfDay = require(script.Parent.Parent.Maps.TimeOfDay)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local ProgressionService = require(script.Parent.ProgressionService)
 local ShotTally = require(script.Parent.ShotTally)
 local SpawnService = require(script.Parent.SpawnService)
@@ -40,27 +47,41 @@ type Stats = {
 	deaths: number,
 	assists: number,
 	headshots: number,
+	objectives: number, -- XP earned with zones and flags
 	playingSince: number?, -- server time this participant joined the live match
+	activeSeconds: number, -- of the live match, actually playing
 	row: Folder,
 }
 
 local TICK_SECONDS = 0.25
 local ROSTER_SECONDS = 1
 local PING_SECONDS = 2
+local CURTAIN_SECONDS = 0.3 -- for clients to cover the screen before the map goes
 
-local mode: MatchState.Mode = TeamDeathmatch
+-- Where a new server may open: the maps that look best by day.
+local OPENING_MAPS = { "JadeHarbour", "CanalDorato", "MorroAzul", "PaseoAzul" }
+local OPENING_TIME: TimeOfDay.Time = "Day"
+local IDLE_SECONDS = 15 -- without moving or firing before a player counts as away
+
+local mode: MatchState.Mode = ModeList.DEFAULT
 local timing = MatchState.DEFAULT_TIMING
 local state = MatchState.new()
 local stats: { [string]: Stats } = {}
 local matchFolder: Folder
 local rosterFolder: Folder
-type VoteChoice = { read id: string, read time: TimeOfDay.Time }
+type VoteChoice = { read id: string, read time: TimeOfDay.Time, read mode: MatchState.Mode }
 local voteChoices: { VoteChoice } = {}
 -- Chance a vote choice shows its map at the time it was made for; the rest
 -- are spread over the other three times.
 local NATIVE_TIME_CHANCE = 0.4
 local votes: { [Player]: number } = {}
-local remotes: { killFeed: RemoteEvent?, results: RemoteEvent?, mapVote: RemoteEvent? } = {}
+local remotes: {
+	killFeed: RemoteEvent?,
+	killcam: RemoteEvent?,
+	results: RemoteEvent?,
+	mapVote: RemoteEvent?,
+} =
+	{}
 local voteLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 1 })
 
 local function now(): number
@@ -68,6 +89,10 @@ local function now(): number
 end
 
 -- Roster -------------------------------------------------------------------
+
+local function scoreOf(entry: Stats): number
+	return Results.score(entry.kills, entry.assists, entry.headshots, entry.objectives)
+end
 
 local function writeRow(entry: Stats)
 	local row = entry.row
@@ -78,7 +103,7 @@ local function writeRow(entry: Stats)
 	row:SetAttribute("Deaths", entry.deaths)
 	row:SetAttribute("Assists", entry.assists)
 	row:SetAttribute("Headshots", entry.headshots)
-	row:SetAttribute("Score", Results.score(entry.kills, entry.assists, entry.headshots))
+	row:SetAttribute("Score", scoreOf(entry))
 end
 
 local function addRow(id: string, name: string, team: string?, player: Player?): Stats
@@ -96,7 +121,9 @@ local function addRow(id: string, name: string, team: string?, player: Player?):
 		deaths = 0,
 		assists = 0,
 		headshots = 0,
+		objectives = 0,
 		playingSince = if state.phase == "Live" then now() else nil,
+		activeSeconds = 0,
 		row = row,
 	}
 	writeRow(entry)
@@ -110,7 +137,9 @@ local function resetStats()
 	local t = now()
 	for _, entry in stats do
 		entry.kills, entry.deaths, entry.assists, entry.headshots = 0, 0, 0, 0
+		entry.objectives = 0
 		entry.playingSince = t
+		entry.activeSeconds = 0
 		writeRow(entry)
 	end
 end
@@ -142,6 +171,16 @@ local function syncRoster()
 	end
 end
 
+-- The winner as people should read it: a team, or in Free For All a person.
+local function winnerName(): string?
+	local winner = state.winner
+	if not winner or #mode.teams > 0 then
+		return winner
+	end
+	local entry = stats[winner]
+	return if entry then entry.name else "A player who left"
+end
+
 -- Match attributes -----------------------------------------------------------
 
 local function publishState()
@@ -149,6 +188,10 @@ local function publishState()
 	matchFolder:SetAttribute("PhaseEndsAt", state.phaseEndsAt)
 	matchFolder:SetAttribute("MatchNumber", state.matchNumber)
 	matchFolder:SetAttribute("Winner", state.winner)
+	-- Named once, as the match ends: the winner may have left by the vote.
+	if state.phase == "Results" or not state.winner then
+		matchFolder:SetAttribute("WinnerName", winnerName())
+	end
 	matchFolder:SetAttribute("EndReason", state.endReason)
 	for _, team in mode.teams do
 		matchFolder:SetAttribute(`Score_{team}`, state.scores[team] or 0)
@@ -170,7 +213,7 @@ local function rowsForResults(): { Results.Row }
 		table.insert(rows, {
 			name = entry.name,
 			team = entry.team,
-			score = Results.score(entry.kills, entry.assists, entry.headshots),
+			score = scoreOf(entry),
 			kills = entry.kills,
 			deaths = entry.deaths,
 		})
@@ -186,12 +229,15 @@ local function finishMatch()
 		local player = entry.player
 		if player then
 			local outcome = Results.outcome(sideOf(id, entry), state.winner)
-			local seconds = if entry.playingSince then t - entry.playingSince else 0
+			local seconds =
+				math.min(entry.activeSeconds, if entry.playingSince then t - entry.playingSince else 0)
+			local present = if entry.playingSince then t - entry.playingSince else 0
 			local xp = Results.xpBreakdown({
 				kills = entry.kills,
 				assists = entry.assists,
 				headshots = entry.headshots,
-				won = outcome == "Win",
+				objectives = entry.objectives,
+				won = outcome == "Win" and Results.tookPart(seconds, present),
 				secondsPlayed = seconds,
 			})
 			local tally = ShotTally.take(player)
@@ -202,7 +248,7 @@ local function finishMatch()
 				mode = mode.id,
 				map = mapId,
 				result = outcome,
-				score = Results.score(entry.kills, entry.assists, entry.headshots),
+				score = scoreOf(entry),
 				kills = entry.kills,
 				deaths = entry.deaths,
 				assists = entry.assists,
@@ -211,21 +257,56 @@ local function finishMatch()
 				xp = xp.total,
 				at = os.time(),
 			})
+			AnalyticsReporter.match(player, mode.id, mapId, outcome, entry.kills)
+			AnalyticsReporter.step(player, "FirstMatch")
+			local profile = ProgressionService.profile(player)
+			if profile and rewards then
+				AnalyticsReporter.merits(player, rewards.merits, profile.merits, "Gameplay", "Match")
+				if profile.matches >= 3 then
+					AnalyticsReporter.step(player, "ThirdMatch")
+				end
+			end
 			local resultsRemote = remotes.results
 			if resultsRemote then
 				resultsRemote:FireClient(player, {
 					outcome = outcome,
 					winner = state.winner,
+					winnerName = winnerName(),
+					modeName = mode.displayName,
 					endReason = state.endReason,
 					scores = state.scores,
 					top = top,
 					xp = xp,
 					rewards = rewards, -- nil while the profile is still loading
 					map = MapService.displayName(mapId),
+					totalXp = if profile and rewards then profile.xp else nil,
 				})
 			end
 		end
 	end
+end
+
+-- Mode ---------------------------------------------------------------------
+
+local function publishMode()
+	matchFolder:SetAttribute("Mode", mode.displayName)
+	matchFolder:SetAttribute("Goal", mode.goal)
+	matchFolder:SetAttribute("Objective", mode.objective)
+	matchFolder:SetAttribute("ScoreLimit", mode.scoreLimit)
+	matchFolder:SetAttribute("Teams", table.concat(mode.teams, ","))
+end
+
+-- Changes what is played next. Teams are set up again when the warm-up starts.
+local function setMode(new: MatchState.Mode)
+	if new ~= mode then
+		for _, team in mode.teams do
+			matchFolder:SetAttribute(`Score_{team}`, nil)
+		end
+	end
+	mode = new
+	publishMode()
+	SpawnService.setRespawnDelay(mode.respawnSeconds)
+	BotService.setRespawnDelay(mode.respawnSeconds)
 end
 
 -- Map vote -----------------------------------------------------------------
@@ -238,7 +319,11 @@ local function openVote()
 		shuffled[index], shuffled[other] = shuffled[other], shuffled[index]
 	end
 	voteChoices = {}
-	for index = 1, math.min(Validate.MAX_VOTE_CHOICES, #shuffled) do
+	local count = math.min(Validate.MAX_VOTE_CHOICES, #shuffled)
+	local modes = ModeList.forVote(count, function(): number
+		return math.random()
+	end)
+	for index = 1, count do
 		local id = shuffled[index]
 		local native = MapService.nativeTime(id)
 		local time = native
@@ -251,7 +336,7 @@ local function openVote()
 			end
 			time = others[math.random(#others)]
 		end
-		table.insert(voteChoices, { id = id, time = time })
+		table.insert(voteChoices, { id = id, time = time, mode = modes[index] })
 	end
 	table.clear(votes)
 	local payload = {}
@@ -260,6 +345,7 @@ local function openVote()
 			id = choice.id,
 			time = choice.time,
 			name = `{MapService.displayName(choice.id)} · {TimeOfDay.NAMES[choice.time]}`,
+			mode = choice.mode.displayName,
 		})
 		matchFolder:SetAttribute(`Vote{index}`, 0)
 	end
@@ -305,35 +391,59 @@ local function closeVote()
 		end
 	end
 	local winner = leaders[math.random(#leaders)]
+	setMode(winner.mode)
 	for index = 1, Validate.MAX_VOTE_CHOICES do
 		matchFolder:SetAttribute(`Vote{index}`, nil)
 	end
 	voteChoices = {}
 	if winner.id ~= MapService.current() then
-		MapService.load(winner.id, winner.time)
+		-- Clients draw a loading curtain over the swap while this is set.
+		matchFolder:SetAttribute("LoadingMap", MapService.displayName(winner.id))
+		task.wait(CURTAIN_SECONDS)
+		local ok, problem = pcall(MapService.load, winner.id, winner.time)
+		matchFolder:SetAttribute("LoadingMap", nil)
+		if not ok then
+			error(problem, 0)
+		end
 	elseif winner.time ~= MapService.currentTime() then
 		MapService.relight(winner.time) -- same map, new time: no rebuild
 	end
 end
 
+-- Tops the match up with bots, or sends them all away.
+local function fillWithBots(wanted: boolean)
+	local counts: { [string]: number } = {}
+	if wanted then
+		counts = if #mode.teams > 0 then TeamService.counts() else { [""] = #Players:GetPlayers() }
+	end
+	BotService.sync(mode.teams, mode.teamSize, counts)
+end
+
 -- Phases -------------------------------------------------------------------
 
 local function enterPhase(previous: MatchState.Phase, phase: MatchState.Phase)
+	if phase ~= "Live" then
+		ObjectiveService.stop()
+	end
 	if phase == "WarmUp" then
 		if previous == "Vote" then
 			closeVote()
 			TeamService.configure(mode.teams) -- rebalance for the new match
+			fillWithBots(true) -- before the spawns below: the mode may have changed
 		end
 		DamageService.setEnabled(true)
 		resetStats()
-		SpawnService.spawnAll()
+		SpawnService.setDeployOpen(true)
+		SpawnService.allToLobby()
 		BotService.respawnAll()
 	elseif phase == "Live" then
 		resetStats()
+		ObjectiveService.begin(mode)
 		SpawnService.spawnAll()
 		BotService.respawnAll()
 	elseif phase == "Results" then
 		DamageService.setEnabled(false)
+		SpawnService.setDeployOpen(false)
 		BotService.setActive(false)
 		finishMatch()
 	elseif phase == "Vote" then
@@ -364,6 +474,14 @@ local function setState(newState: MatchState.State)
 	publishState()
 end
 
+-- Tells a player who killed them, so their client can replay it (the killcam).
+local function tellVictim(event: DamageService.KillEvent)
+	local entry = stats[event.victimId]
+	if remotes.killcam and entry and entry.player and event.killerModel then
+		remotes.killcam:FireClient(entry.player, event.killerModel)
+	end
+end
+
 local function onKill(event: DamageService.KillEvent)
 	local feed = remotes.killFeed
 	if feed then
@@ -389,6 +507,7 @@ local function onKill(event: DamageService.KillEvent)
 			if victimPlayer then victimPlayer.UserId else nil
 		)
 	end
+	tellVictim(event)
 	if state.phase ~= "Live" then
 		return
 	end
@@ -407,6 +526,7 @@ local function onKill(event: DamageService.KillEvent)
 		writeRow(killer)
 		if killer.player and event.weaponId then
 			ShotTally.kill(killer.player, event.weaponId, event.headshot)
+			AnalyticsReporter.step(killer.player, "FirstKill")
 		end
 	end
 	for _, assistId in event.assists do
@@ -419,8 +539,51 @@ local function onKill(event: DamageService.KillEvent)
 	setState(MatchState.recordKill(state, mode, timing, event, now()))
 end
 
-local function teamCounts(): { [string]: number }
-	return TeamService.counts()
+-- Zones held, flags brought home, and the people who did it.
+local function onObjective(scored: ObjectiveService.Scored)
+	if state.phase ~= "Live" then
+		return
+	end
+	for id, amount in scored.earned do
+		local entry = stats[id]
+		if entry then
+			entry.objectives += amount
+			writeRow(entry)
+		end
+	end
+	if next(scored.points) then
+		setState(MatchState.addScores(state, mode, timing, scored.points, now()))
+	end
+end
+
+-- Bots play at the level of the average person here, eased off for anyone who
+-- is being beaten badly.
+local function setBotLevel()
+	local total, count = 0, 0
+	for _, entry in stats do
+		local player = entry.player
+		if player then
+			local level = player:GetAttribute("Level")
+			total += BotSkill.effectiveLevel(
+				if typeof(level) == "number" then level else 1,
+				entry.kills,
+				entry.deaths
+			)
+			count += 1
+		end
+	end
+	BotService.setLevel(if count > 0 then total / count else 1)
+end
+
+local function countActive(seconds: number)
+	if state.phase ~= "Live" then
+		return
+	end
+	for _, entry in stats do
+		if entry.player and MovementService.idleSeconds(entry.player) < IDLE_SECONDS then
+			entry.activeSeconds += seconds
+		end
+	end
 end
 
 local lastRoster, lastPing = 0, 0
@@ -429,9 +592,11 @@ local function tick()
 	local t = now()
 	setState(MatchState.update(state, mode, timing, now(), #Players:GetPlayers()))
 	if t - lastRoster >= ROSTER_SECONDS then
+		countActive(math.min(t - lastRoster, 2 * ROSTER_SECONDS))
 		lastRoster = t
+		setBotLevel()
 		local active = state.phase == "WarmUp" or state.phase == "Live"
-		BotService.sync(mode.teams, mode.teamSize, if active then teamCounts() else {})
+		fillWithBots(active)
 		syncRoster()
 	end
 	if t - lastPing >= PING_SECONDS then
@@ -456,29 +621,37 @@ end
 local function createFolders()
 	matchFolder = Instance.new("Folder")
 	matchFolder.Name = "Match"
-	matchFolder:SetAttribute("Mode", mode.displayName)
-	matchFolder:SetAttribute("ScoreLimit", mode.scoreLimit)
-	matchFolder:SetAttribute("Teams", table.concat(mode.teams, ","))
+	publishMode()
 	rosterFolder = Instance.new("Folder")
 	rosterFolder.Name = "Roster"
 	rosterFolder.Parent = matchFolder
 	matchFolder.Parent = ReplicatedStorage
 end
 
+-- For testing in Studio: the Workspace attributes OF_DevMode and OF_DevMap name
+-- the first mode and map. Never read in a published game.
+local function studioChoice<T>(attribute: string, find: (string) -> T?): T?
+	local value = if RunService:IsStudio() then Workspace:GetAttribute(attribute) else nil
+	return if typeof(value) == "string" then find(value) else nil
+end
+
 function MatchService.start()
 	createFolders()
 	remotes.killFeed = Remotes.event("KillFeed")
+	remotes.killcam = Remotes.event("Killcam")
 	remotes.results = Remotes.event("MatchResults")
 	remotes.mapVote = Remotes.event("MapVote")
 	Remotes.event("MapVote").OnServerEvent:Connect(onVote)
+	setMode(studioChoice("OF_DevMode", ModeList.get) or mode)
 	TeamService.configure(mode.teams)
-	SpawnService.setRespawnDelay(mode.respawnSeconds)
-	BotService.setRespawnDelay(mode.respawnSeconds)
-	local first = MapService.ids()[1]
-	if not MapService.load(first) then
+	local first = studioChoice("OF_DevMap", function(id: string): string?
+		return if table.find(MapService.ids(), id) then id else nil
+	end) or OPENING_MAPS[math.random(#OPENING_MAPS)]
+	if not MapService.load(first, OPENING_TIME) then
 		warn(`[MatchService] the first map ({first}) failed to build`)
 	end
 	DamageService.onKill(onKill)
+	ObjectiveService.onScored(onObjective)
 	Players.PlayerRemoving:Connect(function(player)
 		votes[player] = nil
 		RateLimiter.forget(voteLimiter, tostring(player.UserId))

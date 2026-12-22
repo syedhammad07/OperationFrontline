@@ -255,12 +255,12 @@ function CareerPanel.build(parent: Frame, position: UDim2, getEditingId: () -> s
 		UiKit.button(column, "Skin", UDim2.fromOffset(WIDTH, 30), UDim2.fromOffset(0, 26), onSkinClicked)
 	skinButton.RichText = true
 	skinButton.TextSize = 14
-	camoLine = label(column, "Camo", 60, 36, 13)
+	camoLine = label(column, "Camo", 60, 36, 14)
 	outfitButton =
 		UiKit.button(column, "Outfit", UDim2.fromOffset(WIDTH, 30), UDim2.fromOffset(0, 100), onOutfitClicked)
 	outfitButton.RichText = true
 	outfitButton.TextSize = 14
-	careerLine = label(column, "Career", 134, 36, 13)
+	careerLine = label(column, "Career", 134, 36, 14)
 	label(column, "CratesTitle", 178, 24, 16).Text = "<b>SUPPLY CRATES</b>"
 	local crateRemote = Remotes.event("OpenCrate")
 	crateButton = UiKit.button(
@@ -275,12 +275,12 @@ function CareerPanel.build(parent: Frame, position: UDim2, getEditingId: () -> s
 		end
 	)
 	crateButton.TextSize = 14
-	label(column, "Odds", 238, 32, 12).Text = oddsText()
-	resultLine = label(column, "CrateResult", 272, 36, 13)
-	label(column, "CrateNote", 308, 30, 11).Text =
+	label(column, "Odds", 238, 32, 13).Text = oddsText()
+	resultLine = label(column, "CrateResult", 272, 36, 14)
+	label(column, "CrateNote", 308, 32, 12).Text =
 		`<font color="#a0a09b">Free: one every {Rewards.MATCHES_PER_CRATE} matches and one per level from {Rewards.FIRST_CRATE_LEVEL}. Never sold.</font>`
 	buildPacks(column, 342)
-	statusLine = label(column, "Status", 446, 24, 13)
+	statusLine = label(column, "Status", 446, 24, 14)
 	UiKit.accented(statusLine, "TextColor3")
 	crateRemote.OnClientEvent:Connect(showCrate)
 	equipRemote.OnClientEvent:Connect(function(ok: unknown, message: unknown)

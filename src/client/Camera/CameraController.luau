@@ -6,7 +6,8 @@
 -- Bob, dip and roll do not change where the camera looks, so they do not
 -- accumulate. Recoil is applied as a change in look direction, which Roblox's
 -- camera keeps into the next frame: that is what moves the aim point (GDD,
--- Recoil). Only the change since last frame is applied, so recovery works too.
+-- Recoil). Only the change since last frame is applied, so recovery works too;
+-- each kick is spread over a few frames, so the view climbs instead of jumping.
 -- Aiming down sights scales the field of view and mouse sensitivity.
 
 local Players = game:GetService("Players")
@@ -18,11 +19,13 @@ local Workspace = game:GetService("Workspace")
 local FieldOfView = require(ReplicatedStorage.Shared.Camera.FieldOfView)
 local MovementController = require(script.Parent.Parent.Movement.MovementController)
 local Spring = require(ReplicatedStorage.Shared.Math.Spring)
+local ThirdPerson = require(script.Parent.ThirdPerson)
 
 local CameraController = {}
 
 -- Placeholder tuning values; the GDD gives the behaviour, not the numbers.
 local HEIGHT_BY_STANCE: { [string]: number } = { Crouch = -1.6, Slide = -2.2 }
+local LOOK_LIMIT = math.rad(80) -- the same as Roblox's own camera
 local HEIGHT_SPRING = { frequency = 5, damping = 1 } -- settles in about 0.15 s
 local ROLL_SPRING = { frequency = 3, damping = 0.85 }
 local DIP_SPRING = { frequency = 4, damping = 0.45 }
@@ -33,8 +36,10 @@ local BOB_VERTICAL_STUDS = 0.05
 local BOB_HORIZONTAL_STUDS = 0.035
 local DIP_VELOCITY_PER_FALL_SPEED = 0.12 -- camera dip speed (studs/s) per stud/s of fall
 local MAX_FALL_SPEED = 80
+local RECOIL_SNAP_DEGREES = 0.005
 local WALK_SPEED_FOR_FULL_BOB = 16
 local KICK_SPRING = { frequency = 8, damping = 0.5 }
+local RECOIL_CATCH_UP = 38 -- per second: about 85% of a kick lands within 0.05 s
 local KICK_ROLL_PER_DEGREE = 0.6 -- roll velocity (degrees/s) per degree of visual kick, x10
 
 local player = Players.LocalPlayer
@@ -50,6 +55,7 @@ local adsProgress = 0
 local adsZoom = 1
 local recoilTarget = Vector2.zero -- degrees (x = pitch up, y = yaw right)
 local recoilApplied = Vector2.zero
+local lookDelta = Vector2.zero -- degrees turned by a dragged button (x = up, y = right)
 local random = Random.new()
 
 -- Rotates the look direction by small pitch and yaw changes, in degrees.
@@ -83,13 +89,25 @@ local function update(dt: number)
 
 	local recoilDelta = recoilTarget - recoilApplied
 	if recoilDelta.Magnitude > 1e-6 then
-		camera.CFrame = turn(camera.CFrame, recoilDelta.X, recoilDelta.Y)
-		recoilApplied = recoilTarget
+		local moved = recoilDelta * (1 - math.exp(-RECOIL_CATCH_UP * dt))
+		if recoilDelta.Magnitude < RECOIL_SNAP_DEGREES then
+			moved = recoilDelta
+		end
+		camera.CFrame = turn(camera.CFrame, moved.X, moved.Y)
+		recoilApplied += moved
 	end
 	kickRoll = Spring.step(kickRoll, 0, KICK_SPRING, dt)
+	if lookDelta ~= Vector2.zero then
+		local zoom = 1 + (adsZoom - 1) * adsProgress
+		local pitch = camera.CFrame:ToEulerAnglesYXZ()
+		local wanted = math.clamp(pitch + math.rad(lookDelta.X * zoom), -LOOK_LIMIT, LOOK_LIMIT)
+		camera.CFrame = turn(camera.CFrame, math.deg(wanted - pitch), lookDelta.Y * zoom)
+		lookDelta = Vector2.zero
+	end
 
 	height = Spring.step(height, HEIGHT_BY_STANCE[stance] or 0, HEIGHT_SPRING, dt)
-	humanoid.CameraOffset = Vector3.new(0, height.position, 0)
+	-- Crouching lowers the body too; the camera only makes up the rest.
+	humanoid.CameraOffset = Vector3.new(0, height.position + MovementController.bodyDrop(), 0)
 
 	roll = Spring.step(roll, if stance == "Slide" then SLIDE_ROLL_RADIANS else 0, ROLL_SPRING, dt)
 	dip = Spring.step(dip, 0, DIP_SPRING, dt)
@@ -101,9 +119,14 @@ local function update(dt: number)
 	local bobX = math.sin(bobPhase) * BOB_HORIZONTAL_STUDS * bobAmount.position
 	local bobY = math.sin(bobPhase * 2) * BOB_VERTICAL_STUDS * bobAmount.position
 
-	camera.CFrame = camera.CFrame
+	local finished = camera.CFrame
 		* CFrame.new(bobX, bobY + dip.position, 0)
 		* CFrame.Angles(0, 0, roll.position + math.rad(kickRoll.position) * shakeScale)
+	-- A menu or the killcam holds the camera itself (Scriptable): leave it.
+	if camera.CameraType == Enum.CameraType.Scriptable then
+		return
+	end
+	camera.CFrame = ThirdPerson.apply(finished, character :: Model, adsProgress, dt)
 end
 
 local function onLanded(fallSpeed: number)
@@ -123,6 +146,12 @@ function CameraController.setRecoil(pitchDegrees: number, yawDegrees: number)
 	recoilTarget = Vector2.new(pitchDegrees, yawDegrees)
 end
 
+-- Turns the view, in degrees: for a finger dragging a button on a touch screen,
+-- which Roblox's own camera ignores. Slower while zoomed in, like the mouse.
+function CameraController.look(pitchDegrees: number, yawDegrees: number)
+	lookDelta += Vector2.new(pitchDegrees, yawDegrees)
+end
+
 -- Visual-only kick per shot: camera roll that springs back, never the aim.
 function CameraController.kick(degrees: number)
 	local side = if random:NextNumber() < 0.5 then -1 else 1
@@ -140,8 +169,19 @@ function CameraController.setAim(progress: number, zoom: number)
 	adsZoom = math.clamp(zoom, 0.1, 1)
 end
 
+-- Roblox does not move the camera to a new body while a menu or the killcam
+-- holds it, so a player who respawned meanwhile kept the view from the old one.
+local function followBody(character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	local camera = Workspace.CurrentCamera
+	if camera and humanoid and humanoid:IsA("Humanoid") and player.Character == character then
+		camera.CameraSubject = humanoid
+	end
+end
+
 function CameraController.start()
 	player.CameraMode = Enum.CameraMode.LockFirstPerson
+	player.CharacterAdded:Connect(followBody)
 	CameraController.setFieldOfView(chosenFieldOfView)
 	MovementController.onLanded(onLanded)
 	RunService:BindToRenderStep("OF_CameraEffects", Enum.RenderPriority.Camera.Value + 1, update)

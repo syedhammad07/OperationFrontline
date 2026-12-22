@@ -13,6 +13,7 @@
 local CityKit = require(script.Parent.CityKit)
 local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
+local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
 
 local KitsuneAlley = {}
@@ -384,8 +385,13 @@ local function rows(map: Instance)
 			style = TOKYO,
 			walls = TOKYO_WALLS,
 			onBlock = neon,
+			houses = if index == 1
+				then { { from = -92, to = -66, solidFloors = 3 } }
+				else { { from = -44, to = -18, cellar = "Side" } },
 		})
 	end
+	local cellarZ = (AVENUE[2] + BACK_STREET[1]) / 2
+	Houses.tunnel(map, { Vector2.new(-18, cellarZ), Vector2.new(18, cellarZ) })
 	-- North of the back street.
 	CityRows.mirrored(map, {
 		x0 = -EDGE_X,
@@ -398,6 +404,7 @@ local function rows(map: Instance)
 		last = false,
 		floors = { 3, 6 },
 		seed = 490,
+		houses = { { from = -100, to = -74 } },
 		style = TOKYO,
 		walls = TOKYO_WALLS,
 	})
@@ -887,7 +894,7 @@ local function shrine(map: Instance)
 			Vector3.new(1.1, 0.6, 0.4),
 			CFrame.new(sx * 9, 3.4, z0 - 3.8),
 			LANTERN_RED,
-			Enum.Material.Fabric
+			Enum.Material.Leather
 		)
 	end
 	CityKit.detail(
@@ -989,8 +996,8 @@ function KitsuneAlley.build(map: Model)
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 100)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), CityKit.ASPHALT, Enum.Material.Asphalt)
 	MapKit.menuShot(map, 1, Vector3.new(-44, 7, -8), Vector3.new(0, 26, -20))
-	MapKit.menuShot(map, 2, Vector3.new(-82, 6, -22), Vector3.new(-82, 7, -58))
-	MapKit.menuShot(map, 3, Vector3.new(-108, 22, -66), Vector3.new(-20, 20, -70))
+	MapKit.menuShot(map, 2, Vector3.new(87, 25, -64), Vector3.new(52, 26, -29))
+	MapKit.menuShot(map, 3, Vector3.new(-81, 23, -56), Vector3.new(-31, 24, -56))
 end
 
 return KitsuneAlley

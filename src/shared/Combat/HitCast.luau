@@ -48,4 +48,37 @@ function HitCast.cast(world: any, origin: Vector3, direction: Vector3, params: a
 	return nil
 end
 
+local ARMS: { [string]: boolean } = {
+	RightUpperArm = true,
+	RightLowerArm = true,
+	RightHand = true,
+	LeftUpperArm = true,
+	LeftLowerArm = true,
+	LeftHand = true,
+}
+local BEHIND_ARM_STUDS = 3
+
+function HitCast.isArm(part: any): boolean
+	return ARMS[part.Name] == true and HitCast.isBodyPart(part)
+end
+
+-- Soldiers hold their gun in front of the chest, so from the front their arms
+-- cover it. A bullet that meets an arm carries on: if the same soldier's head
+-- or torso is right behind, that is what it hit; otherwise the arm stands.
+function HitCast.pastArms(world: any, result: any, direction: Vector3, params: any): any
+	local hit = result
+	while HitCast.isArm(hit.Instance) do
+		params:AddToFilter(hit.Instance)
+		local left = BEHIND_ARM_STUDS - (hit.Position - result.Position).Magnitude
+		local behind = if left > 0
+			then HitCast.cast(world, hit.Position, direction.Unit * left, params)
+			else nil
+		if not behind or behind.Instance.Parent ~= result.Instance.Parent then
+			return result
+		end
+		hit = behind
+	end
+	return hit
+end
+
 return HitCast

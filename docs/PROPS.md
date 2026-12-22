@@ -45,5 +45,5 @@ down, that prop's mesh stops loading in the game.
    and add a row here.
 4. Place it with `MapKit.prop(map, "<Name>", base, yaw, scale)`. If players
    take cover behind it, use `MapKit.propCover`, so a grey-box block stands in
-   if it fails to load. `lune run tests/Maps.spec.luau` checks that it stands
+   if it fails to load. `lune run tests/Map01.spec.luau` (to `Map12`) checks that it stands
    on ground and clear of walls, spawns and other props.

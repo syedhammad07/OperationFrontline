@@ -61,6 +61,15 @@ function TargetRegistry.all(): { Target }
 	return list
 end
 
+-- Every registered model, for rays that should see only the map.
+function TargetRegistry.models(): { Instance }
+	local list: { Instance } = {}
+	for model in targets do
+		table.insert(list, model)
+	end
+	return list
+end
+
 function TargetRegistry.register(model: Model, player: Player?, id: string?): Target?
 	local existing = targets[model]
 	if existing then
@@ -95,6 +104,15 @@ end
 
 function TargetRegistry.unregister(model: Model)
 	targets[model] = nil
+end
+
+function TargetRegistry.byId(id: string): Target?
+	for _, target in targets do
+		if target.id == id then
+			return target
+		end
+	end
+	return nil
 end
 
 -- The registered target a part belongs to, if any.

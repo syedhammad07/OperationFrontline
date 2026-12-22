@@ -14,6 +14,7 @@
 local CityKit = require(script.Parent.CityKit)
 local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
+local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
 
 local IronLoop = {}
@@ -192,7 +193,7 @@ end
 -- Ground ------------------------------------------------------------------------
 
 local SIDEWALK = Color3.fromRGB(150, 148, 144)
-local ASPHALT = Color3.fromRGB(56, 56, 58)
+local ASPHALT = Color3.fromRGB(100, 100, 104)
 
 local function ground(map: Instance)
 	MapKit.box(
@@ -302,6 +303,7 @@ local function rows(map: Instance)
 			style = CHICAGO,
 			walls = WALLS,
 			onBlock = escapes(map, "N", 0.75),
+			houses = if i == 2 then { { from = -60, to = -34 } } else nil,
 		})
 	end
 	CityRows.mirrored(map, {
@@ -318,7 +320,10 @@ local function rows(map: Instance)
 		style = CHICAGO,
 		walls = WALLS,
 		onBlock = escapes(map, "S", 0.75),
+		houses = { { from = -106, to = -80 }, { from = -50, to = -24, cellar = "Side" } },
 	}, { GANGWAY })
+	local cellarZ = (ALLEY[2] + NORTH[1]) / 2
+	Houses.tunnel(map, { Vector2.new(-24, cellarZ), Vector2.new(24, cellarZ) })
 	CityRows.mirrored(map, {
 		x0 = -EDGE_X,
 		x1 = -EL_X,
@@ -714,9 +719,9 @@ end
 local function streets(map: Instance)
 	for _, sx in { -1, 1 } do
 		-- Dumpsters and crates in the alley, against the walls.
-		MapKit.prop(map, "Dumpster", Vector3.new(sx * 104, 0.05, ALLEY[2] - 3.2), if sx < 0 then 180 else 0)
-		MapKit.prop(map, "Dumpster", Vector3.new(sx * 44, 0.05, ALLEY[1] + 3.2), 0)
-		MapKit.prop(map, "Pallet", Vector3.new(sx * 30, 0.05, ALLEY[2] - 3.8), 90)
+		MapKit.prop(map, "Dumpster", Vector3.new(sx * 62, 0.05, ALLEY[2] - 3.2), if sx < 0 then 180 else 0)
+		MapKit.prop(map, "Dumpster", Vector3.new(sx * 28, 0.05, ALLEY[1] + 3.2), 0)
+		MapKit.prop(map, "Pallet", Vector3.new(sx * 68, 0.05, ALLEY[2] - 3.8), 90)
 		MapKit.cover(
 			map,
 			"Crates",
@@ -828,7 +833,7 @@ function IronLoop.build(map: Model)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), SIDEWALK, Enum.Material.Pavement)
 	MapKit.menuShot(map, 1, Vector3.new(-12, DECK_Y + 6, -80), Vector3.new(0, DECK_Y + 6, 0))
 	MapKit.menuShot(map, 2, Vector3.new(-10, 6, -34), Vector3.new(4, 16, 20))
-	MapKit.menuShot(map, 3, Vector3.new(-110, 6, -2), Vector3.new(-60, 10, -2))
+	MapKit.menuShot(map, 3, Vector3.new(-92, 25, -51), Vector3.new(-56, 26, -15))
 end
 
 return IronLoop

@@ -15,10 +15,13 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Damage = require(ReplicatedStorage.Shared.Combat.Damage)
 local FireControl = require(ReplicatedStorage.Shared.Combat.FireControl)
+local HitCast = require(ReplicatedStorage.Shared.Combat.HitCast)
 local HitValidator = require(ReplicatedStorage.Shared.Combat.HitValidator)
 local HitZones = require(ReplicatedStorage.Shared.Combat.HitZones)
 local Loadout = require(ReplicatedStorage.Shared.Weapons.Loadout)
@@ -28,7 +31,9 @@ local Validate = require(ReplicatedStorage.Shared.Net.Validate)
 local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
 
 local DamageService = require(script.Parent.DamageService)
+local GlassService = require(script.Parent.GlassService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local MovementService = require(script.Parent.MovementService)
 local ShotTally = require(script.Parent.ShotTally)
 local TargetRegistry = require(script.Parent.TargetRegistry)
 
@@ -55,11 +60,14 @@ local DRAW_TOLERANCE_SECONDS = 0.1 -- latency jitter on the draw timer
 local RELOAD_TOLERANCE_SECONDS = 0.1 -- latency jitter on the reload timer
 local FIRE_RATE_TOLERANCE = 1.15 -- 15% above the weapon's rate, for jitter
 local FIRE_BURST = 3 -- shots that may arrive bunched together
+local HITCH_SECONDS = 0.5 -- a network stall this long never costs an honest player a shot
 local LOS_END_MARGIN = 0.5 -- studs short of the hit point, to skip the target's own surface
 local WARN_INTERVAL_SECONDS = 5
+local ARM_CENTRE = Vector3.new(0, 0.8, 0) -- chest height above the root part
+local ARM_REACH = 1.5 -- studs; the usual hit tolerance is added to it
 
 local combat: { [Player]: PlayerCombat } = {}
-local fireLimiters: { [string]: RateLimiter.Limiter } = {}
+local fireLimiters: { [string]: { RateLimiter.Limiter } } = {}
 -- A shotgun blast lands up to 8 pellet hits at once.
 local hitLimiter = RateLimiter.new({ capacity = 16, refillPerSecond = 40 })
 local reloadLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 2 })
@@ -67,6 +75,7 @@ local reloadLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 2 })
 local remotes: {
 	hitConfirm: RemoteEvent?,
 	ammoSync: RemoteEvent?,
+	resupply: RemoteEvent?,
 	shotRelay: UnreliableRemoteEvent?,
 } =
 	{}
@@ -79,16 +88,37 @@ local function gravity(): Vector3
 	return Vector3.new(0, -Workspace.Gravity, 0)
 end
 
-local function limiterFor(config: WeaponConfig.Config): RateLimiter.Limiter
-	local limiter = fireLimiters[config.id]
-	if not limiter then
-		limiter = RateLimiter.new(FireControl.serverBudget(config, FIRE_RATE_TOLERANCE, FIRE_BURST))
-		fireLimiters[config.id] = limiter
+-- Two limits per weapon: one on how fast shots may come right now, one on how
+-- many anyone can keep up.
+local function withinFireRate(player: Player, config: WeaponConfig.Config, t: number): boolean
+	local limiters = fireLimiters[config.id]
+	if not limiters then
+		limiters = {
+			RateLimiter.new(FireControl.serverBudget(config, FIRE_RATE_TOLERANCE, FIRE_BURST)),
+			RateLimiter.new(FireControl.longRunBudget(config, HITCH_SECONDS)),
+		}
+		fireLimiters[config.id] = limiters
 	end
-	return limiter
+	local key = tostring(player.UserId)
+	for _, limiter in limiters do
+		if not RateLimiter.tryConsume(limiter, key, t) then
+			return false
+		end
+	end
+	return true
+end
+
+-- In Studio, refusals are counted by reason on ServerStorage, so a play test can
+-- tell honest shots that were lost from shots that deserved it.
+local function countRefusal(reason: string)
+	if RunService:IsStudio() then
+		local name = "Refused_" .. string.gsub(reason, "%W", "_")
+		ServerStorage:SetAttribute(name, ((ServerStorage:GetAttribute(name) :: number?) or 0) + 1)
+	end
 end
 
 local function reject(player: Player, state: PlayerCombat, reason: string)
+	countRefusal(reason)
 	local t = now()
 	if t - state.lastWarnAt >= WARN_INTERVAL_SECONDS then
 		state.lastWarnAt = t
@@ -156,7 +186,7 @@ local function onFire(player: Player, ...: unknown)
 	if not Loadout.isReady(loadout, t + DRAW_TOLERANCE_SECONDS) then
 		return reject(player, state, "fired while drawing")
 	end
-	if not RateLimiter.tryConsume(limiterFor(config), tostring(player.UserId), t) then
+	if not withinFireRate(player, config, t) then
 		return reject(player, state, "fire rate")
 	end
 	local pelletsOk, pelletReason =
@@ -173,6 +203,8 @@ local function onFire(player: Player, ...: unknown)
 		now = t,
 		ping = player:GetNetworkPing(),
 		shooterHistory = shooter.history,
+		shooterSpeed = (shooter.root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude,
+		shooterFall = -shooter.root.AssemblyLinearVelocity.Y,
 		tuning = HitValidator.DEFAULT_TUNING,
 	})
 	if not ok then
@@ -188,12 +220,17 @@ local function onFire(player: Player, ...: unknown)
 	DamageService.unprotect(shooter.model) -- firing ends spawn protection (GDD)
 	rememberShot(state, id, { pellets = pellets, landed = {}, config = config, counted = false })
 	ShotTally.fired(player, config.id)
+	MovementService.acted(player)
+	GlassService.shot(payload.origin, payload.directions, config.maxRange)
 	relayShot(player, payload.origin, payload.directions, config)
 end
 
 -- Check 4: a straight line from muzzle to hit point. At long range the real
 -- path is an arc; the chord is a close approximation (see known issues).
-local function isBlocked(origin: Vector3, hitPosition: Vector3, shooter: Model?, target: Model): boolean
+-- Only the map can block it. Other soldiers are left out: the shooter's screen
+-- shows them a moment late, so a bullet that passed someone there could be
+-- refused because of where they stand now (B-27).
+local function isBlocked(origin: Vector3, hitPosition: Vector3): boolean
 	local offset = hitPosition - origin
 	local length = offset.Magnitude
 	if length <= LOS_END_MARGIN then
@@ -201,7 +238,7 @@ local function isBlocked(origin: Vector3, hitPosition: Vector3, shooter: Model?,
 	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = if shooter then { shooter, target } else { target }
+	params.FilterDescendantsInstances = TargetRegistry.models()
 	params.RespectCanCollide = true
 	return Workspace:Raycast(origin, offset.Unit * (length - LOS_END_MARGIN), params) ~= nil
 end
@@ -235,6 +272,13 @@ local function onHit(player: Player, ...: unknown)
 	end
 	local position = payload.position
 	local partOffset = part.Position - target.root.Position
+	local partRadius = part.Size.Magnitude / 2
+	if HitCast.isArm(part) then
+		-- Clients pose the arms on the gun; the server only sees them at the
+		-- soldier's sides. An arm can be anywhere within reach of the chest.
+		-- It still only ever scores a limb hit.
+		partOffset, partRadius = ARM_CENTRE, ARM_REACH
+	end
 	local config = record.config
 	local ok, reason, _, rootAtHit = HitValidator.checkHit({
 		shot = shot,
@@ -246,13 +290,13 @@ local function onHit(player: Player, ...: unknown)
 		ping = player:GetNetworkPing(),
 		targetHistory = target.history,
 		partOffset = partOffset,
-		partRadius = part.Size.Magnitude / 2,
+		partRadius = partRadius,
 		tuning = HitValidator.DEFAULT_TUNING,
 	})
 	if not ok then
 		return reject(player, state, reason or "bad hit")
 	end
-	if isBlocked(shot.origin, position, player.Character, target.model) then
+	if isBlocked(shot.origin, position) then
 		return reject(player, state, "line of sight blocked")
 	end
 	record.landed[payload.pellet] = true
@@ -305,6 +349,24 @@ local function onSwitched(player: Player, previousId: string)
 	end
 end
 
+-- A kill is worth a spare magazine, so a good run does not end on 0 / 0.
+local function onKill(event: DamageService.KillEvent)
+	local player = if event.killerModel then Players:GetPlayerFromCharacter(event.killerModel) else nil
+	local state = player and combat[player]
+	if not player or not state or not event.weaponId or event.killerId == event.victimId then
+		return
+	end
+	local config = LoadoutService.configFor(player, event.weaponId)
+	if not config then
+		return
+	end
+	local fire = FireControl.update(fireStateFor(state, config), config, now())
+	state.fire[config.id] = FireControl.resupply(fire, config)
+	if remotes.resupply then
+		remotes.resupply:FireClient(player, config.id)
+	end
+end
+
 local function onPlayerAdded(player: Player)
 	local state: PlayerCombat =
 		{ fire = {}, shots = {}, shotOrder = {}, lastShotId = 0, lastWarnAt = -math.huge }
@@ -321,8 +383,10 @@ local function onPlayerRemoving(player: Player)
 	combat[player] = nil
 	ShotTally.forget(player) -- a player who leaves mid-match gets no match result
 	local key = tostring(player.UserId)
-	for _, limiter in fireLimiters do
-		RateLimiter.forget(limiter, key)
+	for _, limiters in fireLimiters do
+		for _, limiter in limiters do
+			RateLimiter.forget(limiter, key)
+		end
 	end
 	RateLimiter.forget(hitLimiter, key)
 	RateLimiter.forget(reloadLimiter, key)
@@ -331,6 +395,8 @@ end
 function CombatService.start()
 	remotes.hitConfirm = Remotes.event("HitConfirm")
 	remotes.ammoSync = Remotes.event("AmmoSync")
+	remotes.resupply = Remotes.event("Resupply")
+	DamageService.onKill(onKill)
 	remotes.shotRelay = Remotes.unreliable("ShotRelay")
 	Remotes.event("Fire").OnServerEvent:Connect(onFire)
 	Remotes.event("Hit").OnServerEvent:Connect(onHit)

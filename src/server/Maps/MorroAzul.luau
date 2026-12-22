@@ -20,6 +20,7 @@
 
 local CityKit = require(script.Parent.CityKit)
 local CityProps = require(script.Parent.CityProps)
+local CityRows = require(script.Parent.CityRows)
 local MapKit = require(script.Parent.MapKit)
 
 local MorroAzul = {}
@@ -243,6 +244,42 @@ local function row(map: Model, spec: RowSpec)
 	end
 end
 
+-- Houses players can go into. The avenue's stand against the first terrace,
+-- so only their upstairs back windows look out, just over the rua.
+local AVENUE_HOUSES: { CityRows.OpenHouse } = {
+	{ from = -46, to = -20, back = { "Closed", "Windows" } },
+	{ from = 20, to = 46, back = { "Closed", "Windows" } },
+}
+local TOP_HOUSES: { CityRows.OpenHouse } = {
+	{ from = -92, to = -66 },
+	{ from = -62, to = -36 },
+	{ from = 36, to = 62 },
+	{ from = 66, to = 92 },
+}
+
+local function rowWithHouses(map: Model, spec: RowSpec, houses: { CityRows.OpenHouse })
+	CityRows.around(spec.x0, spec.x1, houses, function(x0, x1, first, last)
+		local part = table.clone(spec)
+		part.x0, part.x1 = x0, x1
+		part.west, part.east = first and spec.west, last and spec.east
+		part.seed = spec.seed + math.floor(x0) * 3
+		row(map, part)
+	end, function(house)
+		CityRows.openHouse(map, {
+			x0 = house.from,
+			x1 = house.to,
+			z0 = spec.z0,
+			z1 = spec.z1,
+			base = spec.base,
+			fronts = spec.fronts,
+			floors = spec.floors,
+			seed = spec.seed + math.floor(house.from),
+			style = spec.style or RIO,
+			walls = WALLS,
+		}, house, false, false)
+	end)
+end
+
 -- The hill ------------------------------------------------------------------------
 
 local function terraces(map: Model)
@@ -276,7 +313,7 @@ local function terraces(map: Model)
 		"Avenue",
 		Vector3.new(-HALF_X, 0, AVENUE_Z0),
 		Vector3.new(HALF_X, 0.05, AVENUE_Z1),
-		Color3.fromRGB(56, 56, 60),
+		Color3.fromRGB(100, 100, 106),
 		Enum.Material.Asphalt
 	)
 	for _, z in { { -HALF_Z, AVENUE_Z0 }, { AVENUE_Z1, AVENUE_ROW_Z0 } } do
@@ -382,7 +419,7 @@ end
 
 local function avenueRow(map: Model)
 	for index, piece in without(-EDGE_X, EDGE_X, AVENUE_STAIRS) do
-		row(map, {
+		rowWithHouses(map, {
 			x0 = piece[1],
 			x1 = piece[2],
 			z0 = AVENUE_ROW_Z0,
@@ -394,7 +431,7 @@ local function avenueRow(map: Model)
 			east = isEdge(piece[2], AVENUE_STAIRS),
 			floors = { 2, 2 },
 			seed = 700 + index,
-		})
+		}, AVENUE_HOUSES)
 	end
 end
 
@@ -467,7 +504,7 @@ local function terraceTwoRows(map: Model)
 		end
 		local seed = if sx < 0 then 1100 else 1200
 		local x0, x1 = span(EDGE_X, QUADRA_X)
-		row(map, {
+		rowWithHouses(map, {
 			x0 = x0,
 			x1 = x1,
 			z0 = TOP_Z1,
@@ -479,7 +516,7 @@ local function terraceTwoRows(map: Model)
 			east = sx < 0,
 			floors = { 2, 3 },
 			seed = seed + 1,
-		})
+		}, TOP_HOUSES)
 		local bx0, bx1 = span(EDGE_X, 60)
 		row(map, {
 			x0 = bx0,
@@ -832,7 +869,7 @@ end
 
 local function avenueLife(map: Model)
 	local rand = CityKit.random(51)
-	MapKit.car(map, "BoxVan", Vector3.new(-30, 0, -85), 90)
+	MapKit.car(map, "BoxVan", Vector3.new(-62, 0, -85), 90)
 	MapKit.car(map, "CarArti", Vector3.new(36, 0, -92), -90)
 	MapKit.car(map, "CarGordw", Vector3.new(-84, 0, -91), 90)
 	MapKit.car(map, "CarArti", Vector3.new(90, 0, -85), 90)
@@ -980,7 +1017,7 @@ function MorroAzul.build(map: Model)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), Color3.fromRGB(150, 146, 138), Enum.Material.Pavement)
 	MapKit.menuShot(map, 1, Vector3.new(44, 7, -90), Vector3.new(0, 30, 10))
 	MapKit.menuShot(map, 2, Vector3.new(-24, T2 + 8, 28), Vector3.new(10, T2 + 3, 70))
-	MapKit.menuShot(map, 3, Vector3.new(-110, T1 + 6, -18), Vector3.new(-72, T1 + 8, -20))
+	MapKit.menuShot(map, 3, Vector3.new(11, 20, -56), Vector3.new(-23, 22, -21))
 end
 
 return MorroAzul

@@ -81,7 +81,8 @@ end
 
 function TeamService.colour(name: string?): Color3
 	local brick = if name then COLOURS[name] else nil
-	return if brick then brick.Color else Color3.fromRGB(200, 200, 200)
+	-- Free For All: everyone wears the enemy colour, because everyone is one.
+	return (if brick then brick else COLOURS.Bravo).Color
 end
 
 function TeamService.start()

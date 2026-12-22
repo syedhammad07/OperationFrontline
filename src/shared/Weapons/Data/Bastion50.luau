@@ -11,11 +11,12 @@ local config: WeaponConfig.Config = {
 	class = "Sniper",
 	slot = "Primary",
 	damage = {
-		maxDamage = 85,
+		maxDamage = 104, -- one chest hit up close; two at sniper range
 		minDamage = 70,
-		falloffStart = 250,
-		falloffEnd = 700,
+		falloffStart = 110,
+		falloffEnd = 500,
 		headMultiplier = 2.0,
+		stomachMultiplier = 0.85,
 	},
 	pellets = 1,
 	fireRateRpm = 90,

@@ -210,6 +210,52 @@ T.describe("Shot checks", function()
 		T.equal(reason, "origin too far from shooter")
 	end)
 
+	T.it("allows a runner to be ahead of where the server sees them, but not far", function()
+		local function from(x: number, speed: number?): boolean
+			local ok = HitValidator.checkShot({
+				shot = { origin = V(x, 1.5, 0), direction = V(0, 0, -1), firedAt = SHOT_TIME },
+				now = base.now,
+				ping = base.ping,
+				shooterHistory = base.shooterHistory,
+				shooterSpeed = speed,
+				tuning = base.tuning,
+			})
+			return ok
+		end
+		local reach = 0
+		while from(reach + 0.1) do
+			reach += 0.1
+		end
+		T.equal(from(reach + 2, 0), false)
+		T.equal(from(reach + 2, 22), true) -- sprinting
+		T.equal(from(reach + 5, 1000), false) -- a made-up speed buys no more than the fastest legal one
+		T.equal(from(reach + 2, 0 / 0), false)
+	end)
+
+	T.it("allows someone dropping off a ledge to be below where the server sees them", function()
+		local function from(offset: any, fall: number?): boolean
+			local ok = HitValidator.checkShot({
+				shot = {
+					origin = V(offset.X, 1.5 + offset.Y, 0),
+					direction = V(0, 0, -1),
+					firedAt = SHOT_TIME,
+				},
+				now = base.now,
+				ping = base.ping,
+				shooterHistory = base.shooterHistory,
+				shooterFall = fall,
+				tuning = base.tuning,
+			})
+			return ok
+		end
+		T.equal(from(V(0, -10, 0), 0), false)
+		T.equal(from(V(0, -10, 0), 75), true)
+		T.equal(from(V(0, 10, 0), 75), false) -- never above
+		T.equal(from(V(10, 0, 0), 75), false) -- nor to the side
+		T.equal(from(V(0, -40, 0), 5000), false) -- a made-up speed buys no more than the cap
+		T.equal(from(V(0, -10, 0), 0 / 0), false)
+	end)
+
 	T.it("rejects a direction that is not a unit vector", function()
 		local _, reason = shotCheck({ origin = V(0, 4.5, 0), direction = V(0, 0, -5), firedAt = SHOT_TIME })
 		T.equal(reason, "direction not unit length")

@@ -4,7 +4,9 @@
 -- so a whole match runs here from start to finish without Studio.
 
 local roblox = require("@lune/roblox")
+local FreeForAll = require("../src/shared/Match/Modes/FreeForAll")
 local MatchState = require("../src/shared/Match/MatchState")
+local ModeList = require("../src/shared/Match/ModeList")
 local Results = require("../src/shared/Match/Results")
 local Xp = require("../src/shared/Progression/Xp")
 local SpawnScoring = require("../src/shared/Match/SpawnScoring")
@@ -64,13 +66,13 @@ T.describe("Match states", function()
 		T.equal(state.phase, "Waiting")
 		state = MatchState.update(state, mode, timing, 1, 1)
 		T.equal(state.phase, "WarmUp")
-		T.equal(state.phaseEndsAt, 1 + 15)
+		T.equal(state.phaseEndsAt, 1 + timing.warmUpSeconds)
 	end)
 
-	T.it("goes live after the 15 s warm-up with scores at zero", function()
+	T.it("goes live after the warm-up with scores at zero", function()
 		local state = live(10)
 		T.equal(state.phase, "Live")
-		T.equal(state.phaseEndsAt, 10 + 15 + 600)
+		T.equal(state.phaseEndsAt, 10 + timing.warmUpSeconds + 600)
 		for _, team in mode.teams do
 			T.equal(state.scores[team], 0)
 		end
@@ -82,7 +84,7 @@ T.describe("Match states", function()
 		T.equal(after.scores[mode.teams[1]] or 0, 0)
 	end)
 
-	T.it("ends on the score limit with the winner and shows results for 20 s", function()
+	T.it("ends on the score limit with the winner and shows the results", function()
 		local a, b = mode.teams[1], mode.teams[2]
 		local state = live(0)
 		for index = 1, 75 do
@@ -91,7 +93,7 @@ T.describe("Match states", function()
 		T.equal(state.phase, "Results")
 		T.equal(state.winner, a)
 		T.equal(state.endReason, "ScoreLimit")
-		T.equal(state.phaseEndsAt, 20 + 75 + 20)
+		T.equal(state.phaseEndsAt, 20 + 75 + timing.resultsSeconds)
 		-- One more kill after the end changes nothing.
 		local later = MatchState.recordKill(state, mode, timing, kill(a, b), 100)
 		T.equal(later.scores[a], 75)
@@ -142,6 +144,7 @@ T.describe("Match states", function()
 		local stub: MatchState.Mode = {
 			id = "StubFFA",
 			displayName = "Stub",
+			goal = "",
 			teams = {},
 			teamSize = 8,
 			scoreLimit = 3,
@@ -234,12 +237,12 @@ T.describe("Spawn choice (GDD: distance from enemies, their sight, recent deaths
 		T.equal(pick, 3)
 	end)
 
-	T.it("uses an enemy-side spawn when every own spawn is watched", function()
+	T.it("never uses the other team's side, even when every own spawn is watched", function()
 		local sees = function(from: Vector3, _: Vector3): boolean
 			return from.X < 150
 		end
-		local pick = SpawnScoring.choose(spawns, "A", { V(-150, 0, 0) }, {}, sees)
-		T.equal(pick, 3)
+		local pick = SpawnScoring.choose(spawns, "A", { V(-20, 0, 0) }, {}, sees)
+		T.equal(pick, 2) -- the one further from the enemy
 	end)
 
 	T.it("returns nil when there are no spawns", function()
@@ -285,6 +288,75 @@ T.describe("Match results", function()
 
 	T.it("scores a scoreboard row like XP: kills 100, assists 50, headshots 25", function()
 		T.equal(Results.score(3, 2, 1), 300 + 100 + 25)
+	end)
+end)
+
+T.describe("Free For All (GDD: 10 players, first to 25, 7 min, 3 s respawn)", function()
+	local function by(killerId: string?, victimId: string): MatchState.KillEvent
+		return { killerId = killerId, killerTeam = nil, victimId = victimId, victimTeam = nil }
+	end
+
+	T.it("matches the GDD numbers and has no teams", function()
+		T.equal(FreeForAll.teamSize, 10)
+		T.equal(FreeForAll.scoreLimit, 25)
+		T.equal(FreeForAll.timeLimitSeconds, 420)
+		T.equal(FreeForAll.respawnSeconds, 3)
+		T.equal(#FreeForAll.teams, 0)
+	end)
+
+	T.it("scores each killer, but not falls or suicides", function()
+		local scores = FreeForAll.scoreKill({}, by("a", "b"))
+		scores = FreeForAll.scoreKill(scores, by("a", "a"))
+		scores = FreeForAll.scoreKill(scores, by(nil, "a"))
+		T.equal(scores.a, 1)
+		T.equal(scores.b, nil)
+	end)
+
+	T.it("is led by whoever has the most, and nobody on a tie", function()
+		T.equal(FreeForAll.leader({ a = 3, b = 5 }), "b")
+		T.equal(FreeForAll.leader({ a = 5, b = 5, c = 1 }), nil)
+		T.equal(FreeForAll.leader({}), nil)
+	end)
+
+	T.it("runs to the score limit and names the winner", function()
+		local state = MatchState.update(MatchState.new(), FreeForAll, timing, 0, 1)
+		state = MatchState.update(state, FreeForAll, timing, timing.warmUpSeconds, 1)
+		for index = 1, 25 do
+			state = MatchState.recordKill(state, FreeForAll, timing, by("a", "b"), 20 + index)
+		end
+		T.equal(state.phase, "Results")
+		T.equal(state.winner, "a")
+	end)
+end)
+
+T.describe("Choosing the mode", function()
+	T.it("offers three different modes in a vote, and all of them in time", function()
+		local seen: { [string]: boolean } = {}
+		for _ = 1, 60 do
+			local vote: { [string]: boolean } = {}
+			for _, picked in ModeList.forVote(3, math.random :: any) do
+				T.equal(vote[picked.id], nil)
+				vote[picked.id] = true
+				seen[picked.id] = true
+			end
+		end
+		for _, each in ModeList.ALL do
+			T.equal(seen[each.id], true)
+		end
+	end)
+
+	T.it("goes round again when there are more choices than modes", function()
+		T.equal(#ModeList.forVote(9, function()
+			return 1
+		end), 9)
+	end)
+end)
+
+T.describe("Idle players", function()
+	T.it("share in a win only after playing half of their time", function()
+		T.equal(Results.tookPart(150, 300), true)
+		T.equal(Results.tookPart(100, 300), false)
+		T.equal(Results.tookPart(0, 0), false)
 	end)
 end)
 

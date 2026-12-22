@@ -1,8 +1,8 @@
 --!strict
--- Sound choices (GDD, Sound design): every weapon has its own voice, gunfire
--- fades from three layers to a distant tail, suppressors are quieter, every
--- surface in the maps has a sound, enemies' footsteps are louder than
--- team-mates', and all sources are the client's bundled placeholders.
+-- Sound choices (GDD, Sound design): every weapon has its own recording or
+-- pitch, gunfire dulls with distance to an echo, suppressors are quieter,
+-- every surface in the maps has a sound, enemies' footsteps are louder than
+-- team-mates', and every recording has a bundled fallback.
 
 local Registry = require("../src/shared/Weapons/Registry")
 local SoundBank = require("../src/shared/Audio/SoundBank")
@@ -27,39 +27,67 @@ local function names(layers: { SoundBank.Layer }): { [string]: boolean }
 end
 
 T.describe("Weapon voices", function()
-	T.it("gives every weapon a pitch at least 0.05 away from any other weapon's", function()
-		local weapons = Registry.all()
-		for i, a in weapons do
-			for j = i + 1, #weapons do
-				local b = weapons[j]
-				local gap = math.abs(SoundBank.identity(a).pitch - SoundBank.identity(b).pitch)
-				if gap < 0.05 then
-					error(`{a.id} and {b.id} sound alike (pitch gap {gap})`)
-				end
-			end
-		end
-	end)
-
-	T.it("keeps every weapon's voice distinct in every gun sound pack", function()
+	T.it("gives every weapon a recording of its own, or one pitched clearly apart", function()
 		local weapons = Registry.all()
 		for _, packId in SoundBank.GUN_PACK_ORDER do
 			for i, a in weapons do
+				T.equal(SoundBank.hasVoice(a.id), true)
+				local first = SoundBank.identity(a, packId)
 				for j = i + 1, #weapons do
 					local b = weapons[j]
-					local gap =
-						math.abs(SoundBank.identity(a, packId).pitch - SoundBank.identity(b, packId).pitch)
-					if gap < 0.05 then
-						error(`{a.id} and {b.id} sound alike in {packId} (pitch gap {gap})`)
+					local second = SoundBank.identity(b, packId)
+					local same = first.recording.id == second.recording.id
+					if same and math.abs(first.pitch - second.pitch) < 0.1 then
+						error(`{a.id} and {b.id} sound alike in {packId}`)
 					end
 				end
 			end
 		end
 	end)
 
+	T.it("keeps recordings near their natural speed, so guns sound like guns", function()
+		for _, weapon in Registry.all() do
+			local pitch = SoundBank.identity(weapon).pitch
+			T.equal(pitch >= 0.8 and pitch <= 1.3, true)
+		end
+	end)
+
+	T.it("cuts every shot short enough for automatic fire", function()
+		for _, weapon in Registry.all() do
+			for _, layer in SoundBank.shot(weapon, 10) do
+				T.equal((layer.length or 9) <= 1.2, true)
+			end
+		end
+	end)
+
+	T.it("has a handling sound for every reload step, and a dry click", function()
+		for _, kind in { "MagOut", "MagIn", "Rack", "Pump", "Shell", "Draw", "Dry" } do
+			local layer = SoundBank.handling(kind :: any, "AssaultRifle")
+			T.equal(layer.volume > 0 and layer.source ~= "", true)
+		end
+		T.equal(SoundBank.handling("MagIn", "Pistol").speed > SoundBank.handling("MagIn", "LMG").speed, true)
+	end)
+
+	T.it("falls back to a bundled sound for any recording that cannot load", function()
+		local layers = SoundBank.shot(WARDEN, 10)
+		table.insert(layers, SoundBank.impact("Metal", false))
+		table.insert(layers, SoundBank.impact("Metal", true))
+		table.insert(layers, SoundBank.handling("MagIn", "Pistol"))
+		for _, layer in layers do
+			local backup = SoundBank.backup(layer)
+			T.equal(string.sub(backup.source, 1, 18), "rbxasset://sounds/")
+			T.equal(backup.volume > 0, true)
+		end
+	end)
+
 	T.it("adds a boom in Heavy, an edge in Retro and drops the tail in Muffled", function()
 		T.equal(names(SoundBank.shot(WARDEN, 10, "Heavy")).Boom, true)
 		T.equal(names(SoundBank.shot(WARDEN, 10, "Retro")).Edge, true)
-		T.equal(names(SoundBank.shot(WARDEN, 10, "Muffled")).Tail, nil)
+		T.equal(
+			(SoundBank.shot(WARDEN, 10, "Muffled")[1].length or 9)
+				< (SoundBank.shot(WARDEN, 10)[1].length or 0),
+			true
+		)
 		T.equal(
 			totalVolume(SoundBank.shot(WARDEN, 10, "Muffled")) < totalVolume(SoundBank.shot(WARDEN, 10)),
 			true
@@ -80,15 +108,15 @@ T.describe("Weapon voices", function()
 		T.equal(SoundBank.hit("Kill", nil, "Bass").source, SoundBank.SOURCES.bass)
 	end)
 
-	T.it("plays click, body and tail up close, body and tail at mid range, tail only far away", function()
-		local close = names(SoundBank.shot(WARDEN, 10))
-		T.equal(close.Mechanism and close.Body and close.Tail, true)
-		local mid = names(SoundBank.shot(WARDEN, 150))
-		T.equal(mid.Mechanism, nil)
-		T.equal(mid.Body and mid.Tail, true)
-		local far = names(SoundBank.shot(WARDEN, 400))
-		T.equal(far.Body, nil)
-		T.equal(far.Tail, true)
+	T.it("is sharp up close, dulled at mid range, and only an echo far away", function()
+		local close = SoundBank.shot(WARDEN, 10)[1]
+		local mid = SoundBank.shot(WARDEN, 150)[1]
+		local far = SoundBank.shot(WARDEN, 400)
+		T.equal(close.muffle, nil)
+		T.equal((mid.muffle or 0) > 0, true)
+		T.equal(names(far).Body, nil)
+		T.equal(names(far).Tail, true)
+		T.equal((far[1].muffle or 0) > (mid.muffle or 0), true)
 	end)
 
 	T.it("gets quieter with distance", function()
@@ -149,12 +177,11 @@ T.describe("Surfaces and movement", function()
 	end)
 end)
 
-T.describe("Placeholder sources", function()
-	T.it("only uses sounds bundled with the Roblox client", function()
+T.describe("Bundled sources", function()
+	T.it("keeps the interface and fallback sounds bundled with the client", function()
 		for _, source in SoundBank.SOURCES :: { [string]: string } do
 			T.equal(string.sub(source, 1, 18), "rbxasset://sounds/")
 		end
-		T.equal(SoundBank.PLACEHOLDER, true)
 	end)
 
 	T.it("has a line for every announcement, including a draw", function()
@@ -163,6 +190,15 @@ T.describe("Placeholder sources", function()
 			T.equal(type(text) == "string" and text ~= "", true)
 		end
 		T.equal((SoundBank.announcement("Draw")), "DRAW")
+	end)
+
+	T.it("calls a new level with notes that rise", function()
+		local notes = SoundBank.levelUp()
+		T.equal(#notes > 1, true)
+		for index = 2, #notes do
+			T.equal(notes[index].speed > notes[index - 1].speed, true)
+			T.equal(notes[index].name ~= notes[index - 1].name, true)
+		end
 	end)
 
 	T.it("tells hit, headshot and kill apart", function()

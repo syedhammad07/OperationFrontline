@@ -8,6 +8,7 @@
 
 local Catalog = require("../Cosmetics/Catalog")
 local Soldier = require("../Cosmetics/Soldier")
+local Missions = require("./Missions")
 local Profile = require("./Profile")
 local Rewards = require("./Rewards")
 local Unlocks = require("./Unlocks")
@@ -21,6 +22,8 @@ export type Grants = {
 	crates: number,
 	items: { string }, -- ownership keys newly owned
 	guns: { string }, -- guns newly unlocked by level
+	missions: { string }, -- texts of the daily missions just completed
+	firstWin: boolean, -- the first win of the day
 }
 
 export type CrateResult = {
@@ -31,7 +34,7 @@ export type CrateResult = {
 }
 
 local function noGrants(): Grants
-	return { levelsGained = 0, merits = 0, crates = 0, items = {}, guns = {} }
+	return { levelsGained = 0, merits = 0, crates = 0, items = {}, guns = {}, missions = {}, firstWin = false }
 end
 
 -- Read-only checks ----------------------------------------------------------
@@ -141,6 +144,24 @@ local function grantAll(updated: any, grants: Grants)
 	grantChallenges(updated, grants)
 end
 
+-- Daily missions and the first win of the day, by when the match ended.
+local function grantMissions(updated: any, summary: Profile.MatchSummary, grants: Grants)
+	local state, earned = Missions.advance(updated.missions, Missions.dayOf(summary.at), {
+		kills = summary.kills,
+		headshots = summary.headshots,
+		assists = summary.assists,
+		secondsPlayed = summary.secondsPlayed,
+		won = summary.result == "Win",
+	})
+	updated.missions = state
+	updated.merits += earned.merits
+	grants.merits += earned.merits
+	grants.firstWin = earned.firstWin
+	for _, item in earned.done do
+		table.insert(grants.missions, item.text)
+	end
+end
+
 -- Adds a finished match and everything it earns.
 function Career.finishMatch(
 	profile: Profile.Profile,
@@ -161,6 +182,7 @@ function Career.finishMatch(
 		if Rewards.isAccurate(summary.shotsFired or 0, summary.shotsHit or 0) then
 			u.accurateMatches += 1
 		end
+		grantMissions(u, summary, grants)
 		grantAll(u, grants)
 	end)
 	return updated, grants

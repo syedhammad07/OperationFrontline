@@ -9,12 +9,13 @@ local HitZones = {}
 local ZONES = table.freeze({
 	Head = "Head",
 	UpperTorso = "Torso",
-	LowerTorso = "Torso",
+	LowerTorso = "Stomach",
 	HumanoidRootPart = "Torso",
 	Torso = "Torso", -- R6 rigs, in case one appears
 } :: { [string]: Damage.HitZone })
 
-local DOWNGRADE: { [Damage.HitZone]: Damage.HitZone } = { Head = "Torso", Torso = "Limb", Limb = "Limb" }
+local DOWNGRADE: { [Damage.HitZone]: Damage.HitZone } =
+	{ Head = "Torso", Torso = "Limb", Stomach = "Limb", Limb = "Limb" }
 local HEIGHT_TOLERANCE = 0.35 -- studs above or below the claimed part
 
 function HitZones.forPartName(name: string): Damage.HitZone

@@ -20,6 +20,9 @@ export type Tuning = {
 	read interpolationSlackSeconds: number, -- how far behind the client draws other players
 	read jitterSlackSeconds: number, -- frame and network jitter around the expected rewind
 	read originMaxDistance: number, -- studs between the shooter's root and the muzzle
+	read originLagSeconds: number, -- how far a runner is ahead of where the server sees them
+	read originTopSpeed: number, -- fastest legal speed; no more than this is allowed for
+	read originTopFall: number, -- the same for dropping off a ledge
 	read pathToleranceStuds: number,
 	read pathTolerancePerStud: number, -- extra path tolerance per stud of distance
 	read targetToleranceStuds: number,
@@ -33,6 +36,9 @@ HitValidator.DEFAULT_TUNING = table.freeze({
 	interpolationSlackSeconds = 0.15,
 	jitterSlackSeconds = 0.03,
 	originMaxDistance = 4,
+	originLagSeconds = 0.12,
+	originTopSpeed = 33,
+	originTopFall = 90,
 	pathToleranceStuds = 0.5, -- client and server compute the same arc
 	pathTolerancePerStud = 0.001,
 	targetToleranceStuds = 1.0,
@@ -49,6 +55,8 @@ export type ShotCheck = {
 	read now: number,
 	read ping: number,
 	read shooterHistory: PositionHistory.History,
+	read shooterSpeed: number?, -- along the ground, as the server sees it
+	read shooterFall: number?, -- downwards, likewise
 	read tuning: Tuning,
 }
 
@@ -93,6 +101,12 @@ local function clampPing(ping: number, tuning: Tuning): number
 	return math.clamp(ping, 0, tuning.maxPingSeconds)
 end
 
+-- A speed the client may have made up, held to what the game allows. Anything
+-- that is not a number counts as standing still.
+local function legalSpeed(speed: number?, top: number): number
+	return if speed and speed > 0 then math.min(speed, top) else 0
+end
+
 -- Checks a shot when it is fired: sane values, a believable time, and an
 -- origin near where the server saw the shooter (check 2).
 function HitValidator.checkShot(check: ShotCheck): (boolean, string?)
@@ -116,16 +130,24 @@ function HitValidator.checkShot(check: ShotCheck): (boolean, string?)
 	-- The shooter's own movement reaches the server one trip late, so look
 	-- from just before the shot to a full ping after it.
 	local slack = tuning.interpolationSlackSeconds
-	local distance = PositionHistory.closestDistance(
+	local distance, seenAt = PositionHistory.closestDistance(
 		check.shooterHistory,
 		shot.origin,
 		shot.firedAt - slack,
 		shot.firedAt + ping + slack
 	)
-	if distance == nil then
+	if distance == nil or seenAt == nil then
 		return false, "no shooter history"
 	end
-	if distance > tuning.originMaxDistance then
+	local ahead = legalSpeed(check.shooterSpeed, tuning.originTopSpeed) * tuning.originLagSeconds
+	-- Someone dropping off a ledge is below where the server has them, by more
+	-- than they could run in that time: forgive that much, and only downwards.
+	local fall = legalSpeed(check.shooterFall, tuning.originTopFall) * tuning.originLagSeconds
+	local below = math.clamp(seenAt.Y - shot.origin.Y, 0, fall)
+	local offset = shot.origin - seenAt
+	local height = offset.Y + below
+	local away = math.sqrt(offset.X * offset.X + height * height + offset.Z * offset.Z)
+	if not (away <= tuning.originMaxDistance + ahead) then
 		return false, "origin too far from shooter"
 	end
 	return true, nil

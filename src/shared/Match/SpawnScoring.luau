@@ -1,8 +1,8 @@
 --!strict
 -- Spawn choice (GDD, Shared match system > Spawning): every spawn point is
 -- scored by distance from enemies, whether an enemy can see it and recent
--- deaths nearby; the best one wins. Own-team spawns are preferred so teams
--- keep their sides, but a watched own spawn loses to a safe far one.
+-- deaths nearby; the best one wins. A team only ever appears on its own side:
+-- when all its spawns are watched it gets the least bad of them.
 -- Line of sight is passed in (the server raycasts), so this stays pure.
 
 local SpawnScoring = {}
@@ -16,7 +16,6 @@ export type CanSee = (spawnPosition: Vector3, enemyPosition: Vector3) -> boolean
 
 export type Tuning = {
 	read distanceCap: number, -- enemies further than this add nothing
-	read ownTeamBonus: number,
 	read seenPenalty: number, -- per enemy with line of sight
 	read deathRadius: number,
 	read deathPenalty: number, -- per recent death within deathRadius
@@ -25,7 +24,6 @@ export type Tuning = {
 -- Placeholder weights; tune in play tests.
 SpawnScoring.DEFAULT_TUNING = table.freeze({
 	distanceCap = 150,
-	ownTeamBonus = 100,
 	seenPenalty = 200,
 	deathRadius = 30,
 	deathPenalty = 60,
@@ -33,7 +31,6 @@ SpawnScoring.DEFAULT_TUNING = table.freeze({
 
 function SpawnScoring.score(
 	candidate: Candidate,
-	team: string?,
 	enemies: { Vector3 },
 	recentDeaths: { Vector3 },
 	canSee: CanSee,
@@ -53,8 +50,13 @@ function SpawnScoring.score(
 			deaths += 1
 		end
 	end
-	local bonus = if team ~= nil and candidate.team == team then tuning.ownTeamBonus else 0
-	return nearest + bonus - seen * tuning.seenPenalty - deaths * tuning.deathPenalty
+	return nearest - seen * tuning.seenPenalty - deaths * tuning.deathPenalty
+end
+
+-- Whether a member of `team` may appear here: on their own side, or anywhere
+-- that belongs to nobody.
+local function allowed(candidate: Candidate, team: string?): boolean
+	return team == nil or candidate.team == nil or candidate.team == team
 end
 
 -- Index of the best spawn, or nil when there are none. Earliest wins ties.
@@ -70,7 +72,10 @@ function SpawnScoring.choose(
 	local best: number? = nil
 	local bestScore = -math.huge
 	for index, candidate in candidates do
-		local score = SpawnScoring.score(candidate, team, enemies, recentDeaths, canSee, weights)
+		if not allowed(candidate, team) then
+			continue
+		end
+		local score = SpawnScoring.score(candidate, enemies, recentDeaths, canSee, weights)
 		if score > bestScore then
 			best, bestScore = index, score
 		end

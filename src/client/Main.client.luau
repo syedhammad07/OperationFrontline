@@ -16,32 +16,48 @@ end
 local Client = script.Parent
 local AudioController = require(Client.Audio.AudioController)
 local CameraController = require(Client.Camera.CameraController)
+local CrouchPose = require(Client.Effects.CrouchPose)
+local DamageArrows = require(Client.UI.DamageArrows)
+local Glass = require(Client.Effects.Glass)
 local HomeScreen = require(Client.UI.HomeScreen)
 local Hud = require(Client.UI.Hud)
 local KillEffects = require(Client.Effects.KillEffects)
+local Killcam = require(Client.Replay.Killcam)
 local KilledBy = require(Client.UI.KilledBy)
 local InputController = require(Client.Input.InputController)
+local Lobby = require(Client.UI.Lobby)
+local MapCurtain = require(Client.UI.MapCurtain)
 local MapVote = require(Client.UI.MapVote)
 local MatchHud = require(Client.UI.MatchHud)
 local MovementController = require(Client.Movement.MovementController)
 local MusicPlayer = require(Client.Audio.MusicPlayer)
+local ObjectiveHud = require(Client.UI.ObjectiveHud)
+local ObjectiveView = require(Client.Effects.ObjectiveView)
 local Outlines = require(Client.Effects.Outlines)
 local ProfileClient = require(Client.Progression.ProfileClient)
 local Projectiles = require(Client.Weapons.Projectiles)
+local ReplayLog = require(Client.Replay.ReplayLog)
 local Results = require(Client.UI.Results)
 local Scoreboard = require(Client.UI.Scoreboard)
 local Settings = require(game:GetService("ReplicatedStorage").Shared.Settings.Settings)
 local SettingsClient = require(Client.Settings.SettingsClient)
+local TeamTags = require(Client.Effects.TeamTags)
+local ThirdPerson = require(Client.Camera.ThirdPerson)
+local Tips = require(Client.UI.Tips)
+local TouchControls = require(Client.UI.TouchControls)
 local UiKit = require(Client.UI.UiKit)
 local WeaponController = require(Client.Weapons.WeaponController)
 local WeaponPicker = require(Client.UI.WeaponPicker)
 local ViewModel = require(Client.Weapons.ViewModel)
+local WorldGuns = require(Client.Weapons.WorldGuns)
+local XpPops = require(Client.UI.XpPops)
 local Catalog = require(game:GetService("ReplicatedStorage").Shared.Cosmetics.Catalog)
 
 ProfileClient.start()
 -- Settings first: sound, HUD and menus read them as they start (M6).
 SettingsClient.start()
 SettingsClient.onChanged(function(settings)
+	ThirdPerson.setEnabled(settings.view == "Third")
 	local theme = Settings.THEMES[settings.theme] or Settings.THEMES.Amber
 	UiKit.setTheme(
 		Color3.fromRGB(theme.accent[1], theme.accent[2], theme.accent[3]),
@@ -68,26 +84,39 @@ InputController.start()
 MovementController.start()
 CameraController.start()
 Hud.start()
+DamageArrows.start()
 Projectiles.start()
 AudioController.start()
 WeaponController.start()
+WorldGuns.start()
+CrouchPose.start()
+ReplayLog.start()
 -- Match screens (they switch themselves off on the test range).
 MatchHud.start()
+ObjectiveView.start()
+ObjectiveHud.start()
 Scoreboard.start()
 Results.start()
 MapVote.start()
+MapCurtain.start()
 WeaponPicker.start()
 -- M6: effects, the death card, music and the home screen (opened at join).
 Outlines.start()
+TeamTags.start()
 KillEffects.start()
+Glass.start()
 KilledBy.start()
+XpPops.start()
+Killcam.start()
 MusicPlayer.start()
 HomeScreen.start()
+TouchControls.start()
+Tips.start()
 
 RunService.PreSimulation:Connect(function(dt: number)
 	local frame = InputController.poll()
-	if HomeScreen.blocksInput() then
-		-- The menu is up: clicks and keys are for the menu, not the gun.
+	if HomeScreen.blocksInput() or UiKit.menuOpen() then
+		-- A menu is up: clicks and keys are for the menu, not the gun.
 		frame = table.clone(frame)
 		frame.fireHeld, frame.firePressed, frame.aimHeld = false, false, false
 		frame.reloadPressed, frame.fireModePressed, frame.jumpPressed = false, false, false
@@ -105,7 +134,7 @@ end)
 local frozenView: CFrame? = nil
 RunService:BindToRenderStep("OF_MenuCursor", Enum.RenderPriority.Camera.Value + 3, function()
 	local camera = Workspace.CurrentCamera
-	local deployed = Players.LocalPlayer:GetAttribute("InMenu") ~= true
+	local deployed = Lobby.state() == "Playing"
 	if UiKit.menuOpen() then
 		if deployed and camera then
 			frozenView = frozenView or camera.CFrame
@@ -124,6 +153,8 @@ end)
 
 RunService:BindToRenderStep("OF_Hud", Enum.RenderPriority.Last.Value, function()
 	Hud.update(WeaponController.hudState())
+	TouchControls.update()
 end)
 
+Players.LocalPlayer:SetAttribute("ClientReady", true) -- the join screen fades out
 print("[OperationFrontline] client ready")

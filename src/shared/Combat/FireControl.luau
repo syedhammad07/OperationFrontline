@@ -18,6 +18,7 @@ export type State = {
 	read nextShotAt: number,
 	read burstLeft: number,
 	read reload: Reload?,
+	read queuedUntil: number?, -- a click made just before the gun was ready still counts until then
 }
 
 export type Trigger = { read pressed: boolean, read held: boolean }
@@ -27,6 +28,12 @@ export type Trigger = { read pressed: boolean, read held: boolean }
 export type FireResult = "Fired" | "Empty" | "Blocked" | "Idle"
 
 local TIME_EPSILON = 1e-9
+-- A click this close to the next shot is remembered and fires when the gun is
+-- ready. It feels better, and it means a player clicking fast reaches the same
+-- rate as a cheat that holds the trigger of a single-shot gun (KI-024).
+local CLICK_BUFFER_SECONDS = 0.2
+local LONG_RUN_TOLERANCE = 1.02
+local QUEUE_GRACE_SECONDS = 0.1 -- a slow frame may come this late
 local CLEAR = table.freeze({}) -- marks a field to remove in copy()
 
 local function copy(state: State, changes: { [string]: any }): State
@@ -56,6 +63,14 @@ function FireControl.sustainedShotsPerSecond(config: WeaponConfig.Config): numbe
 		best = math.max(best, rate)
 	end
 	return best
+end
+
+-- A second, long-run limit: nobody keeps up more than the weapon's own rate.
+-- `hitchSeconds` of shots may arrive bunched together after a network stall.
+function FireControl.longRunBudget(config: WeaponConfig.Config, hitchSeconds: number): FireBudget
+	local rate = FireControl.sustainedShotsPerSecond(config)
+	local burst = if table.find(config.fireModes :: { string }, "Burst") then config.burstCount or 1 else 1
+	return { capacity = burst + 2 + rate * hitchSeconds, refillPerSecond = rate * LONG_RUN_TOLERANCE }
 end
 
 export type FireBudget = { capacity: number, refillPerSecond: number }
@@ -109,7 +124,7 @@ function FireControl.startReload(state: State, config: WeaponConfig.Config, now:
 	else
 		reload = { kind = "Empty", endsAt = now + config.reloadEmptySeconds }
 	end
-	return copy(state, { reload = reload, burstLeft = 0 })
+	return copy(state, { reload = reload, burstLeft = 0, queuedUntil = CLEAR })
 end
 
 function FireControl.cancelReload(state: State): State
@@ -153,6 +168,11 @@ function FireControl.update(state: State, config: WeaponConfig.Config, now: numb
 	)
 end
 
+-- One spare magazine, never more than the weapon starts with.
+function FireControl.resupply(state: State, config: WeaponConfig.Config): State
+	return copy(state, { reserve = math.min(config.reserveAmmo, state.reserve + config.magazineSize) })
+end
+
 function FireControl.cycleMode(state: State, config: WeaponConfig.Config): State
 	local modes = config.fireModes
 	local index = table.find(modes, state.mode) or 0
@@ -160,17 +180,27 @@ function FireControl.cycleMode(state: State, config: WeaponConfig.Config): State
 	if nextMode == state.mode then
 		return state
 	end
-	return copy(state, { mode = nextMode, burstLeft = 0 })
+	return copy(state, { mode = nextMode, burstLeft = 0, queuedUntil = CLEAR })
 end
 
-local function wantsToFire(state: State, trigger: Trigger): boolean
+local function wantsToFire(state: State, trigger: Trigger, now: number): boolean
 	if state.burstLeft > 0 then
 		return true -- a burst always finishes once started
 	end
 	if state.mode == "Auto" then
 		return trigger.held
 	end
-	return trigger.pressed
+	local queuedUntil = state.queuedUntil
+	return trigger.pressed or (queuedUntil ~= nil and now <= queuedUntil)
+end
+
+-- Remembers a click that came slightly too early (never for full auto).
+local function queueClick(state: State, now: number, trigger: Trigger): State
+	local early = state.nextShotAt - now
+	if not trigger.pressed or state.mode == "Auto" or state.burstLeft > 0 or early > CLICK_BUFFER_SECONDS then
+		return state
+	end
+	return copy(state, { queuedUntil = state.nextShotAt + QUEUE_GRACE_SECONDS })
 end
 
 -- Next shot time. Lateness of up to one interval carries over, so the average
@@ -195,7 +225,12 @@ local function fireOnce(state: State, config: WeaponConfig.Config, now: number):
 	if magazine == 0 then
 		burstLeft = 0
 	end
-	return copy(state, { magazine = magazine, nextShotAt = nextShotAt, burstLeft = burstLeft })
+	return copy(state, {
+		magazine = magazine,
+		nextShotAt = nextShotAt,
+		burstLeft = burstLeft,
+		queuedUntil = CLEAR,
+	})
 end
 
 function FireControl.tryFire(
@@ -205,7 +240,7 @@ function FireControl.tryFire(
 	trigger: Trigger
 ): (State, FireResult)
 	state = FireControl.update(state, config, now)
-	if not wantsToFire(state, trigger) then
+	if not wantsToFire(state, trigger, now) then
 		return state, "Idle"
 	end
 	local reload = state.reload
@@ -217,10 +252,10 @@ function FireControl.tryFire(
 		state = FireControl.cancelReload(state)
 	end
 	if state.magazine <= 0 then
-		return copy(state, { burstLeft = 0 }), "Empty"
+		return copy(state, { burstLeft = 0, queuedUntil = CLEAR }), "Empty"
 	end
 	if now + TIME_EPSILON < state.nextShotAt then
-		return state, "Blocked"
+		return queueClick(state, now, trigger), "Blocked"
 	end
 	return fireOnce(state, config, now), "Fired"
 end

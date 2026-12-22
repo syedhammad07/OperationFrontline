@@ -36,7 +36,7 @@ type Bullet = {
 	age: number,
 	maxAge: number,
 	position: Vector3,
-	tracer: Part,
+	tracer: Part?, -- nil when too many are already in the air
 	params: RaycastParams,
 }
 
@@ -70,7 +70,10 @@ local function raycastParams(extraIgnore: { Instance }?): RaycastParams
 end
 
 local function drawTracer(bullet: Bullet, head: Vector3)
-	local launch = bullet.launch
+	local launch, tracer = bullet.launch, bullet.tracer
+	if not tracer then
+		return
+	end
 	local offset = Vector3.zero
 	if launch.muzzle then
 		local fade = math.clamp(1 - bullet.age / CONVERGE_SECONDS, 0, 1)
@@ -78,7 +81,7 @@ local function drawTracer(bullet: Bullet, head: Vector3)
 	end
 	local travelled = (head - launch.origin).Magnitude
 	local tail = head - launch.direction * math.min(TRACER_TAIL_STUDS, travelled)
-	Effects.placeTracer(bullet.tracer, tail + offset, head + offset)
+	Effects.placeTracer(tracer, tail + offset, head + offset)
 end
 
 -- Advances one bullet; returns false once it has hit something or expired.
@@ -88,6 +91,8 @@ local function step(bullet: Bullet, dt: number): boolean
 	local result = HitCast.cast(Workspace, bullet.position, nextPosition - bullet.position, bullet.params)
 	bullet.age = age
 	if result then
+		result =
+			HitCast.pastArms(Workspace, result, nextPosition - bullet.position, bullet.params) :: RaycastResult
 		drawTracer(bullet, result.Position)
 		local onHit = bullet.launch.onHit
 		if onHit then
@@ -102,7 +107,7 @@ end
 
 local function remove(index: number)
 	local bullet = table.remove(bullets, index) :: Bullet
-	bullet.tracer:Destroy()
+	Effects.freeTracer(bullet.tracer)
 end
 
 function Projectiles.fire(launch: Launch)
@@ -117,7 +122,7 @@ function Projectiles.fire(launch: Launch)
 		params = raycastParams(launch.ignore),
 	}
 	if not step(bullet, FIRST_STEP_SECONDS) then
-		task.delay(FIRST_STEP_SECONDS, bullet.tracer.Destroy, bullet.tracer) -- show the hit for one frame
+		task.delay(FIRST_STEP_SECONDS, Effects.freeTracer, bullet.tracer) -- show the hit for one frame
 		return
 	end
 	table.insert(bullets, bullet)

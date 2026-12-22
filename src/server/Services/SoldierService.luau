@@ -14,6 +14,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Soldier = require(ReplicatedStorage.Shared.Cosmetics.Soldier)
 
+local SoldierBuild = require(script.Parent.SoldierBuild)
+local SoldierGear = require(script.Parent.SoldierGear)
+
 local SoldierService = {}
 
 export type Colours = { shirt: Color3, pants: Color3 }
@@ -79,6 +82,8 @@ local function template(look: Soldier.Look, colours: Colours): Model
 		SoldierService.describe(look, colours),
 		Enum.HumanoidRigType.R15
 	)
+	SoldierBuild.apply(built)
+	SoldierGear.fit(built, colours.shirt)
 	if templateCount >= CACHE_LIMIT then
 		for oldKey, old in templates do
 			old:Destroy()

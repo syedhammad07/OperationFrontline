@@ -3,7 +3,8 @@
 -- Presses are "edges": true for exactly one poll after the key goes down.
 -- Crouch is a toggle (pressing sprint stands the player up). Jump is sunk here so
 -- Roblox's default jump cannot bypass the movement code's jump cooldown.
--- Touch controls are M6 work; on touch the default stick and jump button remain.
+-- On touch screens the default stick and jump button remain; UI/TouchControls
+-- draws the other buttons and reports them through touch().
 
 local ContextActionService = game:GetService("ContextActionService")
 
@@ -159,6 +160,57 @@ local BINDINGS: { { name: string, handler: Handler, inputs: { Enum.KeyCode | Enu
 	},
 }
 
+-- Touch: aiming and running are switches, because a thumb cannot hold a button
+-- and look round at the same time. Shooting, aiming or reloading stops a run.
+local touchAim = false
+local touchRun = false
+
+export type TouchAction = "Fire" | "Aim" | "Reload" | "Crouch" | "Switch" | "Run"
+
+function InputController.touch(action: TouchAction, down: boolean)
+	local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
+	if action == "Fire" then
+		trackHeld(fire, state)
+		touchRun = touchRun and not down
+	elseif not down then
+		return
+	elseif action == "Aim" then
+		touchAim = not touchAim
+		touchRun = false
+	elseif action == "Reload" then
+		reloadPressed = true
+		touchRun = false
+	elseif action == "Crouch" then
+		crouchToggled = not crouchToggled
+		crouchPressed = true
+	elseif action == "Switch" then
+		slotRequest = "Toggle"
+	elseif action == "Run" then
+		touchRun = not touchRun
+		touchAim = false
+		sprint.pressed = touchRun
+		if touchRun then
+			crouchToggled = false
+		end
+	end
+end
+
+function InputController.touchAiming(): boolean
+	return touchAim
+end
+
+function InputController.touchRunning(): boolean
+	return touchRun
+end
+
+-- Lets go of everything the touch buttons were holding.
+function InputController.releaseTouch()
+	if touchAim or touchRun or fire.held then
+		fire.held = false
+	end
+	touchAim, touchRun = false, false
+end
+
 function InputController.start()
 	for _, binding in BINDINGS do
 		ContextActionService:BindActionAtPriority(
@@ -174,7 +226,7 @@ end
 -- Returns this frame's input and clears the one-frame presses.
 function InputController.poll(): Frame
 	local frame: Frame = {
-		sprintHeld = sprint.held,
+		sprintHeld = sprint.held or touchRun,
 		sprintPressed = sprint.pressed,
 		crouchActive = crouchToggled,
 		crouchPressed = crouchPressed,
@@ -182,7 +234,7 @@ function InputController.poll(): Frame
 		slotRequest = slotRequest,
 		fireHeld = fire.held,
 		firePressed = fire.pressed,
-		aimHeld = aim.held,
+		aimHeld = aim.held or touchAim,
 		reloadPressed = reloadPressed,
 		fireModePressed = fireModePressed,
 	}

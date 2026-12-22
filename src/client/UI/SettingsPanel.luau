@@ -12,6 +12,7 @@ local Settings = require(ReplicatedStorage.Shared.Settings.Settings)
 
 local AudioController = require(script.Parent.Parent.Audio.AudioController)
 local SettingsClient = require(script.Parent.Parent.Settings.SettingsClient)
+local CrosshairView = require(script.Parent.CrosshairView)
 local UiKit = require(script.Parent.UiKit)
 
 local SettingsPanel = {}
@@ -27,6 +28,10 @@ local page = "Sound"
 local rows: { Row } = {}
 local list: ScrollingFrame
 local tabs: { [string]: TextButton } = {}
+local sample: Frame
+local samples: { CrosshairView.View } = {}
+local SAMPLE_HEIGHT = 84
+local SAMPLE_SHADES = { Color3.fromRGB(214, 204, 186), Color3.fromRGB(44, 48, 54) }
 
 local function preview(key: string)
 	if key == "hitSound" or key == "interface" then
@@ -47,6 +52,13 @@ local function refreshValues()
 	local current = SettingsClient.get()
 	for _, row in rows do
 		row.value.Text = UiKit.escape(Settings.display(current, row.key))
+	end
+	for _, view in samples do
+		CrosshairView.draw(view, current, {
+			gap = current.crosshairGap,
+			color = CrosshairView.color(current),
+			visible = page == "Crosshair",
+		})
 	end
 	for name, tab in tabs do
 		tab.TextColor3 = if name == page then UiKit.ACCENT else UiKit.MUTED
@@ -92,6 +104,10 @@ end
 
 local function showPage(name: string)
 	page = name
+	local top = if name == "Crosshair" then 40 + SAMPLE_HEIGHT + 6 else 40
+	sample.Visible = name == "Crosshair"
+	list.Position = UDim2.fromOffset(0, top)
+	list.Size = UDim2.new(1, 0, 1, -top)
 	for _, row in rows do
 		local frame = row.value.Parent
 		if frame then
@@ -104,6 +120,27 @@ local function showPage(name: string)
 	end
 	list.CanvasPosition = Vector2.zero
 	refreshValues()
+end
+
+-- The crosshair as it will look, on a pale wall and in a dark room.
+local function buildSample(parent: Frame)
+	sample = Instance.new("Frame")
+	sample.Name = "Sample"
+	sample.BackgroundTransparency = 1
+	sample.Position = UDim2.fromOffset(0, 40)
+	sample.Size = UDim2.new(1, -8, 0, SAMPLE_HEIGHT)
+	sample.Parent = parent
+	for index, shade in SAMPLE_SHADES do
+		local half = Instance.new("Frame")
+		half.Name = `Shade{index}`
+		half.BorderSizePixel = 0
+		half.BackgroundColor3 = shade
+		half.Position = UDim2.fromScale((index - 1) / #SAMPLE_SHADES, 0)
+		half.Size = UDim2.fromScale(1 / #SAMPLE_SHADES, 1)
+		half.ClipsDescendants = true
+		half.Parent = sample
+		table.insert(samples, CrosshairView.new(half))
+	end
 end
 
 -- Builds the page inside `parent` (fills it).
@@ -137,6 +174,7 @@ function SettingsPanel.build(parent: Frame)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, 2)
 	layout.Parent = list
+	buildSample(parent)
 	showPage(page)
 	SettingsClient.onChanged(function()
 		refreshValues()

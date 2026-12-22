@@ -4,6 +4,7 @@
 
 local Damage = require("../src/shared/Combat/Damage")
 local Registry = require("../src/shared/Weapons/Registry")
+local TimeToKill = require("../src/shared/Combat/TimeToKill")
 local WeaponConfig = require("../src/shared/Weapons/WeaponConfig")
 local T = require("./lib/TestKit")
 
@@ -12,7 +13,7 @@ local GDD_CLOSE_TTK: { [string]: number } = {
 	WardenM5 = 0.24,
 	P9Service = 0.40,
 	KR7 = 0.20,
-	RidgebackBR = 0.13,
+	RidgebackBR = 0.20, -- three intervals; the pause between bursts comes on top
 	Vexa9 = 0.25,
 	Kestrel45 = 0.26,
 	Marshal14 = 0.40,
@@ -138,7 +139,7 @@ T.describe("GDD launch roster (M3 additions)", function()
 		Vexa9 = { 24, 14, 30, 90, 950, 32, 1.8, 2.3, 0.18 },
 		HammerLMG = { 32, 24, 90, 250, 650, 100, 5.5, 6.5, 0.42 },
 		Halberd338 = { 105, 90, 300, 600, 50, 5, 2.8, 3.4, 0.45 },
-		Breaker12 = { 18, 6, 15, 45, 70, 6, 0.5, 0.5, 0.22 },
+		Breaker12 = { 18, 6, 18, 60, 70, 6, 0.5, 0.5, 0.22 },
 	}
 
 	T.it("matches the roster table for every new weapon", function()
@@ -183,10 +184,10 @@ T.describe("GDD launch roster (M4 additions)", function()
 	-- id -> { maxDamage, minDamage, falloffStart, falloffEnd, rpm, magazine, tactical, empty, ads }
 	local ROSTER: { [string]: { number } } = {
 		KR7 = { 34, 24, 70, 180, 600, 30, 2.4, 3.0, 0.28 },
-		RidgebackBR = { 40, 30, 90, 220, 900, 24, 2.2, 2.8, 0.27 },
+		RidgebackBR = { 33, 26, 90, 220, 900, 24, 2.2, 2.8, 0.27 },
 		Kestrel45 = { 30, 18, 35, 100, 700, 25, 2.0, 2.5, 0.20 },
 		Marshal14 = { 45, 38, 150, 350, 300, 15, 2.3, 2.9, 0.35 },
-		Raptor12 = { 12, 4, 12, 35, 200, 8, 2.6, 3.2, 0.24 },
+		Raptor12 = { 12, 5, 20, 60, 200, 8, 2.6, 3.2, 0.24 },
 		Mag44 = { 55, 35, 40, 110, 160, 6, 2.6, 2.6, 0.20 },
 	}
 	local CLASSES: { [string]: { string } } = {
@@ -253,8 +254,8 @@ T.describe("M5 roster additions (docs/M5_DESIGN.md)", function()
 		Twinbore10 = { 20, 6, 240, 2 },
 		Drover44 = { 62, 50, 100, 8 },
 		Tribune762 = { 45, 34, 520, 20 },
-		KiteB9 = { 30, 22, 750, 30 },
-		Bastion50 = { 85, 70, 90, 7 },
+		KiteB9 = { 30, 25, 680, 30 },
+		Bastion50 = { 104, 70, 90, 7 },
 	}
 
 	T.it("matches the design table for every new gun", function()
@@ -280,9 +281,11 @@ T.describe("M5 roster additions (docs/M5_DESIGN.md)", function()
 		T.equal(blocks("HornetMP", "Barrel"), true)
 	end)
 
-	T.it("lets the Bastion kill in two body shots and one headshot, but not one body shot", function()
+	T.it("lets the Bastion kill with one chest shot only up close", function()
 		local bastion = Registry.get("Bastion50") :: WeaponConfig.Config
-		T.equal(bastion.damage.maxDamage < 100, true)
+		T.equal(TimeToKill.at(bastion, 100, "Torso").shots, 1)
+		T.equal(TimeToKill.at(bastion, 100, "Stomach").shots, 2)
+		T.equal(TimeToKill.at(bastion, 200, "Torso").shots, 2)
 		T.equal(bastion.damage.minDamage * 2 >= 100, true)
 		T.equal(bastion.damage.minDamage * bastion.damage.headMultiplier >= 100, true)
 	end)
@@ -296,6 +299,57 @@ T.describe("M5 roster additions (docs/M5_DESIGN.md)", function()
 		local twinbore = Registry.get("Twinbore10") :: WeaponConfig.Config
 		T.equal(twinbore.damage.maxDamage * twinbore.pellets >= 100, true)
 		T.equal(twinbore.pellets <= 12, true) -- the Fire remote carries at most 12 pellets
+	end)
+end)
+
+T.describe("Balance limits (AUDIT_2026-12-22, B-09 to B-11)", function()
+	local ONE_SHOT = { Sniper = true, Shotgun = true }
+	-- The distance each class is meant to fight at.
+	local HOME: { [string]: number } = {
+		AssaultRifle = 80,
+		BurstRifle = 80,
+		SMG = 25,
+		Sniper = 250,
+		Marksman = 150,
+		Shotgun = 15,
+		LMG = 80,
+		Pistol = 20,
+	}
+
+	T.it("kills no faster than 0.18 s with body shots, snipers and shotguns aside", function()
+		for _, config in Registry.all() do
+			if not ONE_SHOT[config.class] then
+				T.equal(TimeToKill.at(config, 10, "Torso").seconds >= 0.18, true)
+			end
+		end
+	end)
+
+	T.it("lets every gun kill within 0.75 s at its own distance", function()
+		for _, config in Registry.all() do
+			T.equal(TimeToKill.at(config, HOME[config.class], "Torso").seconds <= 0.75, true)
+		end
+	end)
+
+	T.it("needs the chest or head for a one-shot sniper kill", function()
+		local halberd = Registry.get("Halberd338") :: WeaponConfig.Config
+		T.equal(TimeToKill.at(halberd, 100, "Torso").shots, 1)
+		T.equal(TimeToKill.at(halberd, 100, "Stomach").shots, 2)
+		T.equal(TimeToKill.at(halberd, 100, "Limb").shots, 2)
+	end)
+
+	T.it("makes a Ridgeback burst kill only with a headshot in it", function()
+		local ridgeback = Registry.get("RidgebackBR") :: WeaponConfig.Config
+		T.equal(TimeToKill.at(ridgeback, 50, "Torso").shots, 4)
+		T.near(TimeToKill.at(ridgeback, 50, "Torso").seconds, 0.5, 0.01)
+		local burst = 2 * ridgeback.damage.maxDamage + Damage.forHit(ridgeback.damage, 50, "Head")
+		T.equal(burst >= 100, true)
+	end)
+
+	T.it("keeps the Kite and the Warden from being the same gun", function()
+		local kite = Registry.get("KiteB9") :: WeaponConfig.Config
+		local warden = Registry.get("WardenM5") :: WeaponConfig.Config
+		T.equal(TimeToKill.at(kite, 30, "Torso").seconds > TimeToKill.at(warden, 30, "Torso").seconds, true)
+		T.equal(TimeToKill.at(kite, 220, "Torso").seconds < TimeToKill.at(warden, 220, "Torso").seconds, true)
 	end)
 end)
 

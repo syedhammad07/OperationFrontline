@@ -94,7 +94,7 @@ function CityProps.laundry(parent: Instance, a: Vector3, b: Vector3, rand: Rando
 			Vector3.new(0.1, 2 + rand() * 0.8, 1.4 + rand()),
 			CFrame.new(point) * turn,
 			pick(rand, colors),
-			Enum.Material.Fabric
+			Enum.Material.Leather
 		)
 	end
 end
@@ -123,6 +123,7 @@ function CityProps.tree(
 			Enum.Material.Grass
 		)
 		CityKit.decor(crown)
+		crown:AddTag("ViewBlocker") -- the cameras keep out of it (CameraClearance)
 	end
 end
 
@@ -291,6 +292,37 @@ function CityProps.archway(
 	end
 end
 
+-- A pitched roof over a building's footprint, its ridge along the longer side.
+function CityProps.gable(
+	parent: Instance,
+	min: Vector2,
+	max: Vector2,
+	top: number,
+	rise: number,
+	color: Color3,
+	material: Enum.Material
+)
+	local w, d = max.X - min.X, max.Y - min.Y
+	local centre = Vector3.new((min.X + max.X) / 2, top + rise / 2, (min.Y + max.Y) / 2)
+	local alongX = w >= d
+	for _, side in { -1, 1 } do
+		-- A WedgePart rises from its front (-Z) to its back (+Z).
+		local offset = if alongX then Vector3.new(0, 0, side * d / 4) else Vector3.new(side * w / 4, 0, 0)
+		local yaw = if alongX
+			then (if side < 0 then 0 else math.pi)
+			else (if side < 0 then math.pi / 2 else -math.pi / 2)
+		local wedge = Instance.new("WedgePart")
+		wedge.Name = "Roof"
+		wedge.Anchored = true
+		wedge.Size = if alongX then Vector3.new(w, rise, d / 2) else Vector3.new(d, rise, w / 2)
+		wedge.CFrame = CFrame.new(centre + offset) * CFrame.Angles(0, yaw, 0)
+		wedge.Color = color
+		wedge.Material = material
+		wedge.TopSurface = Enum.SurfaceType.Smooth
+		wedge.Parent = parent
+	end
+end
+
 -- An auto-rickshaw (Lahore, Mumbai): solid body for cover, canopy and
 -- wheels for show. Its nose points along -Z at yaw 0.
 function CityProps.rickshaw(parent: Instance, base: Vector3, yaw: number, color: Color3): Model
@@ -321,7 +353,7 @@ function CityProps.rickshaw(parent: Instance, base: Vector3, yaw: number, color:
 		Vector3.new(4.6, 0.4, 6.6),
 		frame * CFrame.new(0, 5.7, 0.2),
 		black,
-		Enum.Material.Fabric
+		Enum.Material.Leather
 	)
 	detail(
 		model,
@@ -329,7 +361,7 @@ function CityProps.rickshaw(parent: Instance, base: Vector3, yaw: number, color:
 		Vector3.new(4.6, 2.4, 0.3),
 		frame * CFrame.new(0, 4.4, 3.4),
 		black,
-		Enum.Material.Fabric
+		Enum.Material.Leather
 	)
 	for _, x in { -2.1, 2.1 } do
 		detail(
@@ -347,7 +379,7 @@ function CityProps.rickshaw(parent: Instance, base: Vector3, yaw: number, color:
 		Vector3.new(4, 0.9, 2),
 		frame * CFrame.new(0, 3.8, 2),
 		Color3.fromRGB(150, 40, 36),
-		Enum.Material.Fabric
+		Enum.Material.Leather
 	)
 	for _, spot in { Vector3.new(0, 0.9, -3.9), Vector3.new(-2.3, 0.9, 2.2), Vector3.new(2.3, 0.9, 2.2) } do
 		local wheel =
@@ -394,7 +426,7 @@ function CityProps.stall(
 		Vector3.new(6.2, 0.15, 3.2),
 		frame * CFrame.new(0, 3.08, 0),
 		canopy,
-		Enum.Material.Fabric
+		Enum.Material.Leather
 	)
 	for index = 1, 3 do
 		detail(
@@ -422,7 +454,7 @@ function CityProps.stall(
 		Vector3.new(7, 0.2, 4.6),
 		frame * CFrame.new(0, 7.5, 0.2) * CFrame.Angles(math.rad(12), 0, 0),
 		canopy,
-		Enum.Material.Fabric
+		Enum.Material.Leather
 	)
 	return model
 end
@@ -436,7 +468,7 @@ function CityProps.charpai(parent: Instance, base: Vector3, yaw: number)
 		Vector3.new(3, 0.5, 6),
 		frame * CFrame.new(0, 1.6, 0),
 		Color3.fromRGB(196, 170, 120),
-		Enum.Material.Fabric
+		Enum.Material.Leather
 	)
 	for _, x in { -1.3, 1.3 } do
 		detail(

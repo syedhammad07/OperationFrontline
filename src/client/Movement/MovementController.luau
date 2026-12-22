@@ -2,14 +2,20 @@
 -- Applies the pure MovementState machine to the local Humanoid each frame:
 -- sets WalkSpeed, triggers jumps, locks steering during a slide, and reports
 -- landings (with fall speed) to listeners such as the camera.
+-- Crouching and sliding lower the whole body, by shortening the legs
+-- (HipHeight). The body's height is what the server sees, so its head really is
+-- lower there and a shot at standing head height goes over (KI-002).
+-- Effects/CrouchPose bends the legs to match.
 -- Movement stays client-simulated, as Roblox characters are by default; the
 -- server's speed and teleport checks arrive with M3's exploit checks.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local InputController = require(script.Parent.Parent.Input.InputController)
+local Spring = require(ReplicatedStorage.Shared.Math.Spring)
 local MovementConfig = require(ReplicatedStorage.Shared.Movement.MovementConfig)
 local MovementState = require(ReplicatedStorage.Shared.Movement.MovementState)
 
@@ -17,8 +23,12 @@ local MovementController = {}
 
 type LandedListener = (fallSpeed: number) -> ()
 
+local BODY_DROP = 1.2 -- studs; the least that still climbs a kerb is left under the hips
+local DROP_SPRING = { frequency = 5, damping = 1 }
+
 local player = Players.LocalPlayer
-local controls: any = nil -- Roblox PlayerModule controls; untyped Roblox code
+local standingHip = 0
+local drop = Spring.rest(0)
 local humanoid: Humanoid? = nil
 local rootPart: BasePart? = nil
 local state = MovementState.new()
@@ -36,6 +46,8 @@ local function onCharacter(character: Model)
 	local root = character:WaitForChild("HumanoidRootPart") :: BasePart
 	hum.UseJumpPower = false
 	hum.JumpHeight = MovementConfig.jumpHeight
+	standingHip = hum.HipHeight
+	drop = Spring.rest(0)
 	state = MovementState.new()
 	lastOutput = RESTING
 	slideDirection = Vector3.zero
@@ -44,9 +56,6 @@ local function onCharacter(character: Model)
 	hum.Died:Connect(function()
 		lastOutput = RESTING -- camera and view model stop showing sprint or slide
 	end)
-	if controls then
-		controls:Enable() -- in case the last life ended mid-slide
-	end
 end
 
 -- How much of the move input points where the camera looks (0..1).
@@ -63,7 +72,7 @@ local function forwardness(moveDirection: Vector3): number
 	return math.max(0, moveDirection.Unit:Dot(flat.Unit)) * moveDirection.Magnitude
 end
 
-local function steerSlide(
+local function pickSlideDirection(
 	previous: MovementState.Stance,
 	current: MovementState.Stance,
 	hum: Humanoid,
@@ -73,12 +82,17 @@ local function steerSlide(
 		local move = hum.MoveDirection
 		local look = root.CFrame.LookVector
 		slideDirection = if move.Magnitude > 0.01 then move.Unit else Vector3.new(look.X, 0, look.Z).Unit
-		controls:Disable()
-	elseif current ~= "Slide" and previous == "Slide" then
-		controls:Enable()
 	end
-	if current == "Slide" then
-		hum:Move(slideDirection, false)
+end
+
+-- Roblox's controls keep running during a slide and call Player:Move in the
+-- render step, so the slide's own call goes right after theirs and wins.
+-- Switching them off and on again forgot every held key: the player stopped
+-- dead after a slide until they let go of W and pressed it again.
+local function holdSlideDirection()
+	local hum = humanoid
+	if hum and hum.Health > 0 and lastOutput.stance == "Slide" then
+		player:Move(slideDirection, false)
 	end
 end
 
@@ -97,15 +111,11 @@ local function trackLanding(landed: boolean, grounded: boolean, root: BasePart)
 end
 
 function MovementController.start()
-	local playerScripts = player:WaitForChild("PlayerScripts")
-	-- PlayerModule is Roblox's own script, outside our sourcemap, so it is required untyped.
-	local untypedRequire: any = require
-	local playerModule: any = untypedRequire(playerScripts:WaitForChild("PlayerModule"))
-	controls = playerModule:GetControls()
 	if player.Character then
 		task.spawn(onCharacter, player.Character)
 	end
 	player.CharacterAdded:Connect(onCharacter)
+	RunService:BindToRenderStep("OF_SlideMove", Enum.RenderPriority.Input.Value + 1, holdSlideDirection)
 end
 
 function MovementController.update(
@@ -115,7 +125,7 @@ function MovementController.update(
 	dt: number
 )
 	local hum, root = humanoid, rootPart
-	if not hum or not root or hum.Health <= 0 or not controls then
+	if not hum or not root or hum.Health <= 0 then
 		return
 	end
 	local grounded = hum.FloorMaterial ~= Enum.Material.Air
@@ -134,10 +144,13 @@ function MovementController.update(
 	local previous = state.stance
 	local output
 	state, output = MovementState.step(state, input, handling, MovementConfig, dt)
-	steerSlide(previous, output.stance, hum, root)
+	pickSlideDirection(previous, output.stance, hum, root)
 	trackLanding(output.landed, grounded, root)
 
 	hum.WalkSpeed = output.speed
+	local low = output.stance == "Crouch" or output.stance == "Slide"
+	drop = Spring.step(drop, if low then BODY_DROP else 0, DROP_SPRING, dt)
+	hum.HipHeight = standingHip - drop.position
 	if output.wantsJump then
 		-- Not hum.Jump = true: Roblox's control script writes Jump every frame
 		-- from its own jump input, which never sees Space (the game sinks it),
@@ -157,6 +170,11 @@ end
 
 function MovementController.crouched(): boolean
 	return lastOutput.stance == "Crouch" or lastOutput.stance == "Slide"
+end
+
+-- How far the body is lowered now, in studs.
+function MovementController.bodyDrop(): number
+	return drop.position
 end
 
 function MovementController.speed(): number

@@ -14,9 +14,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Attachments = require(ReplicatedStorage.Shared.Weapons.Attachments)
+local AudioController = require(script.Parent.Parent.Audio.AudioController)
 local CameraController = require(script.Parent.Parent.Camera.CameraController)
 local DefaultLoadout = require(ReplicatedStorage.Shared.Weapons.DefaultLoadout)
 local FireControl = require(ReplicatedStorage.Shared.Combat.FireControl)
+local GunDetail = require(script.Parent.GunDetail)
+local CrosshairView = require(script.Parent.Parent.UI.CrosshairView)
 local Hud = require(script.Parent.Parent.UI.Hud)
 local InputController = require(script.Parent.Parent.Input.InputController)
 local Loadout = require(ReplicatedStorage.Shared.Weapons.Loadout)
@@ -24,9 +27,12 @@ local MovementController = require(script.Parent.Parent.Movement.MovementControl
 local MovementState = require(ReplicatedStorage.Shared.Movement.MovementState)
 local Recoil = require(ReplicatedStorage.Shared.Combat.Recoil)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
+local ReloadMotion = require(ReplicatedStorage.Shared.Weapons.ReloadMotion)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local ScopeOverlay = require(script.Parent.Parent.UI.ScopeOverlay)
 local Shooting = require(script.Parent.Shooting)
 local Spread = require(ReplicatedStorage.Shared.Combat.Spread)
+local ThirdPerson = require(script.Parent.Parent.Camera.ThirdPerson)
 local ViewModel = require(script.Parent.ViewModel)
 local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
 
@@ -36,6 +42,9 @@ type Slot = "Primary" | "Secondary"
 
 local WALK_SPEED = 16 -- spread grows with speed relative to walking
 local MAX_SHOTS_PER_FRAME = 3
+local SCOPE_AT = 0.85 -- how far into aiming the eye reaches the scope
+local ACTION_DELAY_SECONDS = 0.14 -- from the shot to working the pump, bolt or lever
+local ACTION_SECONDS = 0.42
 
 local player = Players.LocalPlayer
 
@@ -87,10 +96,19 @@ local adsProgress = 0
 local aimWanted = false
 local alive = false
 local sequence = 0
+local reloadHeard = 0 -- how much of the current reload has been played
+local shotAt = -math.huge
+local actionHeard = true
 local remotes: { equip: RemoteEvent?, reload: RemoteEvent? } = {}
 
 local function equippedConfig(): WeaponConfig.Config
 	return fitted(Loadout.equippedId(loadout)) :: WeaponConfig.Config
+end
+
+local function showWeapon()
+	local id = Loadout.equippedId(loadout)
+	local text = player:GetAttribute(`AttActive_{id}`)
+	ViewModel.show(id, if typeof(text) == "string" then text else nil)
 end
 
 local function fireStateFor(config: WeaponConfig.Config): FireControl.State
@@ -109,7 +127,8 @@ local function switchTo(slot: Slot)
 	local config = equippedConfig()
 	fireStates[config.id] = FireControl.cancelReload(fireStateFor(config)) -- switching cancels a reload
 	loadout = Loadout.requestSwitch(loadout, slot, fitted, os.clock())
-	ViewModel.show(Loadout.equippedId(loadout))
+	showWeapon()
+	AudioController.handling("Draw", equippedConfig().class)
 end
 
 local function onEquipReply(replySequence: unknown, slot: unknown)
@@ -134,6 +153,14 @@ local function onAmmoSync(weaponId: unknown, magazine: unknown, reserve: unknown
 	synced.magazine = math.clamp(math.floor(magazine), 0, most)
 	synced.reserve = math.max(0, math.floor(reserve))
 	fireStates[weaponId] = synced
+end
+
+-- A kill earned a spare magazine; the server has already added it.
+local function onResupply(weaponId: unknown)
+	local config = if typeof(weaponId) == "string" then fitted(weaponId) else nil
+	if config then
+		fireStates[config.id] = FireControl.resupply(fireStateFor(config), config)
+	end
 end
 
 local function requestReload(
@@ -163,6 +190,8 @@ local function onFired(config: WeaponConfig.Config, now: number)
 	recoil = Recoil.kick(recoil, config.recoil, now, adsProgress, MovementController.crouched())
 	CameraController.kick(config.recoil.visualKickDegrees)
 	ViewModel.kick(config.recoil.visualKickDegrees)
+	CrosshairView.fired()
+	shotAt, actionHeard = now, false
 end
 
 local function handleSlotRequest(frame: InputController.Frame)
@@ -191,8 +220,11 @@ local function shoot(
 		local result
 		state, result = FireControl.tryFire(state, config, now, trigger)
 		if result ~= "Fired" then
-			if result == "Empty" and frame.firePressed then
-				state = requestReload(config, state, now) -- pulling the trigger on empty reloads
+			if result == "Empty" then
+				if frame.firePressed and state.reserve == 0 then
+					AudioController.handling("Dry", config.class)
+				end
+				state = requestReload(config, state, now) -- holding or pulling the trigger on empty reloads
 			end
 			break
 		end
@@ -200,6 +232,36 @@ local function shoot(
 		trigger = { pressed = false, held = frame.fireHeld }
 	end
 	return state
+end
+
+-- 0 → 1 → 0 while a hand-worked action is cycled after a shot.
+local function actionCycle(config: WeaponConfig.Config, now: number): number
+	if not GunDetail.action(config.id) then
+		return 0
+	end
+	local progress = (now - shotAt - ACTION_DELAY_SECONDS) / ACTION_SECONDS
+	return math.sin(math.clamp(progress, 0, 1) * math.pi)
+end
+
+-- Plays the handling sounds as the reload or the action reaches them.
+local function playHandling(config: WeaponConfig.Config, state: FireControl.State, now: number)
+	if not actionHeard and now - shotAt >= ACTION_DELAY_SECONDS then
+		actionHeard = true
+		if GunDetail.action(config.id) then
+			AudioController.handling("Pump", config.class)
+		end
+	end
+	local reload = state.reload
+	local progress = if reload then WeaponController.reloadProgress(config, state) else 0
+	if not reload or progress < reloadHeard then
+		reloadHeard = 0
+	end
+	if reload then
+		for _, sound in ReloadMotion.crossed(reload.kind, reloadHeard, progress) do
+			AudioController.handling(sound, config.class)
+		end
+		reloadHeard = progress
+	end
 end
 
 function WeaponController.update(frame: InputController.Frame, dt: number)
@@ -229,6 +291,11 @@ function WeaponController.update(frame: InputController.Frame, dt: number)
 	local adsStep = dt / config.adsSeconds
 	adsProgress = math.clamp(adsProgress + (if aimWanted then adsStep else -adsStep), 0, 1)
 
+	-- An empty gun reloads itself once the player stops shooting it.
+	if state.magazine == 0 and not state.reload and now >= state.nextShotAt and not sprinting then
+		state = requestReload(config, state, now)
+	end
+
 	local canShoot = not sprinting
 		and Loadout.isReady(loadout, now)
 		and MovementController.canFire(WeaponController.handling())
@@ -238,6 +305,7 @@ function WeaponController.update(frame: InputController.Frame, dt: number)
 		state = FireControl.update(state, config, now)
 	end
 	fireStates[config.id] = state
+	playHandling(config, state, now)
 
 	recoil = Recoil.recover(recoil, config.recoil, now, dt)
 	CameraController.setRecoil(recoil.pitch, recoil.yaw)
@@ -248,10 +316,10 @@ local function drawProgress(config: WeaponConfig.Config): number
 	return 1 - math.clamp((loadout.readyAt - os.clock()) / config.drawSeconds, 0, 1)
 end
 
-local function reloadProgress(config: WeaponConfig.Config, state: FireControl.State): number?
+function WeaponController.reloadProgress(config: WeaponConfig.Config, state: FireControl.State): number
 	local reload = state.reload
 	if not reload then
-		return nil
+		return 0
 	end
 	local duration = if reload.kind == "Tactical"
 		then config.reloadTacticalSeconds
@@ -270,12 +338,29 @@ local function render(dt: number)
 		then "Sprint"
 		elseif stance == "TacticalSprint" then "TacticalSprint"
 		else "Ready"
+	local state = fireStateFor(config)
+	local scoped = ViewModel.scoped() and adsProgress > SCOPE_AT
+	ScopeOverlay.set(scoped)
 	ViewModel.update(dt, {
 		pose = pose,
 		drawProgress = drawProgress(config),
 		adsProgress = adsProgress,
-		reloadProgress = reloadProgress(config, fireStateFor(config)),
+		reloadProgress = if state.reload then WeaponController.reloadProgress(config, state) else nil,
+		reloadKind = if state.reload then state.reload.kind else nil,
+		cycle = actionCycle(config, os.clock()),
+		empty = state.magazine == 0,
+		hidden = ThirdPerson.active() or scoped,
 	})
+end
+
+-- No gun in hand: dead, or taken off the field for a new match. Otherwise it
+-- would float over the death camera (KI-011) or the lobby.
+local function putAway()
+	alive = false
+	adsProgress = 0
+	CameraController.setAim(0, 1)
+	ScopeOverlay.set(false)
+	ViewModel.hide()
 end
 
 local function onCharacter(character: Model)
@@ -286,14 +371,9 @@ local function onCharacter(character: Model)
 	recoil = Recoil.new()
 	adsProgress = 0
 	CameraController.resetRecoil()
-	ViewModel.show(Loadout.equippedId(loadout))
+	showWeapon()
 	alive = true
-	humanoid.Died:Connect(function()
-		alive = false
-		adsProgress = 0
-		CameraController.setAim(0, 1)
-		ViewModel.hide() -- no floating weapon on the death camera (KI-011)
-	end)
+	humanoid.Died:Connect(putAway)
 end
 
 function WeaponController.start()
@@ -301,11 +381,13 @@ function WeaponController.start()
 	remotes.reload = Remotes.event("Reload")
 	Remotes.event("EquipSlot").OnClientEvent:Connect(onEquipReply)
 	Remotes.event("AmmoSync").OnClientEvent:Connect(onAmmoSync)
+	Remotes.event("Resupply").OnClientEvent:Connect(onResupply)
 	Shooting.start()
 	if player.Character then
 		task.spawn(onCharacter, player.Character)
 	end
 	player.CharacterAdded:Connect(onCharacter)
+	player.CharacterRemoving:Connect(putAway)
 	-- The server's attachment attributes can land just after the respawn: a
 	-- weapon still untouched since then restarts with the fitted magazine.
 	player.AttributeChanged:Connect(function(name: string)
@@ -313,6 +395,9 @@ function WeaponController.start()
 		local state = id and fireStates[id]
 		if id and state and not state.reload and state.nextShotAt == -math.huge then
 			fireStates[id] = nil -- never fired this life (FireControl.new starts at -huge)
+		end
+		if id and alive and id == Loadout.equippedId(loadout) then
+			showWeapon() -- the newly fitted attachments
 		end
 	end)
 	-- After the camera effects, so the weapon follows the final camera position.
@@ -332,6 +417,7 @@ function WeaponController.hudState(): Hud.State
 	local state = fireStateFor(config)
 	return {
 		weaponName = config.displayName,
+		magazineSize = config.magazineSize,
 		magazine = state.magazine,
 		reserve = state.reserve,
 		mode = state.mode,

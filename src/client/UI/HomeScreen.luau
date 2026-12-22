@@ -1,8 +1,9 @@
 --!strict
--- The home screen (docs/M6_DESIGN.md, Home screen). Every player joins here
--- (the server marks them InMenu and does not spawn them) and enters the match
--- with Play. During play, M opens it again as a pause menu (Play resumes).
---   * left: the game's name and the menu (Play, Loadout, Customise,
+-- The home screen and lobby (docs/M6_DESIGN.md, Home screen). Every player
+-- joins here, comes back after each death and before each match (Lobby), and
+-- enters the field with Deploy (Space or Enter). During play, M opens it again
+-- as a pause menu (Resume).
+--   * left: the game's name and the menu (Deploy, Loadout, Customise,
 --     Settings, How to play);
 --   * right: the player's calling card, level and the match in progress;
 --   * centre: the page chosen from the menu;
@@ -16,16 +17,21 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
+local TextChatService = game:GetService("TextChatService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
-local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Xp = require(ReplicatedStorage.Shared.Progression.Xp)
 
 local CardView = require(script.Parent.CardView)
 local CustomisePanel = require(script.Parent.CustomisePanel)
 local SoldierPanel = require(script.Parent.SoldierPanel)
+local KilledBy = require(script.Parent.KilledBy)
+local Killcam = require(script.Parent.Parent.Replay.Killcam)
+local LevelBar = require(script.Parent.LevelBar)
+local Lobby = require(script.Parent.Lobby)
 local MusicPlayer = require(script.Parent.Parent.Audio.MusicPlayer)
+local Missions = require(ReplicatedStorage.Shared.Progression.Missions)
 local ProfileClient = require(script.Parent.Parent.Progression.ProfileClient)
 local SettingsClient = require(script.Parent.Parent.Settings.SettingsClient)
 local SettingsPanel = require(script.Parent.SettingsPanel)
@@ -40,10 +46,16 @@ local SHOT_SECONDS = 9 -- each menu shot in the tour
 local DRIFT_STUDS = 14 -- how far the camera glides during one shot
 local ORBIT_RADIUS = 150
 local ORBIT_HEIGHT = 70
+local CHAT_TRIES = 20
+local KEY_GRACE_SECONDS = 0.35 -- the press that skipped the replay must not also deploy
+local DEPLOY_KEYS = { Enum.KeyCode.Space, Enum.KeyCode.Return, Enum.KeyCode.ButtonA }
 local HOW_TO_PLAY = table.concat({
 	"<b>GOAL</b>",
-	"Two teams. Every kill scores a point for your team. The first team to the",
-	"score limit, or the team ahead when the clock runs out, wins the match.",
+	"Team Deathmatch: every kill scores for your team; first to 75 wins.",
+	"Domination: stand in zones A, B and C to take them; each one you hold",
+	"earns points; first to 150. Capture the Flag: bring the enemy's flag to",
+	"yours; first to 5. Free For All: everyone is an enemy; first to 25 kills.",
+	"You vote for the next map and mode after each match.",
 	"",
 	"<b>MOVE</b>",
 	"WASD move  ·  Space jump  ·  Shift sprint (tap it twice for a burst of speed)",
@@ -55,11 +67,14 @@ local HOW_TO_PLAY = table.concat({
 	"",
 	"<b>MENUS</b>",
 	"B loadout (guns, attachments, skins)  ·  Tab scoreboard  ·  M this menu",
+	"Settings > Display: first or third person view, death replay on or off",
 	"",
 	"<b>TIPS</b>",
 	"Enemies have a red outline. Health comes back 5 seconds after you were",
 	"last hit. Kills raise the gun's level, which unlocks its attachments;",
 	"your own level unlocks a new gun every level up to 19.",
+	"After a death you see it from your killer's side (Space skips it), then the",
+	"lobby: change guns if you like and press Deploy or Space to go back in.",
 }, "\n")
 
 local PHASE_NAMES: { [string]: string } = {
@@ -77,16 +92,21 @@ local playButton: TextButton
 local pages: { [string]: Frame } = {}
 local cardHolder: Frame
 local rightColumn: Frame
-local levelLabel: TextLabel
+local levelBar: LevelBar.Bar
+local walletLabel: TextLabel
+local hintLabel: TextLabel
 local matchLabel: TextLabel
+local missionLabel: TextLabel
 local page: Page = "Home"
 local isOpen = false
+local openedAt = 0
 local waitingForPicker = false
 local cameraBound = false
 local tourStarted = os.clock()
 
-local function inMenu(): boolean
-	return player:GetAttribute("InMenu") == true
+-- True in the lobby: not deployed, so the camera is free to tour the map.
+local function inLobby(): boolean
+	return Lobby.state() ~= "Playing"
 end
 
 -- Menu shot cframes from the current map, or nil if it has none.
@@ -170,15 +190,38 @@ local function refreshCard()
 		child:Destroy()
 	end
 	local profile = ProfileClient.get()
-	local level, into, needed = Xp.levelFor(profile.xp)
+	local level = Xp.levelFor(profile.xp)
 	CardView.render(cardHolder, {
 		cardId = profile.equipped.card,
 		titleId = profile.equipped.title,
 		name = player.DisplayName,
 		level = level,
 	})
-	levelLabel.Text =
-		`Level <b>{level}</b>  ·  {into}/{needed} XP  ·  <b>{profile.merits}</b> Merits  ·  {profile.crates} crates`
+	LevelBar.set(levelBar, profile.xp)
+	walletLabel.Text = `<b>{profile.merits}</b> Merits  ·  {profile.crates} crates`
+end
+
+-- Today's three missions with progress, the first-win bonus and the reset.
+local function refreshMissions()
+	local now = Workspace:GetServerTimeNow()
+	local day = Missions.dayOf(now)
+	local state = Missions.onDay(ProfileClient.get().missions, day)
+	local hours = math.floor(Missions.secondsLeft(now) / 3600)
+	local lines = {
+		`<b>DAILY MISSIONS</b>  <font color="#a0a09b">new in {if hours > 0 then `{hours} h` else "under 1 h"}</font>`,
+	}
+	local function add(done: boolean, text: string, progress: string, merits: number)
+		local colour = if done then "#78dc78" else "#f0f0eb"
+		table.insert(lines, `<font color="{colour}">{text}  ·  {progress}</font>  +{merits}`)
+	end
+	for index, item in Missions.forDay(day) do
+		local value = math.floor(state.progress[index] or 0)
+		local done = value >= item.goal
+		add(done, item.text, if done then "done" else `{value}/{item.goal}`, item.merits)
+	end
+	local won = state.firstWinDay >= day
+	add(won, "First win of the day", if won then "done" else "0/1", Missions.FIRST_WIN_MERITS)
+	missionLabel.Text = table.concat(lines, "\n")
 end
 
 local function refreshMatch()
@@ -204,17 +247,50 @@ local function refreshMatch()
 	)
 end
 
+local function refreshButton()
+	playButton.Text = Lobby.buttonText()
+	local killedBy = if inLobby() then KilledBy.last() else nil
+	hintLabel.Text = killedBy
+		or (if inLobby() then "Space: deploy" else "M: open or close this menu during a match")
+end
+
 local function refresh()
-	local deployed = player.Character ~= nil and not inMenu()
-	playButton.Text = if deployed then "RESUME" else "PLAY"
+	refreshButton()
 	refreshCard()
 	refreshMatch()
+	refreshMissions()
 end
 
 -- Roblox's chat window sits where the menu's title is; hide it while open.
+-- SetCoreGuiEnabled fails until Roblox's own interface has loaded, so it is
+-- tried again until it works (B-25: the chat covered the title and PLAY).
+local chatVisible = true
 local function setChatVisible(visible: boolean)
-	pcall(function()
-		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, visible)
+	chatVisible = visible
+	local function apply(): boolean
+		for _, class in { "ChatWindowConfiguration", "ChatInputBarConfiguration" } do
+			local part = TextChatService:FindFirstChildOfClass(class) :: any
+			if part then
+				part.Enabled = visible
+			end
+		end
+		return (pcall(function()
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, visible)
+		end))
+	end
+	task.spawn(function()
+		for _ = 1, CHAT_TRIES do
+			local ok = apply()
+			-- Hiding is repeated even once it works: while the player joins, the
+			-- chat switches itself on again to greet them.
+			if chatVisible ~= visible or (ok and visible) then
+				return
+			end
+			task.wait(0.5)
+			if chatVisible ~= visible then
+				return
+			end
+		end
 	end)
 end
 
@@ -223,24 +299,43 @@ local function setOpen(open: boolean)
 	setChatVisible(not open)
 	gui.Enabled = open
 	-- Not deployed: a dark wash would hide the map, so only the left fades.
-	backdrop.BackgroundTransparency = if inMenu() then 1 else 0.35
-	MusicPlayer.setInMenu(open)
+	backdrop.BackgroundTransparency = if inLobby() then 1 else 0.35
+	-- Not after every death: the menu track would start and stop all match.
+	MusicPlayer.setInMenu(open and Lobby.state() ~= "Waiting")
 	if open then
+		openedAt = os.clock()
 		showPage("Home")
 		refresh()
-		if inMenu() then
-			bindCamera()
-		end
+	end
+	if inLobby() and not Killcam.watching() then
+		bindCamera()
 	else
 		unbindCamera()
 	end
 end
 
-local function onPlay()
-	if inMenu() and Workspace:GetAttribute("OF_TestRange") ~= true then
-		Remotes.event("Deploy"):FireServer()
+-- Opens or closes the lobby to match where the player now is.
+local function syncLobby()
+	local wanted = Lobby.wanted()
+	if wanted and not isOpen then
+		KilledBy.hide()
+		setOpen(true)
+	elseif not wanted and isOpen then
+		setOpen(false)
+	elseif isOpen then
+		refresh()
+	elseif not inLobby() then
+		unbindCamera()
 	end
-	setOpen(false)
+end
+
+local function onPlay()
+	if inLobby() and Workspace:GetAttribute("OF_TestRange") ~= true then
+		Lobby.deploy()
+		refreshButton() -- the lobby closes when the server has spawned us
+	else
+		setOpen(false)
+	end
 end
 
 local function onLoadout()
@@ -266,9 +361,10 @@ local function buildLeft()
 	local left = Instance.new("Frame")
 	left.Name = "Menu"
 	left.BackgroundTransparency = 1
-	left.Size = UDim2.new(0, 300, 1, -80)
-	left.Position = UDim2.fromOffset(48, 110)
+	left.Size = UDim2.fromOffset(300, 500)
+	left.Position = UDim2.fromOffset(48, 70)
 	left.Parent = gui
+	UiKit.fit(left, 900, 580)
 	local title =
 		UiKit.text(left, "Title", UDim2.fromOffset(520, 48), UDim2.new(), 40, Enum.TextXAlignment.Left)
 	title.Font = UiKit.FONT_BOLD
@@ -284,7 +380,7 @@ local function buildLeft()
 	title2.Font = UiKit.FONT_BOLD
 	title2.Text = "FRONTLINE"
 	UiKit.accented(title2, "TextColor3")
-	playButton = menuButton(left, "PLAY", 0, onPlay)
+	playButton = menuButton(left, "DEPLOY", 0, onPlay)
 	UiKit.accented(playButton, "TextColor3")
 	menuButton(left, "LOADOUT", 1, onLoadout)
 	menuButton(left, "CUSTOMISE", 2, function()
@@ -299,16 +395,15 @@ local function buildLeft()
 	menuButton(left, "HOW TO PLAY", 5, function()
 		showPage("HowTo")
 	end)
-	local hint = UiKit.text(
+	hintLabel = UiKit.text(
 		left,
 		"Hint",
 		UDim2.fromOffset(420, 20),
 		UDim2.new(0, 0, 1, -20),
-		13,
+		14,
 		Enum.TextXAlignment.Left
 	)
-	hint.TextColor3 = UiKit.MUTED
-	hint.Text = "M: open or close this menu during a match"
+	hintLabel.TextColor3 = UiKit.MUTED
 end
 
 local function buildRight()
@@ -317,24 +412,26 @@ local function buildRight()
 	right.Name = "Player"
 	right.BackgroundTransparency = 1
 	right.AnchorPoint = Vector2.new(1, 0)
-	right.Size = UDim2.fromOffset(380, 260)
+	right.Size = UDim2.fromOffset(380, 440)
 	right.Position = UDim2.new(1, -40, 0, 90)
 	right.Parent = gui
+	UiKit.fit(right, 900, 540)
 	cardHolder = Instance.new("Frame")
 	cardHolder.Name = "CardHolder"
 	cardHolder.BackgroundTransparency = 1
 	cardHolder.Size = UDim2.fromOffset(380, 92)
 	cardHolder.Parent = right
-	levelLabel = UiKit.text(
+	levelBar = LevelBar.new(right, 380, UDim2.fromOffset(0, 98))
+	walletLabel = UiKit.text(
 		right,
-		"Level",
+		"Wallet",
 		UDim2.fromOffset(380, 20),
-		UDim2.fromOffset(0, 98),
+		UDim2.fromOffset(0, 166),
 		14,
 		Enum.TextXAlignment.Left
 	)
 	local matchPanel =
-		UiKit.panel(right, "Match", UDim2.fromOffset(380, 92), UDim2.fromOffset(0, 128), Vector2.zero)
+		UiKit.panel(right, "Match", UDim2.fromOffset(380, 92), UDim2.fromOffset(0, 192), Vector2.zero)
 	matchLabel = UiKit.text(
 		matchPanel,
 		"Info",
@@ -345,16 +442,23 @@ local function buildRight()
 	)
 	matchLabel.TextYAlignment = Enum.TextYAlignment.Top
 	matchLabel.TextWrapped = true
+	local missionPanel =
+		UiKit.panel(right, "Missions", UDim2.fromOffset(380, 136), UDim2.fromOffset(0, 294), Vector2.zero)
+	missionLabel = UiKit.text(
+		missionPanel,
+		"Info",
+		UDim2.new(1, -24, 1, -16),
+		UDim2.fromOffset(12, 8),
+		15,
+		Enum.TextXAlignment.Left
+	)
+	missionLabel.TextYAlignment = Enum.TextYAlignment.Top
 end
 
 local function buildPages()
-	local area = UiKit.panel(
-		gui,
-		"Pages",
-		UDim2.fromOffset(760, 480),
-		UDim2.new(0.5, 80, 0.5, 40),
-		Vector2.new(0.5, 0.5)
-	)
+	local area =
+		UiKit.panel(gui, "Pages", UDim2.fromOffset(760, 480), UDim2.new(1, -24, 0.5, 0), Vector2.new(1, 0.5))
+	UiKit.fit(area, 1140, 520)
 	local function pageFrame(name: string): Frame
 		local frame = Instance.new("Frame")
 		frame.Name = name
@@ -444,6 +548,15 @@ function HomeScreen.isOpen(): boolean
 	return isOpen
 end
 
+-- Opens or closes the menu during a match (M, or the touch MENU button).
+function HomeScreen.toggle()
+	if isOpen and page ~= "Home" then
+		showPage("Home")
+	elseif not inLobby() then
+		setOpen(not isOpen)
+	end
+end
+
 -- True while gameplay input should be ignored (the menu is up).
 function HomeScreen.blocksInput(): boolean
 	return isOpen
@@ -462,41 +575,49 @@ function HomeScreen.start()
 			refreshCard()
 		end
 	end)
-	player:GetAttributeChangedSignal("InMenu"):Connect(function()
-		if inMenu() and not isOpen then
-			setOpen(true)
-		end
-		if isOpen then
-			refresh()
-			-- InMenu can replicate after start: drift the camera once it does.
-			backdrop.BackgroundTransparency = if inMenu() then 1 else 0.35
-			if inMenu() then
-				bindCamera()
-			end
+	local function moved()
+		Lobby.reset()
+		syncLobby()
+	end
+	player:GetAttributeChangedSignal("InMenu"):Connect(moved)
+	player:GetAttributeChangedSignal("AwaitingDeploy"):Connect(moved)
+	Killcam.onOver(syncLobby)
+	task.spawn(function()
+		local match = UiKit.matchFolder()
+		if match then
+			match:GetAttributeChangedSignal("Phase"):Connect(syncLobby)
+			match:GetAttributeChangedSignal("LoadingMap"):Connect(syncLobby)
 		end
 	end)
 	WeaponPicker.onToggle(function(open: boolean)
-		if not open and waitingForPicker then
+		if open and isOpen then -- B pressed in the lobby: the picker takes its place
+			waitingForPicker = true
+			gui.Enabled = false
+		elseif not open and waitingForPicker then
 			waitingForPicker = false
 			gui.Enabled = isOpen
 		end
 	end)
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or input.KeyCode ~= Enum.KeyCode.M then
-			return
-		end
-		if isOpen and page ~= "Home" then
-			showPage("Home")
-		elseif not inMenu() then
-			setOpen(not isOpen)
+		if not processed and input.KeyCode == Enum.KeyCode.M then
+			HomeScreen.toggle()
+		elseif
+			table.find(DEPLOY_KEYS, input.KeyCode)
+			and gui.Enabled
+			and page == "Home"
+			and inLobby()
+			and os.clock() - openedAt > KEY_GRACE_SECONDS
+		then
+			onPlay()
 		end
 	end)
 	task.spawn(function()
 		while true do
 			if isOpen then
 				refreshMatch()
+				refreshButton()
 			end
-			task.wait(1)
+			task.wait(0.25)
 		end
 	end)
 	if RunService:IsStudio() then

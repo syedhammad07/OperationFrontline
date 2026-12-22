@@ -13,14 +13,19 @@ local Workspace = game:GetService("Workspace")
 
 local AudioController = require(script.Parent.Parent.Audio.AudioController)
 local Effects = require(script.Parent.Effects)
+local Glass = require(script.Parent.Parent.Effects.Glass)
+local HitCast = require(ReplicatedStorage.Shared.Combat.HitCast)
 local HitZones = require(ReplicatedStorage.Shared.Combat.HitZones)
 local Hud = require(script.Parent.Parent.UI.Hud)
 local Projectiles = require(script.Parent.Projectiles)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
+local ReplayLog = require(script.Parent.Parent.Replay.ReplayLog)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Spread = require(ReplicatedStorage.Shared.Combat.Spread)
+local ThirdPerson = require(script.Parent.Parent.Camera.ThirdPerson)
 local ViewModel = require(script.Parent.ViewModel)
 local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
+local WorldGuns = require(script.Parent.WorldGuns)
 
 local Shooting = {}
 
@@ -83,6 +88,31 @@ local function onConfirm(_: unknown, _: unknown, _: unknown, killed: unknown)
 end
 
 local MAX_RELAY_PELLETS = 12
+local WHIZ_STUDS = 5 -- how close an enemy round must pass to be heard
+local WHIZ_SECONDS = 0.12 -- at most one every so often
+local whizAt = 0
+
+-- The snap of an enemy round going past the player's head.
+local function whizPast(shooter: Model, origin: Vector3, direction: Vector3)
+	local camera = Workspace.CurrentCamera
+	local now = os.clock()
+	if not camera or now - whizAt < WHIZ_SECONDS then
+		return
+	end
+	local ear = camera.CFrame.Position
+	local along = (ear - origin):Dot(direction)
+	local closest = origin + direction * along
+	if along < 15 or (closest - ear).Magnitude > WHIZ_STUDS then
+		return
+	end
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { shooter, Players.LocalPlayer.Character or shooter }
+	if HitCast.cast(Workspace, origin, direction * along, params) then
+		return -- stopped by something on the way
+	end
+	whizAt = now
+	AudioController.whiz(closest)
+end
 
 local function onRelay(
 	shooter: unknown,
@@ -98,15 +128,38 @@ local function onRelay(
 	if not config then
 		return
 	end
+	-- The shooter: a player's character, or a bot's model.
+	local body: Model? = nil
+	if typeof(shooter) == "Instance" then
+		if shooter:IsA("Player") then
+			body = shooter.Character
+		elseif shooter:IsA("Model") then
+			body = shooter
+		end
+	end
+	local first = (directions :: { any })[1]
+	if body and typeof(first) == "Vector3" and first.Magnitude > 0.5 then
+		ReplayLog.shot(body, origin, first.Unit, config.id, suppressed == true)
+	end
+	if ReplayLog.isPlaying() then
+		return -- the killcam is on screen: recorded for later, not drawn over it
+	end
 	AudioController.shot({ id = config.id, class = config.class, suppressed = suppressed == true }, origin)
 	local ignore: { Instance } = {}
-	if typeof(shooter) == "Instance" and shooter:IsA("Player") then
-		local character = shooter.Character
-		if character then
-			table.insert(ignore, character)
+	local muzzle: Vector3? = nil
+	if body then
+		table.insert(ignore, body)
+		muzzle = WorldGuns.muzzleOf(body)
+		if typeof(first) == "Vector3" and first.Magnitude > 0.5 then
+			WorldGuns.aimed(body, first.Unit)
+			local humanoid = body:FindFirstChildOfClass("Humanoid")
+			if humanoid and not isTeammate(humanoid) then
+				whizPast(body, origin, first.Unit)
+			end
+			if muzzle then
+				Effects.muzzleFlash(muzzle, first.Unit, if suppressed == true then "Suppressed" else "Normal")
+			end
 		end
-	elseif typeof(shooter) == "Instance" and shooter:IsA("Model") then
-		table.insert(ignore, shooter) -- a bot
 	end
 	for index, direction in directions :: { any } do
 		if index > MAX_RELAY_PELLETS then
@@ -118,6 +171,7 @@ local function onRelay(
 				direction = direction.Unit,
 				speed = config.muzzleVelocity,
 				maxRange = config.maxRange,
+				muzzle = muzzle,
 				ignore = ignore,
 				onHit = function(result: RaycastResult)
 					local onCharacter = humanoidFor(result.Instance) ~= nil
@@ -146,13 +200,13 @@ local function pelletDirections(view: CFrame, config: WeaponConfig.Config, sprea
 	return directions
 end
 
--- Fires one round from the camera with the given spread; returns the direction.
+-- Fires one round from the eyes with the given spread; returns the direction.
 function Shooting.fire(config: WeaponConfig.Config, spreadDegrees: number): Vector3?
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return nil
 	end
-	local view = camera.CFrame
+	local view = ThirdPerson.aim(camera) -- the eyes, in either view
 	local origin = view.Position
 	local directions = pelletDirections(view, config, spreadDegrees)
 	shotId += 1
@@ -160,7 +214,13 @@ function Shooting.fire(config: WeaponConfig.Config, spreadDegrees: number): Vect
 	if fireRemote then
 		fireRemote:FireServer(id, origin, directions, Workspace:GetServerTimeNow())
 	end
-	local muzzle = ViewModel.muzzlePosition()
+	local character = Players.LocalPlayer.Character
+	if character then
+		ReplayLog.shot(character, origin, directions[1], config.id, config.suppressed == true)
+	end
+	local muzzle = if ThirdPerson.active() and character
+		then WorldGuns.muzzleOf(character)
+		else ViewModel.muzzlePosition()
 	if muzzle then
 		local style = if config.suppressed
 			then "Suppressed"
@@ -169,6 +229,7 @@ function Shooting.fire(config: WeaponConfig.Config, spreadDegrees: number): Vect
 		Effects.muzzleFlash(muzzle, directions[1], style)
 	end
 	AudioController.shot(config, nil)
+	Glass.shot(origin, directions, config.maxRange)
 	for pellet, direction in directions do
 		Projectiles.fire({
 			origin = origin,

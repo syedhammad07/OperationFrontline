@@ -3,22 +3,89 @@
 -- becomes a list of layers (source, volume, playback speed). The client's
 -- AudioController plays them; keeping the choices here makes them testable.
 --
--- Grey box: the only sources are the few sounds that ship inside every
--- Roblox client (rbxasset://sounds/...), so weapons get their identity from
--- pitch, loudness and layering alone. The GDD's real recordings (three
--- layers per weapon, indoor and outdoor tails, a hired announcer) replace
--- these once the retention gate passes; SoundBank.PLACEHOLDER marks that.
+-- Guns, reloads, impacts and body hits are real recordings from the Pro Sound
+-- Effects library, which Roblox licenses for use in any experience. Each one
+-- was loaded and measured in Studio: a shot starts within 0.02 s, and `peak`
+-- is its PlaybackLoudness, so a quiet recording is turned up to match a loud
+-- one. If a recording cannot load, SoundBank.backup gives a bundled sound.
 
 local SoundBank = {}
-
-SoundBank.PLACEHOLDER = true
 
 export type Layer = {
 	read name: string,
 	read source: string,
 	read volume: number, -- 0..10, Roblox Sound.Volume
 	read speed: number, -- Sound.PlaybackSpeed: pitch and length together
+	read start: number?, -- seconds into the recording to begin at
+	read length: number?, -- seconds of the recording to play before fading out
+	read muffle: number?, -- decibels taken off the high end (walls, distance)
 }
+
+type Recording = { read id: string, read peak: number, read start: number?, read length: number? }
+
+local function recording(id: number, peak: number, start: number?, length: number?): Recording
+	return table.freeze({ id = `rbxassetid://{id}`, peak = peak, start = start, length = length })
+end
+
+SoundBank.RECORDINGS = table.freeze({
+	-- Gunshots
+	M4 = recording(9113188670, 560),
+	M4Street = recording(9113176563, 514),
+	M4Deep = recording(9113180098, 560),
+	Aug = recording(9113177553, 298),
+	AugShort = recording(9113177537, 294),
+	Galil = recording(9114551018, 499),
+	GalilFar = recording(9114551929, 400),
+	Ak = recording(9116337462, 500),
+	AkDry = recording(9114727659, 441),
+	Car16 = recording(9116335273, 368),
+	Barrett = recording(9118174539, 258),
+	BarrettB = recording(9118173988, 257),
+	Uzi = recording(9114728959, 470),
+	UziClose = recording(9114725984, 473),
+	Shotgun = recording(9112912844, 238),
+	ShotgunHeavy = recording(9114721987, 282),
+	Beretta = recording(9114718333, 625),
+	Magnum = recording(9117397964, 303),
+	MagnumB = recording(9117397684, 313),
+	Suppressed = recording(9119135495, 443),
+	-- Handling
+	MagOut = recording(9113104176, 132, 0.04, 0.26),
+	MagIn = recording(9113104176, 362, 0.33, 0.5),
+	Rack = recording(9116341721, 55),
+	Pump = recording(9112911339, 112),
+	Shell = recording(9112912000, 120),
+	Cloth = recording(9113823745, 22, 0.08, 0.5),
+	-- Impacts
+	Wall = recording(9113632382, 336),
+	Metal = recording(9116684733, 349),
+	Wood = recording(9120962232, 180),
+	Dirt = recording(9118768256, 54, 0.18, 0.4),
+	Body = recording(9113568548, 241),
+	Whiz = recording(9113634361, 173),
+	Ricochet = recording(9113633916, 354, 0.08),
+})
+
+local LOUDNESS = 300 -- the PlaybackLoudness every recording is levelled to
+
+local function real(
+	name: string,
+	from: Recording,
+	volume: number,
+	speed: number,
+	length: number?,
+	muffle: number?
+): Layer
+	return table.freeze({
+		name = name,
+		source = from.id,
+		volume = math.min(volume * LOUDNESS / from.peak, 10),
+		speed = speed,
+		start = from.start,
+		length = length or from.length,
+		muffle = muffle,
+	})
+end
 
 -- Sounds bundled with the Roblox client; no upload or licence needed.
 SoundBank.SOURCES = table.freeze({
@@ -40,8 +107,7 @@ SoundBank.SOURCES = table.freeze({
 })
 
 -- Gun sound packs (Settings): a pitch and loudness scale over every gun's
--- voice, plus an extra layer or a dropped tail. Scales of 1 or more keep the
--- 0.05 pitch gap between guns; packs below 1 are checked by the tests.
+-- voice, plus an extra layer or a dropped tail.
 export type GunPack = {
 	read pitch: number,
 	read volume: number,
@@ -52,7 +118,7 @@ export type GunPack = {
 
 SoundBank.GUN_PACKS = table.freeze({
 	Classic = table.freeze({ pitch = 1, volume = 1, boom = false, ping = false, tail = true }),
-	Heavy = table.freeze({ pitch = 1, volume = 1.2, boom = true, ping = false, tail = true }),
+	Heavy = table.freeze({ pitch = 0.9, volume = 1.2, boom = true, ping = false, tail = true }),
 	Retro = table.freeze({ pitch = 1.25, volume = 0.85, boom = false, ping = true, tail = false }),
 	Muffled = table.freeze({ pitch = 1, volume = 0.6, boom = false, ping = false, tail = false }),
 } :: { [string]: GunPack })
@@ -94,18 +160,48 @@ export type Announcement =
 	| "Defeat"
 	| "Draw"
 
-type Identity = { pitch: number, volume: number }
+type Identity = { read recording: Recording, read pitch: number, read volume: number }
 
--- Each class has its own voice; weapons in a class differ by a fixed nudge.
+local R = SoundBank.RECORDINGS
+
+local function voice(from: Recording, pitch: number, volume: number): Identity
+	return table.freeze({ recording = from, pitch = pitch, volume = volume })
+end
+
+-- Every gun's own voice: which recording, how it is pitched and how loud it is.
+local VOICES: { [string]: Identity } = {
+	WardenM5 = voice(R.M4, 1, 0.6),
+	KR7 = voice(R.Ak, 1, 0.66),
+	CorsairC8 = voice(R.M4Street, 1.08, 0.6),
+	Tribune762 = voice(R.Galil, 0.9, 0.7),
+	KiteB9 = voice(R.Aug, 1, 0.6),
+	RidgebackBR = voice(R.Car16, 1.04, 0.62),
+	Vexa9 = voice(R.Uzi, 1.05, 0.5),
+	Kestrel45 = voice(R.UziClose, 0.88, 0.54),
+	WispPDW = voice(R.AugShort, 1.28, 0.48),
+	HammerLMG = voice(R.AkDry, 0.86, 0.72),
+	Halberd338 = voice(R.BarrettB, 1.14, 0.9),
+	Bastion50 = voice(R.Barrett, 0.92, 1),
+	Marshal14 = voice(R.M4Deep, 0.84, 0.75),
+	Drover44 = voice(R.MagnumB, 0.82, 0.75),
+	Breaker12 = voice(R.Shotgun, 1, 0.8),
+	Raptor12 = voice(R.Shotgun, 1.14, 0.75),
+	Twinbore10 = voice(R.ShotgunHeavy, 0.88, 0.85),
+	P9Service = voice(R.Beretta, 1, 0.5),
+	HornetMP = voice(R.Beretta, 1.16, 0.46),
+	Mag44 = voice(R.Magnum, 1, 0.65),
+}
+
+-- A gun without its own entry borrows its class's voice.
 local CLASS_VOICE: { [string]: Identity } = {
-	AssaultRifle = { pitch = 3.0, volume = 0.75 },
-	BurstRifle = { pitch = 3.3, volume = 0.7 },
-	SMG = { pitch = 3.9, volume = 0.55 },
-	Sniper = { pitch = 1.8, volume = 1.0 },
-	Marksman = { pitch = 2.3, volume = 0.9 },
-	Shotgun = { pitch = 1.5, volume = 0.95 },
-	LMG = { pitch = 2.6, volume = 0.85 },
-	Pistol = { pitch = 4.4, volume = 0.5 },
+	AssaultRifle = VOICES.WardenM5,
+	BurstRifle = VOICES.RidgebackBR,
+	SMG = VOICES.Vexa9,
+	Sniper = VOICES.Halberd338,
+	Marksman = VOICES.Marshal14,
+	Shotgun = VOICES.Breaker12,
+	LMG = VOICES.HammerLMG,
+	Pistol = VOICES.P9Service,
 }
 
 local MATERIAL_SURFACE: { [string]: Surface } = {
@@ -128,6 +224,8 @@ local MATERIAL_SURFACE: { [string]: Surface } = {
 	Wood = "Wood",
 	WoodPlanks = "Wood",
 	Fabric = "Wood",
+	Leather = "Wood",
+	Cardboard = "Wood",
 	Glass = "Glass",
 	Ice = "Glass",
 	Glacier = "Glass",
@@ -153,97 +251,165 @@ local SURFACE_STEP_SPEED: { [Surface]: number } = {
 	Water = 0.6,
 }
 
-local SURFACE_IMPACT_SPEED: { [Surface]: number } = {
-	Concrete = 7,
-	Metal = 9,
-	Wood = 5.5,
-	Glass = 10,
-	Dirt = 4.5,
-	Grass = 4,
-	Water = 1.4,
+local SURFACE_IMPACT: { [Surface]: { from: Recording, volume: number, speed: number } } = {
+	Concrete = { from = R.Wall, volume = 0.25, speed = 1.15 },
+	Metal = { from = R.Metal, volume = 0.25, speed = 1.2 },
+	Wood = { from = R.Wood, volume = 0.25, speed = 1 },
+	Glass = { from = R.Metal, volume = 0.18, speed = 1.9 },
+	Dirt = { from = R.Dirt, volume = 0.2, speed = 1 },
+	Grass = { from = R.Dirt, volume = 0.16, speed = 0.8 },
+	Water = { from = R.Dirt, volume = 0.1, speed = 1.3 },
 }
 
 local STANCE_STEP_VOLUME: { [Stance]: number } = { Walk = 0.35, Sprint = 0.6, Crouch = 0.12 }
 SoundBank.ENEMY_STEP_BOOST = 1.4 -- the GDD: enemies louder than team-mates
 
 local function layer(name: string, source: string, volume: number, speed: number): Layer
-	return table.freeze({ name = name, source = source, volume = volume, speed = speed })
-end
-
--- A small fixed nudge from the weapon id, so two rifles never sound alike.
-local function nudge(id: string): number
-	local sum = 0
-	for index = 1, #id do
-		sum += string.byte(id, index) * index
-	end
-	return ((sum % 11) - 5) * 0.06 -- -0.30 .. +0.30
+	local made: Layer = { name = name, source = source, volume = volume, speed = speed }
+	return table.freeze(made)
 end
 
 export type WeaponLike = { read id: string, read class: string, read suppressed: boolean? }
-
--- Fixed pitches for weapons whose id nudge lands on another weapon's voice.
-local PITCH_OVERRIDE: { [string]: number } = {
-	Twinbore10 = 1.56, -- between the Breaker and the Bastion
-	Tribune762 = 2.7, -- deeper than the other rifles: full-power rounds
-	WispPDW = 4.1, -- between the Kestrel and the Hornet
-}
 
 local function pack(id: string?): GunPack
 	return (id and SoundBank.GUN_PACKS[id]) or SoundBank.GUN_PACKS.Classic
 end
 
--- The weapon's voice: base pitch and loudness of its main report, in a pack.
-function SoundBank.identity(weapon: WeaponLike, packId: string?): Identity
-	local voice = CLASS_VOICE[weapon.class] or CLASS_VOICE.AssaultRifle
-	local pitch = PITCH_OVERRIDE[weapon.id] or voice.pitch + nudge(weapon.id)
-	local chosen = pack(packId)
-	return { pitch = pitch * chosen.pitch, volume = voice.volume * chosen.volume }
+-- Whether a weapon has a recording of its own (the tests check every one does).
+function SoundBank.hasVoice(id: string): boolean
+	return VOICES[id] ~= nil
 end
 
--- Layers for one shot heard from `distance` studs: close shots get the
--- mechanical click, the body punch and the tail; far shots only the tail.
--- A suppressor drops the tail and most of the punch. The pack adds a deep
+-- The weapon's voice: its recording, base pitch and loudness, in a pack.
+function SoundBank.identity(weapon: WeaponLike, packId: string?): Identity
+	local own = VOICES[weapon.id] or CLASS_VOICE[weapon.class] or CLASS_VOICE.AssaultRifle
+	local chosen = pack(packId)
+	return {
+		recording = own.recording,
+		pitch = own.pitch * chosen.pitch,
+		volume = own.volume * chosen.volume,
+	}
+end
+
+-- How much of a shot plays before it fades: long enough for the echo, short
+-- enough that a full-auto burst does not pile up dozens of voices.
+local SHOT_SECONDS = 1.1
+local SHORT_SHOT_SECONDS = 0.35 -- packs without a tail
+local MID_MUFFLE = 8 -- decibels
+local FAR_MUFFLE = 20
+
+-- Layers for one shot heard from `distance` studs. Close shots are sharp and
+-- full; further away the crack dulls until only the echo carries. A suppressor
+-- swaps in a suppressed recording, silent from far away. The pack adds a deep
 -- boom or an electronic edge up close, or drops the tail.
 function SoundBank.shot(weapon: WeaponLike, distance: number, packId: string?): { Layer }
-	local voice = SoundBank.identity(weapon, packId)
+	local own = SoundBank.identity(weapon, packId)
 	local chosen = pack(packId)
-	local blast = SoundBank.SOURCES.blast
 	local layers: { Layer } = {}
+	local seconds = if chosen.tail then SHOT_SECONDS else SHORT_SHOT_SECONDS
 	local close = distance < SoundBank.CLOSE_RANGE
-	if close then
-		table.insert(layers, layer("Mechanism", SoundBank.SOURCES.click, 0.3, voice.pitch * 0.55))
-	end
 	if weapon.suppressed then
 		if distance < SoundBank.MID_RANGE then
-			table.insert(layers, layer("Body", blast, voice.volume * 0.3, voice.pitch * 1.35))
+			local scale = if close then 0.45 else 0.2
+			table.insert(
+				layers,
+				real("Body", R.Suppressed, own.volume * scale, 0.8 + 0.2 * own.pitch, seconds)
+			)
 		end
 		return layers
 	end
 	if close then
-		table.insert(layers, layer("Body", blast, voice.volume, voice.pitch))
-		if chosen.tail then
-			table.insert(layers, layer("Tail", blast, voice.volume * 0.35, voice.pitch * 0.6))
-		end
+		table.insert(layers, real("Body", own.recording, own.volume, own.pitch, seconds))
 		if chosen.boom then
-			table.insert(
-				layers,
-				layer("Boom", SoundBank.SOURCES.boom, voice.volume * 0.4, voice.pitch * 0.35)
-			)
+			table.insert(layers, layer("Boom", SoundBank.SOURCES.boom, own.volume * 0.5, own.pitch))
 		end
 		if chosen.ping then
-			table.insert(layers, layer("Edge", SoundBank.SOURCES.ping, 0.15, voice.pitch * 0.4))
+			table.insert(layers, layer("Edge", SoundBank.SOURCES.ping, 0.15, own.pitch))
 		end
 	elseif distance < SoundBank.MID_RANGE then
-		table.insert(layers, layer("Body", blast, voice.volume * 0.55, voice.pitch * 0.9))
-		if chosen.tail then
-			table.insert(layers, layer("Tail", blast, voice.volume * 0.3, voice.pitch * 0.55))
-		end
+		table.insert(
+			layers,
+			real("Body", own.recording, own.volume * 0.75, own.pitch * 0.98, seconds, MID_MUFFLE)
+		)
 	else
 		-- Far away only the echo carries; a pack without one still keeps it faint.
-		local tail = if chosen.tail then 0.25 else 0.12
-		table.insert(layers, layer("Tail", blast, voice.volume * tail, voice.pitch * 0.45))
+		local tail = if chosen.tail then 0.45 else 0.2
+		table.insert(
+			layers,
+			real("Tail", R.GalilFar, own.volume * tail, own.pitch * 0.9, SHOT_SECONDS, FAR_MUFFLE)
+		)
 	end
 	return layers
+end
+
+export type HandlingKind = "MagOut" | "MagIn" | "Rack" | "Pump" | "Shell" | "Draw" | "Dry"
+
+-- Big guns clunk lower than small ones.
+local HANDLING_PITCH: { [string]: number } = {
+	Pistol = 1.15,
+	SMG = 1.05,
+	AssaultRifle = 0.95,
+	BurstRifle = 0.95,
+	Marksman = 0.9,
+	Shotgun = 0.9,
+	LMG = 0.8,
+	Sniper = 0.85,
+}
+
+-- The player's own hands on the gun: reloads, working the action, drawing it
+-- and pulling the trigger on an empty chamber.
+function SoundBank.handling(kind: HandlingKind, class: string): Layer
+	local pitch = HANDLING_PITCH[class] or 1
+	if kind == "Dry" then
+		return layer("Dry", SoundBank.SOURCES.click, 0.5, 1.8)
+	elseif kind == "Draw" then
+		return real("Draw", R.Cloth, 0.12, 1.1)
+	end
+	local volume = if kind == "MagIn" then 0.45 else 0.35
+	return real(kind, (R :: any)[kind], volume, pitch)
+end
+
+-- A window going in.
+function SoundBank.glass(): Layer
+	return layer("Glass", SoundBank.SOURCES.glass, 0.7, 1)
+end
+
+-- A round passing close to the player's head.
+function SoundBank.whiz(): Layer
+	return real("Whiz", R.Whiz, 0.4, 1.1)
+end
+
+-- What to play when a recording could not load: a bundled sound of the same kind.
+local BACKUPS: { [string]: { source: string, speed: number } } = {
+	Body = { source = "blast", speed = 3 },
+	Tail = { source = "blast", speed = 1.8 },
+	ImpactBody = { source = "click", speed = 0.7 },
+	Whiz = { source = "snap", speed = 2 },
+}
+function SoundBank.backup(failed: Layer): Layer
+	local choice = BACKUPS[failed.name]
+	local isImpact = string.sub(failed.name, 1, 6) == "Impact"
+	local source = if choice then choice.source elseif isImpact then "blast" else "click"
+	local speed = if choice then choice.speed elseif isImpact then 7 else 1.2
+	return layer(
+		failed.name,
+		(SoundBank.SOURCES :: any)[source],
+		math.min(failed.volume, 0.6),
+		speed * failed.speed
+	)
+end
+
+-- Every recording's id, for loading them before the first match.
+function SoundBank.recordingIds(): { string }
+	local seen: { [string]: boolean } = {}
+	local ids: { string } = {}
+	for _, item in SoundBank.RECORDINGS :: { [string]: Recording } do
+		if not seen[item.id] then
+			seen[item.id] = true
+			table.insert(ids, item.id)
+		end
+	end
+	return ids
 end
 
 -- Which of the seven surfaces a Roblox material name sounds like.
@@ -254,13 +420,14 @@ end
 -- A bullet striking a surface, or a body (armour, never flesh: no gore).
 function SoundBank.impact(materialName: string, onCharacter: boolean): Layer
 	if onCharacter then
-		return layer("ImpactBody", SoundBank.SOURCES.click, 0.45, 0.7)
+		return real("ImpactBody", R.Body, 0.3, 1.1)
 	end
 	local surface = SoundBank.surface(materialName)
 	if surface == "Water" then
 		return layer("ImpactWater", SoundBank.SOURCES.water, 0.4, 1.4)
 	end
-	return layer(`Impact{surface}`, SoundBank.SOURCES.blast, 0.12, SURFACE_IMPACT_SPEED[surface])
+	local hit = SURFACE_IMPACT[surface]
+	return real(`Impact{surface}`, hit.from, hit.volume, hit.speed)
 end
 
 function SoundBank.footstep(materialName: string, stance: Stance, enemy: boolean): Layer
@@ -291,6 +458,17 @@ function SoundBank.hit(kind: HitKind, hitSound: string?, killSound: string?): La
 	end
 	local speed = if kind == "Head" then choice.speed * 1.45 else choice.speed
 	return layer(`Hit{kind}`, (SoundBank.SOURCES :: any)[choice.source], choice.volume, speed)
+end
+
+-- The notes of the level-up call, in order.
+function SoundBank.levelUp(): { Layer }
+	local chime = SoundBank.KILL_SOUNDS.Chime
+	local notes = {}
+	for index, step in { 1, 1.26, 1.5 } do
+		notes[index] =
+			layer(`LevelUp{index}`, (SoundBank.SOURCES :: any)[chime.source], 0.5, chime.speed * step)
+	end
+	return notes
 end
 
 function SoundBank.ui(kind: UiKind): Layer

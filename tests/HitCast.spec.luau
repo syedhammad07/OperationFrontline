@@ -133,4 +133,32 @@ T.describe("HitCast.cast", function()
 	end)
 end)
 
+T.describe("HitCast.pastArms", function()
+	local function landed(parts: { any }): any
+		local fake = world(parts)
+		local p = params()
+		local first = HitCast.cast(fake, V(0, 0, 0), V(100, 0, 0), p)
+		return HitCast.pastArms(fake, first, V(100, 0, 0), p).Instance
+	end
+
+	T.it("credits the chest behind both arms", function()
+		local chest = part("UpperTorso", 22, true, character)
+		local arms = { part("LeftLowerArm", 20, false, character), part("RightHand", 21, false, character) }
+		T.equal(landed({ arms[1], arms[2], chest }), chest)
+	end)
+	T.it("stays on the arm when nothing of that soldier is behind it", function()
+		local arm = part("LeftLowerArm", 20, false, character)
+		T.equal(landed({ arm, part("Wall", 21, true, mapFolder) }), arm)
+		T.equal(landed({ arm }), arm)
+	end)
+	T.it("never jumps to a different soldier", function()
+		local arm = part("LeftLowerArm", 20, false, character)
+		T.equal(landed({ arm, part("Head", 21, false, model(true)) }), arm)
+	end)
+	T.it("leaves a chest, head or wall hit alone", function()
+		local head = part("Head", 20, false, character)
+		T.equal(landed({ head }), head)
+	end)
+end)
+
 return T.finish()

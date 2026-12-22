@@ -22,12 +22,16 @@ local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
 local MeritPacks = require(ReplicatedStorage.Shared.Progression.MeritPacks)
 local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
 local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
+local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Settings = require(ReplicatedStorage.Shared.Settings.Settings)
 local Soldier = require(ReplicatedStorage.Shared.Cosmetics.Soldier)
 local Validate = require(ReplicatedStorage.Shared.Net.Validate)
 
+local AnalyticsReporter = require(script.Parent.AnalyticsReporter)
 local ProgressionService = require(script.Parent.ProgressionService)
+local SoldierBuild = require(script.Parent.SoldierBuild)
+local SoldierGear = require(script.Parent.SoldierGear)
 local SoldierService = require(script.Parent.SoldierService)
 
 local CareerService = {}
@@ -100,7 +104,7 @@ local function fitArmband(player: Player, character: Model)
 	band.Name = ARMBAND_NAME
 	band.Size = Vector3.new(arm.Size.X * 1.08, arm.Size.Y * 0.22, arm.Size.Z * 1.08)
 	band.Color = if player.Team then player.TeamColor.Color else Color3.new(1, 1, 1)
-	band.Material = Enum.Material.Fabric
+	band.Material = Enum.Material.SmoothPlastic
 	band.CanCollide = false
 	band.CanQuery = false
 	band.CanTouch = false
@@ -122,6 +126,8 @@ local function dressCharacter(player: Player, character: Model)
 		end
 	end
 	paintBody(character, outfit)
+	SoldierBuild.apply(character)
+	SoldierGear.fit(character, rgb(outfit.colors.shirt))
 	fitArmband(player, character)
 end
 
@@ -204,9 +210,14 @@ local function onUnlockWeapon(player: Player, rawWeaponId: unknown)
 	if not weaponId or not remote or not allowed(unlockLimiter, player) then
 		return
 	end
+	local before = ProgressionService.profile(player)
 	local ok, message = ProgressionService.update(player, function(profile)
 		return Career.unlockWeapon(profile, weaponId)
 	end)
+	local after = ProgressionService.profile(player)
+	if ok and before and after then
+		AnalyticsReporter.merits(player, after.merits - before.merits, after.merits, "Shop", weaponId)
+	end
 	remote:FireClient(player, weaponId, ok, message)
 end
 
@@ -225,7 +236,8 @@ local function onOpenCrate(player: Player)
 	remote:FireClient(player, if ok then result else nil, message)
 end
 
--- Card, title and kill effect as player attributes, for other clients to draw.
+-- Card, title, kill effect and gun skins (Skin_<weaponId>) as player
+-- attributes, for other clients to draw.
 local function publishCosmetics(player: Player)
 	local profile = ProgressionService.profile(player)
 	local equipped = if profile then profile.equipped else nil
@@ -235,6 +247,9 @@ local function publishCosmetics(player: Player)
 		"KillEffect",
 		if equipped and equipped.killEffect ~= "" then equipped.killEffect else nil
 	)
+	for _, config in Registry.all() do
+		player:SetAttribute(`Skin_{config.id}`, if equipped then equipped.skins[config.id] else nil)
+	end
 end
 
 local function onEquipCosmetic(player: Player, rawKind: unknown, rawId: unknown, rawWeaponId: unknown)
@@ -283,7 +298,13 @@ local function processReceipt(info: { [string]: any }): Enum.ProductPurchaseDeci
 	if not pack or not player then
 		return Enum.ProductPurchaseDecision.NotProcessedYet -- retried when they rejoin
 	end
-	return ProgressionService.grantPurchase(player, tostring(info.PurchaseId), pack.merits)
+	local before = ProgressionService.profile(player)
+	local decision = ProgressionService.grantPurchase(player, tostring(info.PurchaseId), pack.merits)
+	local after = ProgressionService.profile(player)
+	if before and after and after.merits > before.merits then
+		AnalyticsReporter.merits(player, pack.merits, after.merits, "IAP", "MeritPack")
+	end
+	return decision
 end
 
 -- Players -------------------------------------------------------------------
@@ -305,6 +326,7 @@ local function onPlayerRemoving(player: Player)
 	RateLimiter.forget(settingsLimiter, key)
 	RateLimiter.forget(soldierLimiter, key)
 	SoldierService.forget(player)
+	AnalyticsReporter.forget(player)
 end
 
 function CareerService.start()
@@ -319,7 +341,10 @@ function CareerService.start()
 	Remotes.event("EquipSoldier").OnServerEvent:Connect(onEquipSoldier)
 	MarketplaceService.ProcessReceipt = processReceipt
 	-- The profile can load after the first spawn; dress again once it has.
-	ProgressionService.onLoaded(function(player)
+	ProgressionService.onLoaded(function(player, profile)
+		if profile.matches == 0 and player:GetAttribute("SaveStatus") ~= "Off" then
+			AnalyticsReporter.newcomer(player)
+		end
 		publishCosmetics(player)
 		if player.Character then
 			task.spawn(refreshSoldier, player) -- their saved soldier, not the default

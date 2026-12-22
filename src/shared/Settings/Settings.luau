@@ -31,9 +31,14 @@ export type Settings = {
 	read crosshairGap: number,
 	read crosshairThickness: number,
 	read crosshairOpacity: number,
+	read crosshairOutline: boolean,
+	read crosshairMotion: boolean,
+	read crosshairEnemy: boolean,
 	read outlines: boolean,
 	read largeText: boolean,
 	read homeShot: string,
+	read view: string,
+	read killcam: boolean,
 }
 
 export type Category = "weapons" | "effects" | "music" | "interface"
@@ -70,7 +75,8 @@ Settings.CROSSHAIR_COLORS = table.freeze({
 } :: { [string]: RGB })
 Settings.CROSSHAIR_COLOR_ORDER =
 	table.freeze({ "White", "Green", "Cyan", "Yellow", "Magenta", "Red", "Orange", "Black" })
-Settings.CROSSHAIR_STYLES = table.freeze({ "Cross", "Dot", "Circle", "CrossDot" })
+Settings.CROSSHAIR_STYLES = table.freeze({ "Cross", "CrossDot", "T", "Dot", "Circle" })
+Settings.VIEWS = table.freeze({ "First", "Third" })
 Settings.HOME_SHOTS = table.freeze({ "Tour", "Shot1", "Shot2", "Shot3" })
 
 local function volume(default: number): any
@@ -91,6 +97,8 @@ Settings.ORDER = table.freeze({
 	"gunPack",
 	"hitSound",
 	"killSound",
+	"view",
+	"killcam",
 	"theme",
 	"largeText",
 	"outlines",
@@ -100,6 +108,9 @@ Settings.ORDER = table.freeze({
 	"crosshairGap",
 	"crosshairThickness",
 	"crosshairOpacity",
+	"crosshairOutline",
+	"crosshairMotion",
+	"crosshairEnemy",
 	"homeShot",
 })
 
@@ -119,7 +130,7 @@ Settings.PAGES = table.freeze({
 		"hitSound",
 		"killSound",
 	}),
-	Display = table.freeze({ "theme", "largeText", "outlines", "homeShot" }),
+	Display = table.freeze({ "view", "killcam", "theme", "largeText", "outlines", "homeShot" }),
 	Crosshair = table.freeze({
 		"crosshairStyle",
 		"crosshairColor",
@@ -127,6 +138,9 @@ Settings.PAGES = table.freeze({
 		"crosshairGap",
 		"crosshairThickness",
 		"crosshairOpacity",
+		"crosshairOutline",
+		"crosshairMotion",
+		"crosshairEnemy",
 	}),
 })
 Settings.PAGE_ORDER = table.freeze({ "Sound", "Display", "Crosshair" })
@@ -151,8 +165,13 @@ Settings.SPEC = table.freeze({
 	crosshairGap = { kind = "number", default = 4, min = 0, max = 16, step = 1 },
 	crosshairThickness = { kind = "number", default = 2, min = 1, max = 4, step = 1 },
 	crosshairOpacity = { kind = "number", default = 0.9, min = 0.2, max = 1, step = 0.05 },
+	crosshairOutline = { kind = "boolean", default = true },
+	crosshairMotion = { kind = "boolean", default = true },
+	crosshairEnemy = { kind = "boolean", default = true },
 	outlines = { kind = "boolean", default = true },
 	largeText = { kind = "boolean", default = false },
+	view = { kind = "choice", default = "First", choices = Settings.VIEWS },
+	killcam = { kind = "boolean", default = true },
 	homeShot = { kind = "choice", default = "Tour", choices = Settings.HOME_SHOTS },
 } :: { [string]: any })
 
@@ -179,7 +198,12 @@ Settings.LABELS = table.freeze({
 	crosshairGap = "Crosshair gap",
 	crosshairThickness = "Crosshair thickness",
 	crosshairOpacity = "Crosshair opacity",
+	crosshairOutline = "Dark edge",
+	crosshairMotion = "Opens as you move and fire",
+	crosshairEnemy = "Red on enemies",
 	homeShot = "Home background",
+	view = "View",
+	killcam = "Death replay",
 } :: { [string]: string })
 
 local function snap(field: any, value: number): number
@@ -271,10 +295,14 @@ function Settings.display(settings: Settings, key: string): string
 	elseif key == "track" then
 		local entry = Music.get(value)
 		return if entry then entry.name else value
+	elseif key == "view" then
+		return if value == "Third" then "Third person" else "First person"
 	elseif key == "homeShot" then
 		return if value == "Tour" then "Tour (cycles)" else `View {string.sub(value, 5)}`
 	elseif key == "crosshairStyle" and value == "CrossDot" then
 		return "Cross + dot"
+	elseif key == "crosshairStyle" and value == "T" then
+		return "T shape"
 	end
 	return value
 end

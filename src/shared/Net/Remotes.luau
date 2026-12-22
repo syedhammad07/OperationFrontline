@@ -16,7 +16,10 @@ local Remotes = {}
 -- Hit:       client -> server (shotId: integer, pellet: integer, part: BasePart, position: Vector3)
 -- Reload:    client -> server (action: "start" | "cancel"; the equipped weapon)
 -- HitConfirm: server -> client (shotId: integer, zone: string, damage: number, killed: boolean)
+-- DamageTaken: server -> the victim only (from: Vector3, amount: number) where a
+--            hit came from, for the damage arrow
 -- AmmoSync:  server -> client (weaponId: string, magazine: integer, reserve: integer)
+-- Resupply:  server -> client (weaponId: string) a kill earned a spare magazine
 --            when the server's count disagrees with a shot the client sent.
 -- ChooseWeapon: client -> server (slot: "Primary" | "Secondary", weaponId: string);
 --            takes effect at the next spawn. The server mirrors the choice in
@@ -28,6 +31,12 @@ local Remotes = {}
 -- KillFeed:  server -> all clients (killerName: string?, killerTeam: string?,
 --            victimName: string, victimTeam: string?, weaponId: string?, headshot: boolean,
 --            killEffect: string? (the killer's equipped effect), position: Vector3? (where the victim fell))
+-- Killcam:   server -> the victim only (killer: Model, a player's character or a
+--            bot); the victim's client replays the kill from its own recording
+-- Objective: server -> all clients (kind: "ZoneCaptured" | "ZoneLost" | "FlagTaken" |
+--            "FlagDropped" | "FlagReturned" | "FlagCaptured", team: string (who did it;
+--            for FlagDropped and a flag that went home by itself, whose flag it is),
+--            zone: string? (its letter), who: { number } (user ids it earns XP for))
 -- MatchResults: server -> one client (results: table, see MatchService.resultsFor)
 -- MapVote:   server -> all clients (choices: { { id: string, name: string } }, endsAt: number);
 --            client -> server (choice: integer 1..3)
@@ -50,8 +59,10 @@ local Remotes = {}
 --            and rebuilds the player's preview model in
 --            ReplicatedStorage.SoldierPreviews (named by UserId);
 --            server -> client (ok: boolean, message: string?)
--- Deploy:    client -> server (no arguments) leaves the home screen and asks
---            to spawn. The server keeps the player attribute InMenu until then.
+-- Deploy:    client -> server (no arguments) leaves the lobby and asks to spawn.
+--            The server keeps the player attribute InMenu (just joined) or
+--            AwaitingDeploy (died, or a new match) until then, and holds an
+--            early request until the attribute RespawnAt (server time).
 -- ShotRelay (unreliable, cosmetic only): server -> other clients
 --            (shooter: Player | Model (a bot), origin: Vector3, directions: { Vector3 }, weaponId: string,
 --            suppressed: boolean?) -- suppressed shots sound quieter and carry less far
@@ -63,10 +74,14 @@ export type EventName =
 	| "Hit"
 	| "Reload"
 	| "HitConfirm"
+	| "DamageTaken"
 	| "AmmoSync"
+	| "Resupply"
 	| "ChooseWeapon"
 	| "ChooseAttachments"
 	| "KillFeed"
+	| "Killcam"
+	| "Objective"
 	| "MatchResults"
 	| "MapVote"
 	| "ProfileSync"
@@ -84,10 +99,14 @@ local EVENT_NAMES: { EventName } = {
 	"Hit",
 	"Reload",
 	"HitConfirm",
+	"DamageTaken",
 	"AmmoSync",
+	"Resupply",
 	"ChooseWeapon",
 	"ChooseAttachments",
 	"KillFeed",
+	"Killcam",
+	"Objective",
 	"MatchResults",
 	"MapVote",
 	"ProfileSync",

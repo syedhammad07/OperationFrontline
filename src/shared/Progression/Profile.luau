@@ -1,20 +1,21 @@
 --!strict
 -- A player's saved profile (GDD, Saving and recovery; docs/M5_DESIGN.md):
 -- totals, XP, per-gun stats, Merits, crates, cosmetics, the saved loadout and
--- the last 20 matches, and (schema 3) the player's settings. Versioned: every profile carries a schema number and
--- is upgraded step by step on load. Corrupt or newer data is refused rather
+-- the last 20 matches, (schema 3) the player's settings and (schema 4) the
+-- daily missions. Versioned: every profile carries a schema number and is upgraded step by step on load. Corrupt or newer data is refused rather
 -- than replaced, so a load problem can never overwrite real progress with an
 -- empty profile: every field has a reader, and a field that fails its reader
 -- fails the whole load. Pure; the DataStore calls live in ProgressionService,
 -- the progression rules in Career.
 
+local Missions = require("./Missions")
 local Settings = require("../Settings/Settings")
 local Soldier = require("../Cosmetics/Soldier")
 local Xp = require("./Xp")
 
 local Profile = {}
 
-Profile.SCHEMA_VERSION = 3
+Profile.SCHEMA_VERSION = 4
 local HISTORY_LIMIT = 20 -- GDD: match history keeps the last 20 matches
 Profile.RECEIPT_LIMIT = 50 -- purchase ids kept to refuse a repeated grant
 local MAX_WEAPONS = 64
@@ -91,6 +92,7 @@ export type Profile = {
 	read loadout: SavedLoadout?,
 	read receipts: { string }, -- newest last
 	read settings: Settings.Settings,
+	read missions: Missions.State,
 }
 
 export type MatchSummary = {
@@ -181,6 +183,7 @@ function Profile.default(): Profile
 		loadout = nil,
 		receipts = {},
 		settings = Settings.default(),
+		missions = Missions.new(),
 	}
 	for _, field in COUNTERS do
 		profile[field] = 0
@@ -404,6 +407,28 @@ local function readLoadout(raw: unknown): (SavedLoadout?, string?)
 	return { primary = data.primary, secondary = data.secondary, attachments = attachments }, nil
 end
 
+local function readMissions(raw: unknown): (Missions.State?, string?)
+	if raw == nil then
+		return Missions.new(), nil -- saved before schema 4
+	end
+	if typeof(raw) ~= "table" then
+		return nil, "missions is not a table"
+	end
+	local data = raw :: { [string]: any }
+	local progress = data.progress
+	if not isCount(data.day) or not isCount(data.firstWinDay) or typeof(progress) ~= "table" then
+		return nil, "missions are invalid"
+	end
+	local out = { 0, 0, 0 }
+	for index, value in progress do
+		if not out[index] or not isCount(value) then
+			return nil, `mission progress {tostring(index)} is invalid`
+		end
+		out[index] = value
+	end
+	return { day = data.day, progress = out, firstWinDay = data.firstWinDay }, nil
+end
+
 -- Reads every schema-2 field into `profile`; nil fields take their defaults.
 local function readSchema2(profile: { [string]: any }, data: { [string]: any }): string?
 	local reason: string?
@@ -478,6 +503,11 @@ function Profile.fromStored(raw: unknown): (Profile?, string?)
 	if reason then
 		return nil, reason
 	end
+	local missions, missionsReason = readMissions(data.missions)
+	if not missions then
+		return nil, missionsReason
+	end
+	profile.missions = missions
 	if schema < 2 or data.rewardedLevel == nil then
 		-- Upgrade 1 -> 2: rewards start from the level already reached, so an
 		-- existing player isn't paid again for levels earned before M5.

@@ -39,6 +39,7 @@ export type Style = {
 	shopLightChance: number?, -- open shops whose tube light casts real light
 	signs: { SignText }?,
 	signColors: { SignColors }?,
+	signHeight: number?, -- of a shop sign's middle, where something hangs over the usual place
 	awningColors: { Color3 }?,
 	awningChance: number?,
 	awningDepth: number?, -- studs out from the wall (3)
@@ -48,6 +49,7 @@ export type Style = {
 	parapet: Color3?,
 	rebarChance: number?, -- unfinished roofs: steel bars left standing
 	litChance: number?, -- share of windows lit at night
+	litTints: { Color3 }?, -- colours of the lit ones (NIGHT_TINTS when nil)
 	font: Enum.Font?,
 }
 
@@ -64,6 +66,7 @@ export type BlockSpec = {
 	shopFaces: { Face }?, -- only these fronts get shops (all fronts when nil)
 	style: Style,
 	seed: number,
+	upstairs: boolean?, -- stands on an open house (Houses): windows on every floor, no door
 }
 
 export type FaceFrame = { start: Vector3, along: Vector3, out: Vector3, length: number }
@@ -71,7 +74,7 @@ export type FaceFrame = { start: Vector3, along: Vector3, out: Vector3, length: 
 CityKit.WINDOW_DAY = Color3.fromRGB(44, 54, 62)
 CityKit.WIRE = Color3.fromRGB(24, 24, 26)
 CityKit.LEAVES = Color3.fromRGB(70, 98, 52)
-CityKit.ASPHALT = Color3.fromRGB(58, 58, 62)
+CityKit.ASPHALT = Color3.fromRGB(104, 104, 110)
 
 -- Warm, not white: Neon blooms, so lit glass uses mid-tone colours.
 local NIGHT_TINTS = {
@@ -310,7 +313,7 @@ local function window(parent: Instance, f: FaceFrame, at: number, sill: number, 
 		Enum.Material.Glass
 	)
 	if rand() < (style.litChance or 0.4) then
-		CityKit.glow(pane, rand)
+		CityKit.glow(pane, rand, style.litTints)
 	end
 	if style.sill then
 		detail(parent, "Sill", Vector3.new(w + 1, 0.4, 0.9), onFace(f, at, sill - 0.2, 0.45), style.sill)
@@ -459,7 +462,7 @@ function CityKit.awning(
 		Vector3.new(width, 0.25, depth),
 		centre * CFrame.Angles(-slope, 0, 0),
 		color,
-		Enum.Material.Fabric
+		Enum.Material.Leather
 	)
 	if trim then
 		detail(
@@ -468,7 +471,7 @@ function CityKit.awning(
 			Vector3.new(width, 0.7, 0.12),
 			cframeAtWall * CFrame.new(0, -depth * math.sin(slope) - 0.3, -depth * math.cos(slope)),
 			trim,
-			Enum.Material.Fabric
+			Enum.Material.Leather
 		)
 	end
 end
@@ -486,14 +489,19 @@ local function shopBay(parent: Instance, f: FaceFrame, at: number, width: number
 			Color3.fromRGB(46, 38, 32),
 			Enum.Material.SmoothPlastic
 		)
-		detail(
-			parent,
-			"ShopStock",
-			Vector3.new(inner - 1.4, 2.4, 0.5),
-			onFace(f, at, 4.6, 0.35),
-			pick(rand, SHOP_STOCK),
-			Enum.Material.Fabric
-		)
+		-- Boxes of different heights on one shelf, in shades of the shop's colour.
+		local stock = pick(rand, SHOP_STOCK)
+		local shelf = inner - 1.4
+		for box, height in { 2.4, 1.6, 2 } do
+			detail(
+				parent,
+				"ShopStock",
+				Vector3.new(shelf / 3 - 0.25, height, 0.5),
+				onFace(f, at + (box - 2) * shelf / 3, 3.4 + height / 2, 0.35),
+				stock:Lerp(Color3.fromRGB(120, 92, 64), (box - 1) * 0.35),
+				Enum.Material.Cardboard
+			)
+		end
 		local tube = detail(
 			parent,
 			"TubeLight",
@@ -527,14 +535,14 @@ local function shopBay(parent: Instance, f: FaceFrame, at: number, width: number
 			Vector3.new(inner, SHOP_HEIGHT - 1, 0.25),
 			onFace(f, at, (SHOP_HEIGHT - 1) / 2, 0.12),
 			pick(rand, style.shopColors or { MapKit.METAL }),
-			Enum.Material.DiamondPlate
+			Enum.Material.Metal
 		)
 	end
 	local signs = style.signs
 	if signs and #signs > 0 then
 		CityKit.sign(
 			parent,
-			onFace(f, at, SHOP_HEIGHT + 2.7, 0.75),
+			onFace(f, at, style.signHeight or SHOP_HEIGHT + 2.7, 0.75),
 			Vector2.new(inner, 1.9),
 			pick(rand, signs),
 			pick(
@@ -580,7 +588,7 @@ local function dressFace(parent: Instance, spec: BlockSpec, face: Face, rand: Ra
 		for bay = 1, bays do
 			shopBay(parent, f, (bay - 0.5) * width, width, style, rand)
 		end
-	elseif main then
+	elseif main and not spec.upstairs then
 		local doorAt = rand(2, math.max(2, math.floor(f.length) - 2))
 		detail(
 			parent,
@@ -593,7 +601,7 @@ local function dressFace(parent: Instance, spec: BlockSpec, face: Face, rand: Ra
 	end
 	local count = math.max(1, math.floor((f.length - 2) / style.windowSpacing))
 	local spacing = f.length / count
-	for floor = 2, spec.floors do
+	for floor = if spec.upstairs then 1 else 2, spec.floors do
 		local sill = (floor - 1) * fh + (fh - style.windowHeight) / 2 - 0.4
 		for slot = 1, count do
 			local at = (slot - 0.5) * spacing
@@ -611,7 +619,7 @@ local function dressFace(parent: Instance, spec: BlockSpec, face: Face, rand: Ra
 end
 
 -- A solid city building with dressed street fronts and a roofline. Most of
--- a city map is these; they cannot be entered.
+-- a city map is these; the ones players can go into are Houses.
 function CityKit.block(parent: Instance, spec: BlockSpec): Model
 	local model = Instance.new("Model")
 	model.Name = spec.name or "Block"

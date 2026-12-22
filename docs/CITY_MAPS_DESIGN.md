@@ -32,7 +32,7 @@ uploaded); two maps finished first, then the other eight.
   window and sign switch).
 - **Each map keeps its own time** (the vote can still pick another).
 
-## The ten maps
+## The twelve maps
 
 | # | Name | City | Own time | Close lane | Medium lane | Long lane | Height |
 |---|---|---|---|---|---|---|---|
@@ -46,6 +46,8 @@ uploaded); two maps finished first, then the other eight.
 | 8 | **Kitsune Alley** | Tokyo, Japan (bar alleys and a rail viaduct) | Night | Yokocho alleys under lanterns | The street under the rail viaduct | A wide crossing with neon signs | Stairs to second-floor bars, the viaduct walkway |
 | 9 | **Bab al-Nahas** | Cairo, Egypt (Islamic Cairo) | Midday | Mashrabiya-lined lanes | Market street through a stone gate | The main street past the minarets | A courtyard house's upper gallery, the gate's top |
 | 10 | **Rue des Escaliers** | Montreal, Canada (Plateau in winter) | Dusk, snowing | The ruelle (back lane) with sheds and fences | Rows of triplexes with outdoor iron stairs | The wide street with a church at its end | Straight iron stairs to second-floor balconies |
+| 11 | **Canal Dorato** | Venice, Italy (around a great canal) | Dusk | Calli between plaster houses, humpback bridges over side canals | The fish market halls and the campo with its bell tower and cafés | The great canal, waist-deep and wadeable, under the covered bridge | The bridge deck and the market's roof terrace |
+| 12 | **Jade Harbour** | Hong Kong, China (tram street to waterfront) | Night | The wet market street through the market hall | The night market: street kitchens and hanging neon | Tram Road, and the open harbour promenade | A footbridge over the trams onto the hall's roof garden |
 
 Map 3 is set in a city badly damaged in a recent war. It is shown as a
 working market in peacetime (no ruins, no sides); swap it for another city
@@ -58,14 +60,61 @@ New building blocks used by every city map, beside MapKit:
 - **Facade block:** a solid building mass with a detailed street front
   (windows with sills, shutters or bars, floor bands, a shop front with a
   roll-up shutter or door, a sign, balconies) and a roofline (parapet, water
-  tanks, AC units, aerials). Most of the city is these; a few buildings per
-  map can be entered.
+  tanks, AC units, aerials). Most of the city is these; the buildings players
+  can go into are open houses (below).
 - **Jharokha / mashrabiya balcony, awning, market stall, sign** (text in the
   city's language and English), **overhead wires**, **dome, minaret, arch**,
   **road with kerbs and markings**, **auto-rickshaw**, **tree and palm**,
   **water tank**, **backdrop skyline** (cheap blocks beyond the boundary so
   the horizon is a city, not an empty plain).
 - All variation is seeded, so a map builds the same way in every server.
+
+## Open houses (Houses)
+
+Added 2026-12-22. Every map has 4 to 8 shops and flats with real doors, two
+floors, furniture and lamps. `CityRows` puts them in a row where the map lists
+them under `houses`; Morro Azul and Shahi Chowk place theirs with
+`CityRows.around`.
+
+- **Up:** a stair to the first floor in each, and in deep ones another to a
+  walled roof terrace. On Rue des Escaliers the first floor opens onto the
+  gallery.
+- **Down:** two cellars per map, joined by a tunnel under the middle. Morro
+  Azul has none: it is built on a hill.
+- **Glass:** bullets go through and break the pane; walking into one breaks it
+  too. Panes come back when the map loads again. They never block bullets, the
+  server's checks or bots' sight (`GlassCast`, `GlassService`).
+- **Fairness:** both halves match (Khan al-Hareer's two lanes differ slightly),
+  no window or roof within 85 studs looks at a team's spawn (tested), and
+  stone piers stop windows from looking along the street.
+- **Bots** go into a nearby room now and then, and plan paths with a body
+  radius of 1.5 studs.
+- No open houses in places of worship.
+- Keep doors clear of parked cars. The unit tests do not check that: tour the
+  map in Studio and ask PathfindingService for a way to each mark in the
+  map's `Rooms` folder.
+
+### Floor plans (Interiors)
+
+Five plans, so houses differ inside: Shop, Cafe, Hall (two storeys high at the
+front), Store and Flats (closed bedrooms). The door, stairs, inner walls,
+rooms and furniture change with the plan. `Interiors.planFor` deals them out
+in turn per map; a house and its opposite number on the other side always get
+the same one. A map can name a plan with `plan =`. The furniture keeps clear
+of the ways through each floor; `Houses.spec` walks a body through every plan
+at every size to prove it.
+
+## Landmarks (CityLandmarks)
+
+Added 2026-12-22 for the two plainest maps.
+
+- **Rue des Escaliers:** an outdoor ice rink with market huts, a snowed-in bus,
+  lit firs, painted house fronts with cornices, mansards and turrets, murals
+  and washing in the back lanes, a metro kiosk in each start yard.
+- **Khan al-Hareer:** a clock tower on the square, carpets and spices for
+  sale, cloth stretched over the lanes, palms and cypresses.
+- Hoardings in both maps' start yards hide each team's start from every window
+  and roof, at any distance.
 
 ## Removing the six old maps
 

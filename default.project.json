@@ -10,6 +10,9 @@
         "EnvironmentSpecularScale": 1
       }
     },
+    "ReplicatedFirst": {
+      "First": { "$path": "src/first" }
+    },
     "ReplicatedStorage": {
       "Shared": { "$path": "src/shared" }
     },

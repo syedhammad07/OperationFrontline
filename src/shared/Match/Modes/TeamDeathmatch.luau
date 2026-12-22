@@ -4,8 +4,7 @@
 -- score nothing. A tie at the time limit is a draw.
 
 local MatchState = require("../MatchState")
-
-local TEAMS: { string } = table.freeze({ "Alpha", "Bravo" })
+local TeamScores = require("./TeamScores")
 
 local function scoreKill(scores: { [string]: number }, event: MatchState.KillEvent): { [string]: number }
 	local copy = table.clone(scores)
@@ -16,31 +15,17 @@ local function scoreKill(scores: { [string]: number }, event: MatchState.KillEve
 	return copy
 end
 
-local function leader(scores: { [string]: number }): string?
-	local best: string? = nil
-	local bestScore = -math.huge
-	local tied = false
-	for _, team in TEAMS do
-		local score = scores[team] or 0
-		if score > bestScore then
-			best, bestScore, tied = team, score, false
-		elseif score == bestScore then
-			tied = true
-		end
-	end
-	return if tied then nil else best
-end
-
 local mode: MatchState.Mode = {
 	id = "TeamDeathmatch",
 	displayName = "Team Deathmatch",
-	teams = TEAMS,
+	goal = "First team to 75 kills wins",
+	teams = TeamScores.TEAMS,
 	teamSize = 6,
 	scoreLimit = 75,
 	timeLimitSeconds = 600,
 	respawnSeconds = 5,
 	scoreKill = scoreKill,
-	leader = leader,
+	leader = TeamScores.leader,
 }
 
 return table.freeze(mode)

@@ -13,6 +13,7 @@
 local CityKit = require(script.Parent.CityKit)
 local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
+local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
 
 local BabAlNahas = {}
@@ -250,6 +251,7 @@ local function rows(map: Instance)
 		first = true,
 		last = true,
 		seed = 610,
+		houses = { { from = -104, to = -78 } },
 	})
 	row(map, {
 		x0 = -LANES_X[1][1],
@@ -261,6 +263,7 @@ local function rows(map: Instance)
 		first = true,
 		last = true,
 		seed = 620,
+		houses = { { from = -LANES_X[1][1], to = -LANES_X[2][2] } },
 	})
 	row(map, {
 		x0 = -EDGE_X,
@@ -283,7 +286,10 @@ local function rows(map: Instance)
 		first = true,
 		last = true,
 		seed = 640,
+		houses = { { from = -LANES_X[1][1], to = -LANES_X[2][2], cellar = "Side" } },
 	})
+	local inner, cellarZ = LANES_X[2][2], (SIDE_LANE[2] + MAIN[1]) / 2
+	Houses.tunnel(map, { Vector2.new(-inner, cellarZ), Vector2.new(inner, cellarZ) })
 	-- The market street's shops, either side of the gate.
 	for index, z in { { HOUSE.z1, GATE.z0 }, { GATE.z1, MAIN[1] } } do
 		row(map, {
@@ -539,7 +545,7 @@ local function gate(map: Instance)
 			Vector3.new(2 * MARKET_X, 0.15, 4),
 			CFrame.new(0, 12.5, z) * CFrame.Angles(math.rad(if index % 2 == 0 then 6 else -6), 0, 0),
 			cloths[index],
-			Enum.Material.Fabric
+			Enum.Material.Leather
 		)
 	end
 end
@@ -737,7 +743,7 @@ function BabAlNahas.build(map: Model)
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 100)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), Color3.fromRGB(196, 178, 146), Enum.Material.Sand)
 	MapKit.menuShot(map, 1, Vector3.new(-64, 7, 46), Vector3.new(0, 30, 80))
-	MapKit.menuShot(map, 2, Vector3.new(-2, 6, -10), Vector3.new(0, 16, 24))
+	MapKit.menuShot(map, 2, Vector3.new(0, 21, 52), Vector3.new(-35, 22, 17))
 	MapKit.menuShot(map, 3, Vector3.new(12, 6, -46), Vector3.new(-6, 12, -20))
 end
 

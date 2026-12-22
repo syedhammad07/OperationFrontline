@@ -7,14 +7,23 @@
 -- (TimeOfDay); lights tagged PropLight, and parts tagged LampGlow, are on only
 -- at dusk and at night. City maps (CityKit) add lit windows (WindowGlow, with
 -- DayColor and NightColor) and sign GUIs (SignGlow) to the same switch.
+-- Swapping maps moves the parts in small batches, a few per frame: putting
+-- four thousand parts in at once froze players' screens for a sixth of a
+-- second. load() therefore yields; nobody may spawn while isLoading().
 
 local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
+local ObjectiveSpots = require(ReplicatedStorage.Shared.Match.ObjectiveSpots)
+local TeamScores = require(ReplicatedStorage.Shared.Match.Modes.TeamScores)
+
 local BabAlNahas = require(script.Parent.BabAlNahas)
+local CanalDorato = require(script.Parent.CanalDorato)
 local GirniLane = require(script.Parent.GirniLane)
 local IronLoop = require(script.Parent.IronLoop)
+local JadeHarbour = require(script.Parent.JadeHarbour)
 local KhanAlHareer = require(script.Parent.KhanAlHareer)
 local KitsuneAlley = require(script.Parent.KitsuneAlley)
 local MapKit = require(script.Parent.MapKit)
@@ -23,7 +32,10 @@ local OldClockSquare = require(script.Parent.OldClockSquare)
 local PaseoAzul = require(script.Parent.PaseoAzul)
 local RueDesEscaliers = require(script.Parent.RueDesEscaliers)
 local ShahiChowk = require(script.Parent.ShahiChowk)
+local StreetFronts = require(script.Parent.StreetFronts)
 local TimeOfDay = require(script.Parent.TimeOfDay)
+local Houses = require(script.Parent.Houses)
+local WalkGrid = require(script.Parent.WalkGrid)
 
 local MapService = {}
 
@@ -55,15 +67,25 @@ local MAPS: { MapModule } = {
 	KitsuneAlley,
 	BabAlNahas,
 	RueDesEscaliers,
+	CanalDorato,
+	JadeHarbour,
 }
 local byId: { [string]: MapModule } = {}
 for _, map in MAPS do
 	byId[map.id] = map
 end
 
+local BATCH_INSTANCES = 250 -- parts moved in or out per frame during a swap
+
 local currentId: string? = nil
+local loading = false
 local currentTime: TimeOfDay.Time? = nil
 local spawnCache: { SpawnPoint } = {}
+local openCache: { SpawnPoint } = {}
+local roomCache: { Vector3 } = {}
+local objectiveCache: ObjectiveSpots.Spots? = nil
+local WORK_SLICE = 0.006 -- seconds of map work per frame while a match is on screen
+local FEWEST_OPEN_SPAWNS = 12 -- with fewer, the team spawns are used as well
 
 function MapService.ids(): { string }
 	local ids = {}
@@ -129,6 +151,55 @@ local function readSpawns(model: Model): { SpawnPoint }
 				points,
 				{ cframe = part.CFrame, team = if typeof(team) == "string" then team else nil }
 			)
+		end
+	end
+	return points
+end
+
+-- The middle of every room, roof terrace, cellar and tunnel of the open houses.
+local function readRooms(model: Model): { Vector3 }
+	local spots: { Vector3 } = {}
+	local folder = model:FindFirstChild(Houses.ROOMS_FOLDER)
+	if folder then
+		for _, mark in folder:GetChildren() do
+			if mark:IsA("Vector3Value") then
+				table.insert(spots, mark.Value)
+			end
+		end
+		folder:Destroy()
+	end
+	return spots
+end
+
+-- A place to spawn at, facing the middle of the map.
+local function spawnAt(spot: Vector3, team: string?): SpawnPoint
+	local middle = Vector3.new(0, spot.Y, 0)
+	local facing = if (middle - spot).Magnitude > 1 then CFrame.lookAt(spot, middle) else CFrame.new(spot)
+	return { cframe = facing, team = team }
+end
+
+-- Spawns all over the map for modes without teams.
+local function openSpawnsFrom(places: { WalkGrid.Place }, teamSpawns: { SpawnPoint }): { SpawnPoint }
+	local points: { SpawnPoint } = {}
+	for _, place in places do
+		table.insert(points, spawnAt(place.position, nil))
+	end
+	if #points < FEWEST_OPEN_SPAWNS then
+		for _, point in teamSpawns do
+			table.insert(points, { cframe = point.cframe, team = nil })
+		end
+	end
+	return points
+end
+
+-- Each team's marked spawns, plus the open ground well on its own side.
+local function widerTeamSpawns(places: { WalkGrid.Place }, teamSpawns: { SpawnPoint }): { SpawnPoint }
+	local points = table.clone(teamSpawns)
+	local first, second = TeamScores.TEAMS[1], TeamScores.TEAMS[2]
+	for _, place in places do
+		local side = ObjectiveSpots.sideOf(place, first, second)
+		if side then
+			table.insert(points, spawnAt(place.position, side))
 		end
 	end
 	return points
@@ -204,9 +275,41 @@ end
 
 local function light(map: MapModule, model: Instance, time: TimeOfDay.Time)
 	applyLighting(TimeOfDay.lighting(map.lighting, time))
-	setLamps(model, TimeOfDay.lampsOn(time))
 	model:SetAttribute("TimeOfDay", time)
 	currentTime = time
+end
+
+-- Hands every child to `move`, waiting a frame after each batch.
+local function inBatches(children: { Instance }, move: (Instance) -> ())
+	local moved = 0
+	for _, child in children do
+		moved += 1 + #child:GetDescendants()
+		move(child)
+		if moved >= BATCH_INSTANCES then
+			moved = 0
+			task.wait()
+		end
+	end
+end
+
+-- Takes the old map out and puts the new one in, a batch per frame.
+local function swap(old: Instance?, model: Model)
+	if not old then
+		model.Parent = Workspace -- the first map: nobody is watching yet
+		return
+	end
+	inBatches(old:GetChildren(), function(child)
+		child:Destroy()
+	end)
+	old:Destroy()
+	local children = model:GetChildren()
+	for _, child in children do
+		child.Parent = nil
+	end
+	model.Parent = Workspace
+	inBatches(children, function(child)
+		child.Parent = model
+	end)
 end
 
 -- Changes the time of day on the loaded map, without rebuilding it.
@@ -216,41 +319,93 @@ function MapService.relight(time: TimeOfDay.Time): boolean
 	if not map or not model then
 		return false
 	end
+	setLamps(model, TimeOfDay.lampsOn(time))
 	light(map, model, time)
 	return true
 end
 
+-- Lets a frame through whenever the work so far has filled its share of one.
+local function breather(): () -> ()
+	local since = os.clock()
+	return function()
+		if os.clock() - since >= WORK_SLICE then
+			task.wait()
+			since = os.clock()
+		end
+	end
+end
+
 -- Replaces the current map, at `time` (default: the map's own time).
--- Returns false (keeping the old map) if building fails.
+-- Returns false (keeping the old map) if building fails. Yields while the
+-- parts move over, unless it is the server's first map.
 function MapService.load(id: string, time: TimeOfDay.Time?): boolean
 	local map = byId[id]
 	if not map then
 		warn(`[MapService] unknown map {id}`)
 		return false
 	end
+	-- Nobody can spawn from here on. With a map already up people are watching,
+	-- so the work on the next one is spread over frames.
+	loading = true
+	local breathe = if Workspace:FindFirstChild(MAP_NAME) then breather() else nil
 	local model = Instance.new("Model")
 	model.Name = MAP_NAME
-	local ok, message = pcall(map.build, model)
+	local ok, message = pcall(function()
+		map.build(model)
+		if breathe then
+			breathe()
+		end
+		StreetFronts.dress(model, breathe) -- the walls the map leaves plain
+	end)
 	if not ok then
+		loading = false
 		warn(`[MapService] building {id} failed: {message}`)
 		model:Destroy()
 		return false
 	end
-	local old = Workspace:FindFirstChild(MAP_NAME)
-	if old then
-		old:Destroy()
-	end
+	local wanted = time or TimeOfDay.nativeOf(map.lighting)
 	model:SetAttribute("MapId", id)
 	model:SetAttribute("DisplayName", map.displayName)
-	model.Parent = Workspace
+	setLamps(model, TimeOfDay.lampsOn(wanted)) -- before players receive the parts
+	local teamSpawns = readSpawns(model)
+	roomCache = readRooms(model)
+	local places = WalkGrid.survey(model, TeamScores.TEAMS, breathe)
+	openCache = openSpawnsFrom(places, teamSpawns)
+	spawnCache = widerTeamSpawns(places, teamSpawns)
+	objectiveCache = ObjectiveSpots.find(places, TeamScores.TEAMS[1], TeamScores.TEAMS[2])
 	currentId = id
-	light(map, model, time or TimeOfDay.nativeOf(map.lighting))
-	spawnCache = readSpawns(model)
+	light(map, model, wanted)
+	local swapped, problem = pcall(swap, Workspace:FindFirstChild(MAP_NAME), model)
+	loading = false
+	if not swapped then
+		warn(`[MapService] swapping in {id} failed: {problem}`)
+		model.Parent = Workspace
+	end
 	return true
+end
+
+-- True while a map swap is under way (no floor to stand on yet).
+function MapService.isLoading(): boolean
+	return loading
 end
 
 function MapService.spawns(): { SpawnPoint }
 	return spawnCache
+end
+
+-- Where the zones and flags stand on this map.
+function MapService.objectives(): ObjectiveSpots.Spots?
+	return objectiveCache
+end
+
+-- Places indoors, for bots to visit.
+function MapService.rooms(): { Vector3 }
+	return roomCache
+end
+
+-- For Free For All: ten soldiers sharing two team bases met at every spawn.
+function MapService.openSpawns(): { SpawnPoint }
+	return openCache
 end
 
 return MapService

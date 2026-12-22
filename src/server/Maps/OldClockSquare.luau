@@ -14,6 +14,7 @@
 local CityKit = require(script.Parent.CityKit)
 local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
+local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
 
 local OldClockSquare = {}
@@ -143,35 +144,7 @@ local function roof(map: Instance, min: Vector2, max: Vector2, top: number, seed
 	local alongX = w >= d
 	local span = if alongX then d else w
 	local rise = math.clamp(span * 0.45, 5, 12)
-	local halves = if alongX
-		then {
-			{ CFrame.new(cx, top + rise / 2, min.Y + d / 4), Vector3.new(w, rise, d / 2) },
-			{
-				CFrame.new(cx, top + rise / 2, max.Y - d / 4) * CFrame.Angles(0, math.pi, 0),
-				Vector3.new(w, rise, d / 2),
-			},
-		}
-		else {
-			{
-				CFrame.new(min.X + w / 4, top + rise / 2, cz) * CFrame.Angles(0, math.pi / 2, 0),
-				Vector3.new(d, rise, w / 2),
-			},
-			{
-				CFrame.new(max.X - w / 4, top + rise / 2, cz) * CFrame.Angles(0, -math.pi / 2, 0),
-				Vector3.new(d, rise, w / 2),
-			},
-		}
-	for _, half in halves do
-		local wedge = Instance.new("WedgePart")
-		wedge.Name = "Roof"
-		wedge.Anchored = true
-		wedge.Size = half[2]
-		wedge.CFrame = half[1]
-		wedge.Color = color
-		wedge.Material = material
-		wedge.TopSurface = Enum.SurfaceType.Smooth
-		wedge.Parent = map
-	end
+	CityProps.gable(map, min, max, top, rise, color, material)
 	CityKit.detail(
 		map,
 		"Chimney",
@@ -253,6 +226,7 @@ local function row(map: Instance, args: { [string]: any }, both: boolean?)
 			seed = args.seed + (if sx < 0 then 7000 else 0),
 			style = args.style or PRAGUE,
 			walls = WALLS,
+			houses = if sx < 0 then CityRows.mirrorHouses(args.houses) else args.houses,
 			onBlock = if args.noRoof
 				then nil
 				else function(min: Vector2, max: Vector2, top: number, seed: number)
@@ -287,7 +261,7 @@ local function ground(map: Instance)
 		HALF_X,
 		-86,
 		0.05,
-		Color3.fromRGB(70, 68, 66),
+		Color3.fromRGB(116, 113, 110),
 		Enum.Material.Asphalt
 	)
 	for _, z in { { -HALF_Z, -94 }, { -86, TRAM_Z1 } } do
@@ -373,6 +347,7 @@ local function westRows(map: Instance)
 			shopFaces = { "S" },
 			floors = { 3, 4 },
 			seed = 100 + i,
+			houses = if i == 1 then { { from = -112, to = -86 } } else nil,
 			first = ends.first,
 			last = ends.last,
 		})
@@ -396,6 +371,7 @@ local function westRows(map: Instance)
 			fronts = { "S", "N" },
 			floors = { 3, 4 },
 			seed = 140 + i,
+			houses = if i == 1 then { { from = -112, to = -86 } } else nil,
 			first = ends.first,
 			last = ends.last,
 		})
@@ -450,7 +426,10 @@ local function westRows(map: Instance)
 		floors = { 3, 4 },
 		seed = 190,
 		last = true,
+		houses = { { from = -40, to = -14, cellar = "Side" } },
 	})
+	local cellarZ = (TRAM_Z1 - 56) / 2
+	Houses.tunnel(map, { Vector2.new(-14, cellarZ), Vector2.new(14, cellarZ) })
 	row(map, {
 		x0 = -SQUARE_X,
 		x1 = -4,
@@ -798,14 +777,14 @@ local function tram(map: Instance)
 		MapKit.box(
 			map,
 			"Kiosk",
-			Vector3.new(sx * 22 - 3, 0.3, -84.4),
-			Vector3.new(sx * 22 + 3, 8, -81.4),
+			Vector3.new(sx * 45 - 3, 0.3, -84.4),
+			Vector3.new(sx * 45 + 3, 8, -81.4),
 			Color3.fromRGB(40, 70, 50),
 			Enum.Material.Metal
 		)
 		CityKit.sign(
 			map,
-			CFrame.lookAt(Vector3.new(sx * 22, 6.6, -84.5), Vector3.new(sx * 22, 6.6, -95)),
+			CFrame.lookAt(Vector3.new(sx * 45, 6.6, -84.5), Vector3.new(sx * 45, 6.6, -95)),
 			Vector2.new(5.4, 1.2),
 			{ text = "NOVINY", sub = "NEWSPAPERS" },
 			SIGN_COLORS[1],
@@ -975,8 +954,8 @@ function OldClockSquare.build(map: Model)
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 100)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), COBBLES, Enum.Material.Cobblestone)
 	MapKit.menuShot(map, 1, Vector3.new(-36, 7, -22), Vector3.new(0, 30, 10))
-	MapKit.menuShot(map, 2, Vector3.new(0, 3 * MapKit.FLOOR_HEIGHT + 5, 4), Vector3.new(-40, 10, -40))
-	MapKit.menuShot(map, 3, Vector3.new(-110, 6, -30), Vector3.new(-70, 8, -30))
+	MapKit.menuShot(map, 2, Vector3.new(-36, 21, -17), Vector3.new(-1, 23, 17))
+	MapKit.menuShot(map, 3, Vector3.new(8, 18, -24), Vector3.new(42, 19, 14))
 end
 
 return OldClockSquare

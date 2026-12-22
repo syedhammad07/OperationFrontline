@@ -1,17 +1,25 @@
 --!strict
 -- Labelled AI bots that fill empty slots (GDD, Retention: bots fill empty
 -- slots in Team Deathmatch and Free For All and leave as real players join).
--- Grey-box behaviour: hunt the nearest enemy with PathfindingService, and
--- when one is in sight, turn, wait a human-like reaction time and fire short
--- bursts with spread. Their shots are server raycasts that go through the
+-- They patrol and hunt with PathfindingService. When an enemy comes into view
+-- (they see what is in front of them, and look round when hurt) they turn, wait
+-- a human-like reaction time and fire short bursts while sidestepping; the aim
+-- settles over the first second. They reload behind cover, back off when badly
+-- hurt, and go to look where they last saw someone. How well they do all this
+-- comes from Shared/Match/BotSkill, and at most two of them shoot at the same
+-- person at once. They turn at a limited speed (AlignOrientation) rather
+-- than snapping round, and think at staggered times so no one frame carries
+-- them all. Their shots are server raycasts that go through the
 -- same DamageService as players' hits, so friendly fire and spawn protection
--- apply. Bots never reload; the pause between bursts stands in for it.
+-- apply.
 
 local PathfindingService = game:GetService("PathfindingService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local BotGoals = require(ReplicatedStorage.Shared.Match.BotGoals)
+local BotSkill = require(ReplicatedStorage.Shared.Match.BotSkill)
 local Damage = require(ReplicatedStorage.Shared.Combat.Damage)
 local FireControl = require(ReplicatedStorage.Shared.Combat.FireControl)
 local HitCast = require(ReplicatedStorage.Shared.Combat.HitCast)
@@ -23,6 +31,8 @@ local TeamBalance = require(ReplicatedStorage.Shared.Match.TeamBalance)
 local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
 
 local DamageService = require(script.Parent.DamageService)
+local GlassService = require(script.Parent.GlassService)
+local MapService = require(script.Parent.Parent.Maps.MapService)
 local SoldierService = require(script.Parent.SoldierService)
 local SpawnService = require(script.Parent.SpawnService)
 local TargetRegistry = require(script.Parent.TargetRegistry)
@@ -51,20 +61,58 @@ type Bot = {
 	seenSince: number?,
 	nextShotAt: number,
 	burstLeft: number,
+	nextThinkAt: number,
+	turner: AlignOrientation?,
+	skill: BotSkill.Skill,
+	ammo: number, -- rounds left in the magazine
+	reloadUntil: number,
+	engaging: Model?, -- who it is shooting at now
+	alertUntil: number, -- just hurt: notices enemies behind it too
+	lastHealth: number,
+	strafe: number, -- -1 left, 0 still, 1 right
+	strafeUntil: number,
+	lastSeenAt: number,
+	lastSeen: Vector3?, -- where it last saw an enemy, until it has looked there
+	retreatUntil: number,
+	retreatTo: Vector3?,
+	nextRetreatAt: number,
+	patrolTo: Vector3?, -- a place to walk to instead of straight at someone
+	patrolUntil: number,
 }
 
 -- Placeholder tuning; adjust in play tests.
 local THINK_SECONDS = 0.1
-local REACTION_SECONDS = 0.45
-local SPREAD_DEGREES = 2.2
-local HEAD_AIM_CHANCE = 0.15
-local BURST_MIN, BURST_MAX = 3, 6
-local BURST_PAUSE_MIN, BURST_PAUSE_MAX = 0.35, 0.8
+local WALK_SPEED = 16
+local FIGHT_SPEED = 9 -- aiming while moving, as for players
 local ENGAGE_RANGE = 350
 local REPATH_SECONDS = 4
 local STUCK_SECONDS = 2
+local BODY_RADIUS = 1.5 -- studs; a soldier is solid for about 1, and house stairs leave little more than 4
 local WAYPOINT_REACHED = 4
 local CORPSE_SECONDS = 3
+local FIELD_OF_VIEW_DOT = 0.15 -- sees about 80 degrees to each side
+local NOTICE_STUDS = 18 -- hears someone this close, whichever way it faces
+local ALERT_SECONDS = 3
+local STRAFE_MIN, STRAFE_MAX = 0.5, 1.3
+local TOO_CLOSE_STUDS = 12
+local STEP_AHEAD_STUDS = 5
+local DROP_STUDS = 7 -- a floor further down than this counts as a drop
+local COVER_DISTANCES = { 12, 22 }
+local COVER_DIRECTIONS = 8
+local RETREAT_SECONDS = 4
+local RETREAT_COOLDOWN = 9
+local SEARCH_SECONDS = 6 -- how long it remembers where it last saw someone
+local PATROL_CHANCE = 0.45
+local PATROL_SECONDS = 9
+local INDOOR_CHANCE = 0.4 -- of the rest: a room, roof or cellar nearby instead
+local INDOOR_STUDS = 110
+local INDOOR_SECONDS = 14 -- stairs take longer than streets
+local RELOAD_MIN, RELOAD_MAX = 1.6, 4
+local TURN_RESPONSIVENESS = 40
+local URGENT_FIGHT_STUDS = 45 -- a flag carrier ignores anyone further off
+local FACING_DOT = 0.9 -- must be within about 25 degrees of the target to fire
+local RESPAWN_STAGGER_SECONDS = 0.06 -- between bots when a whole team spawns
+local EQUIPPED_ATTRIBUTE = "EquippedWeapon" -- clients draw this gun in the bot's hands
 local BOT_PREFIX = "[BOT] "
 local CALL_SIGNS = {
 	"Atlas",
@@ -90,20 +138,31 @@ local active = false
 local respawnDelay = 5
 local folder: Folder? = nil
 local relay: UnreliableRemoteEvent? = nil
+-- What the match wants a bot to do (ObjectiveService); nil = hunt and patrol.
+local goalFor: ((id: string, team: string?, from: Vector3) -> BotGoals.Goal?)? = nil
+local lobbyLevel = 1 -- how experienced the people here are (BotSkill)
 local random = Random.new()
 
 local function now(): number
 	return Workspace:GetServerTimeNow()
 end
 
-local function weaponPool(): { WeaponConfig.Config }
-	local pool = {}
+local function pickWeapon(skill: BotSkill.Skill): WeaponConfig.Config
+	local pool: { WeaponConfig.Config } = {}
 	for _, config in Registry.all() do
-		if config.slot == "Primary" then
+		if config.slot == "Primary" and (skill.oneShotGuns or config.class ~= "Sniper") then
 			table.insert(pool, config)
 		end
 	end
-	return pool
+	return pool[random:NextInteger(1, #pool)]
+end
+
+-- How far away a bot bothers to fire this gun.
+local function engageRange(config: WeaponConfig.Config): number
+	if config.pellets > 1 then
+		return config.damage.falloffEnd * 0.9
+	end
+	return math.clamp(config.damage.falloffEnd * 1.3, 70, ENGAGE_RANGE)
 end
 
 local function unusedCallSign(): string
@@ -136,7 +195,7 @@ end
 local function despawn(bot: Bot)
 	bot.generation += 1
 	local model = bot.model
-	bot.model, bot.target = nil, nil
+	bot.model, bot.target, bot.turner = nil, nil, nil
 	if model then
 		model:Destroy()
 	end
@@ -168,16 +227,37 @@ local function build(bot: Bot): Model
 	model.Name = BOT_PREFIX .. bot.name
 	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
 	humanoid.DisplayName = model.Name
-	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
-	humanoid.WalkSpeed = 16
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None -- clients draw team markers
+	humanoid.WalkSpeed = WALK_SPEED
 	model:SetAttribute("Team", bot.team)
 	model:SetAttribute("IsBot", true)
+	model:SetAttribute(EQUIPPED_ATTRIBUTE, bot.weapon.id)
 	return model
+end
+
+-- Turns the root towards a heading at a limited speed; off while walking,
+-- when the humanoid turns itself.
+local function addTurner(root: BasePart, speed: number): AlignOrientation
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "TurnAttachment"
+	attachment.Parent = root
+	local turner = Instance.new("AlignOrientation")
+	turner.Name = "Turner"
+	turner.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	turner.Attachment0 = attachment
+	turner.MaxTorque = math.huge
+	turner.MaxAngularVelocity = speed
+	turner.Responsiveness = TURN_RESPONSIVENESS
+	turner.Enabled = false
+	turner.Parent = root
+	return turner
 end
 
 function spawnBot(bot: Bot)
 	despawn(bot)
 	local mine = bot.generation
+	bot.skill = BotSkill.pick(lobbyLevel, random:NextNumber())
+	bot.weapon = pickWeapon(bot.skill)
 	local ok, result = pcall(build, bot)
 	if not ok then
 		warn(`[BotService] building {bot.name} failed, retrying: {result}`)
@@ -198,14 +278,28 @@ function spawnBot(bot: Bot)
 	local root = model:FindFirstChild("HumanoidRootPart")
 	if root and root:IsA("BasePart") then
 		root:SetNetworkOwner(nil) -- the server moves bots; no client may
+		bot.turner = addTurner(root, bot.skill.turnSpeed)
 	end
 	local target = TargetRegistry.register(model, nil, bot.id)
 	bot.model, bot.target = model, target
 	bot.waypoints, bot.waypointIndex, bot.seenSince = {}, 1, nil
 	bot.lastProgressAt, bot.lastPosition = now(), model:GetPivot().Position
+	bot.ammo, bot.reloadUntil, bot.engaging = bot.weapon.magazineSize, 0, nil
+	bot.alertUntil, bot.strafe, bot.strafeUntil = 0, 0, 0
+	bot.lastSeen, bot.lastSeenAt = nil, 0
+	bot.retreatUntil, bot.retreatTo, bot.nextRetreatAt = 0, nil, 0
+	bot.patrolTo, bot.patrolUntil = nil, 0
+	bot.burstLeft = random:NextInteger(bot.skill.burstMin, bot.skill.burstMax)
 	if not target then
 		return
 	end
+	bot.lastHealth = target.humanoid.Health
+	target.humanoid.HealthChanged:Connect(function(health)
+		if health < bot.lastHealth and bot.model == model then
+			bot.alertUntil = now() + ALERT_SECONDS
+		end
+		bot.lastHealth = health
+	end)
 	DamageService.protect(model, SpawnService.PROTECTION_SECONDS)
 	target.humanoid.Died:Connect(function()
 		if bot.model == model then
@@ -216,12 +310,13 @@ end
 
 local function addBot(team: string?)
 	local name = unusedCallSign()
-	local pool = weaponPool()
+	local skill = BotSkill.pick(lobbyLevel, random:NextNumber())
 	local bot: Bot = {
 		id = `bot:{name}`,
 		name = name, -- the call sign; the model and roster add the [BOT] label
 		team = team,
-		weapon = pool[random:NextInteger(1, #pool)],
+		weapon = pickWeapon(skill), -- picked again at every spawn
+		skill = skill,
 		generation = 0,
 		waypoints = {},
 		waypointIndex = 1,
@@ -230,7 +325,18 @@ local function addBot(team: string?)
 		lastProgressAt = 0,
 		lastPosition = Vector3.zero,
 		nextShotAt = 0,
-		burstLeft = random:NextInteger(BURST_MIN, BURST_MAX),
+		burstLeft = 0,
+		nextThinkAt = now() + random:NextNumber(0, THINK_SECONDS),
+		ammo = 0,
+		reloadUntil = 0,
+		alertUntil = 0,
+		lastHealth = 0,
+		strafe = 0,
+		strafeUntil = 0,
+		lastSeenAt = 0,
+		retreatUntil = 0,
+		nextRetreatAt = 0,
+		patrolUntil = 0,
 	}
 	table.insert(bots, bot)
 	task.spawn(spawnBot, bot)
@@ -273,23 +379,96 @@ local function isEnemy(bot: Bot, other: TargetRegistry.Target): boolean
 	return bot.team == nil or TargetRegistry.teamOf(other) ~= bot.team
 end
 
--- The nearest enemy, and the nearest one in sight within range.
-local function scan(bot: Bot, model: Model): (TargetRegistry.Target?, TargetRegistry.Target?)
-	local position = model:GetPivot().Position
+-- Whether the bot could be aware of someone there: in front of it, very close,
+-- or anywhere at all just after being hurt.
+local function notices(bot: Bot, root: BasePart, position: Vector3, t: number): boolean
+	local offset = position - root.Position
+	local flat = Vector3.new(offset.X, 0, offset.Z)
+	if flat.Magnitude <= NOTICE_STUDS or t < bot.alertUntil then
+		return true
+	end
+	return root.CFrame.LookVector:Dot(flat.Unit) >= FIELD_OF_VIEW_DOT
+end
+
+-- Whether enough other bots are already shooting at this person.
+local function isCrowded(bot: Bot, enemy: TargetRegistry.Target): boolean
+	if not enemy.player then
+		return false
+	end
+	local attackers = 0
+	for _, other in bots do
+		if other ~= bot and other.engaging == enemy.model and other.model then
+			attackers += 1
+		end
+	end
+	return attackers >= BotSkill.MAX_ATTACKERS
+end
+
+-- The nearest enemy, and the nearest one in sight that is free to shoot at.
+-- The third value is one in sight that others are already dealing with.
+local function scan(
+	bot: Bot,
+	model: Model,
+	root: BasePart,
+	t: number
+): (TargetRegistry.Target?, TargetRegistry.Target?, TargetRegistry.Target?)
+	local position = root.Position
 	local nearest, nearestDistance = nil, math.huge
-	local visible, visibleDistance = nil, math.huge
+	local visible, visibleDistance = nil, engageRange(bot.weapon)
+	local crowded: TargetRegistry.Target? = nil
 	for _, other in TargetRegistry.all() do
 		if isEnemy(bot, other) then
 			local distance = (other.root.Position - position).Magnitude
 			if distance < nearestDistance then
 				nearest, nearestDistance = other, distance
 			end
-			if distance < visibleDistance and distance <= ENGAGE_RANGE and canSee(model, other) then
-				visible, visibleDistance = other, distance
+			if
+				distance < visibleDistance
+				and (bot.engaging == other.model or notices(bot, root, other.root.Position, t))
+				and canSee(model, other)
+			then
+				if isCrowded(bot, other) then
+					crowded = other
+				else
+					visible, visibleDistance = other, distance
+				end
 			end
 		end
 	end
-	return nearest, visible
+	return nearest, visible, crowded
+end
+
+-- A ray that sees only the map.
+local function mapRay(from: Vector3, direction: Vector3): RaycastResult?
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = TargetRegistry.models()
+	params.RespectCanCollide = true
+	return Workspace:Raycast(from, direction, params)
+end
+
+-- Whether a few steps this way are clear and have a floor.
+local function canStep(root: BasePart, direction: Vector3, studs: number): boolean
+	if mapRay(root.Position, direction * studs) then
+		return false
+	end
+	return mapRay(root.Position + direction * studs, Vector3.new(0, -DROP_STUDS, 0)) ~= nil
+end
+
+-- A nearby spot the enemy cannot see, or nil.
+local function findCover(root: BasePart, enemyHead: Vector3): Vector3?
+	local start = random:NextNumber(0, 2 * math.pi)
+	for _, distance in COVER_DISTANCES do
+		for index = 1, COVER_DIRECTIONS do
+			local angle = start + index * 2 * math.pi / COVER_DIRECTIONS
+			local direction = Vector3.new(math.cos(angle), 0, math.sin(angle))
+			local spot = root.Position + direction * distance
+			if mapRay(enemyHead, spot - enemyHead) and canStep(root, direction, distance) then
+				return spot
+			end
+		end
+	end
+	return nil
 end
 
 -- Actions ------------------------------------------------------------------
@@ -301,7 +480,7 @@ local function scatter(direction: Vector3, degrees: number): Vector3
 	return (frame * CFrame.Angles(0, 0, spin) * CFrame.Angles(tilt, 0, 0)).LookVector
 end
 
-local function shoot(bot: Bot, model: Model, enemy: TargetRegistry.Target)
+local function shoot(bot: Bot, model: Model, enemy: TargetRegistry.Target, sinceFirstShot: number)
 	local attacker = bot.target
 	if not attacker then
 		return
@@ -309,9 +488,12 @@ local function shoot(bot: Bot, model: Model, enemy: TargetRegistry.Target)
 	DamageService.unprotect(model) -- firing ends spawn protection, as for players
 	local weapon = bot.weapon
 	local origin = headOf(model)
-	local aimHeight = if random:NextNumber() < HEAD_AIM_CHANCE then 1.5 else random:NextNumber(-0.5, 0.8)
+	local aimHeight = if random:NextNumber() < bot.skill.headAimChance
+		then 1.5
+		else random:NextNumber(-0.5, 0.8)
 	local aim = (enemy.root.Position + Vector3.new(0, aimHeight, 0) - origin).Unit
-	local centre = scatter(aim, SPREAD_DEGREES)
+	local centre =
+		scatter(aim, BotSkill.spread(bot.skill, sinceFirstShot, enemy.root.AssemblyLinearVelocity.Magnitude))
 	local params = rayParams({ model })
 	local directions: { Vector3 } = {}
 	for pellet = 1, weapon.pellets do
@@ -333,17 +515,33 @@ local function shoot(bot: Bot, model: Model, enemy: TargetRegistry.Target)
 			)
 		end
 	end
+	GlassService.shot(origin, directions, weapon.maxRange)
 	if relay then
 		relay:FireAllClients(model, origin, directions, weapon.id)
 	end
 end
 
-local function face(model: Model, point: Vector3)
-	local pivot = model:GetPivot()
-	local flat = Vector3.new(point.X, pivot.Position.Y, point.Z)
-	if (flat - pivot.Position).Magnitude > 0.1 then
-		model:PivotTo(CFrame.lookAt(pivot.Position, flat))
+-- Starts (or keeps) turning towards a point; returns whether the bot is
+-- already facing it closely enough to fire.
+local function face(bot: Bot, target: TargetRegistry.Target, point: Vector3): boolean
+	local position = target.root.Position
+	local flat = Vector3.new(point.X - position.X, 0, point.Z - position.Z)
+	local turner = bot.turner
+	if not turner or flat.Magnitude < 0.1 then
+		return true
 	end
+	target.humanoid.AutoRotate = false
+	turner.CFrame = CFrame.lookAt(Vector3.zero, flat)
+	turner.Enabled = true
+	return target.root.CFrame.LookVector:Dot(flat.Unit) >= FACING_DOT
+end
+
+-- Hands turning back to the humanoid, which faces the way it walks.
+local function stopFacing(bot: Bot, humanoid: Humanoid)
+	if bot.turner then
+		bot.turner.Enabled = false
+	end
+	humanoid.AutoRotate = true
 end
 
 local function computePath(bot: Bot, from: Vector3, to: Vector3)
@@ -353,7 +551,8 @@ local function computePath(bot: Bot, from: Vector3, to: Vector3)
 	bot.pathing = true
 	bot.lastPathAt = now()
 	task.spawn(function()
-		local path = PathfindingService:CreatePath({ AgentRadius = 2, AgentHeight = 5, AgentCanJump = true })
+		local path =
+			PathfindingService:CreatePath({ AgentRadius = BODY_RADIUS, AgentHeight = 5, AgentCanJump = true })
 		local ok = pcall(function()
 			path:ComputeAsync(from, to)
 		end)
@@ -397,36 +596,213 @@ local function walk(bot: Bot, model: Model, humanoid: Humanoid, goal: Vector3, t
 	humanoid:MoveTo(waypoint.Position)
 end
 
+-- Starts running for cover, if there is any. Not again for a while either way.
+local function retreat(bot: Bot, root: BasePart, enemyHead: Vector3, t: number)
+	bot.nextRetreatAt = t + RETREAT_COOLDOWN
+	bot.retreatTo = findCover(root, enemyHead)
+	bot.retreatUntil = if bot.retreatTo then t + RETREAT_SECONDS else 0
+end
+
+-- Sidesteps while facing the enemy; closes in or backs off to a sensible range.
+local function fightMove(bot: Bot, root: BasePart, humanoid: Humanoid, enemy: Vector3, t: number)
+	humanoid.WalkSpeed = FIGHT_SPEED
+	if t >= bot.strafeUntil then
+		bot.strafeUntil = t + random:NextNumber(STRAFE_MIN, STRAFE_MAX)
+		bot.strafe = 0
+		if random:NextNumber() < bot.skill.strafeChance then
+			bot.strafe = if random:NextNumber() < 0.5 then -1 else 1
+		end
+	end
+	local offset = enemy - root.Position
+	local flat = Vector3.new(offset.X, 0, offset.Z)
+	if flat.Magnitude < 0.1 then
+		humanoid:Move(Vector3.zero)
+		return
+	end
+	local ahead = flat.Unit
+	local approach = 0
+	if flat.Magnitude < TOO_CLOSE_STUDS then
+		approach = -0.6
+	elseif flat.Magnitude > engageRange(bot.weapon) * 0.5 then
+		approach = 0.6
+	end
+	local wanted = Vector3.new(-ahead.Z, 0, ahead.X) * bot.strafe + ahead * approach
+	if wanted.Magnitude < 0.1 then
+		humanoid:Move(Vector3.zero)
+	elseif canStep(root, wanted.Unit, STEP_AHEAD_STUDS) then
+		humanoid:Move(wanted.Unit)
+	else
+		bot.strafe = -bot.strafe -- a wall or a drop: try the other way next time
+		humanoid:Move(Vector3.zero)
+	end
+end
+
+-- One round, and what follows it: the burst pause or the reload.
+local function fire(bot: Bot, model: Model, enemy: TargetRegistry.Target, t: number, sinceFirstShot: number)
+	local skill = bot.skill
+	shoot(bot, model, enemy, sinceFirstShot)
+	bot.burstLeft -= 1
+	bot.ammo -= 1
+	if bot.ammo <= 0 then
+		bot.ammo = bot.weapon.magazineSize
+		bot.reloadUntil = t + math.clamp(bot.weapon.reloadEmptySeconds, RELOAD_MIN, RELOAD_MAX)
+	end
+	if bot.burstLeft <= 0 then
+		bot.burstLeft = random:NextInteger(skill.burstMin, skill.burstMax)
+		bot.nextShotAt = t + random:NextNumber(skill.pauseMin, skill.pauseMax)
+	else
+		bot.nextShotAt = t + 1 / FireControl.sustainedShotsPerSecond(bot.weapon)
+	end
+end
+
+local function fight(
+	bot: Bot,
+	model: Model,
+	target: TargetRegistry.Target,
+	enemy: TargetRegistry.Target,
+	t: number
+)
+	local humanoid, root = target.humanoid, target.root
+	bot.lastSeen, bot.lastSeenAt = enemy.root.Position, t
+	local reloading = t < bot.reloadUntil
+	local hurt = humanoid.Health < humanoid.MaxHealth * bot.skill.retreatHealth
+	if (reloading or hurt) and t >= bot.nextRetreatAt then
+		retreat(bot, root, headOf(enemy.model), t)
+		if bot.retreatTo then
+			return
+		end
+	end
+	local facing = face(bot, target, enemy.root.Position)
+	fightMove(bot, root, humanoid, enemy.root.Position, t)
+	bot.seenSince = bot.seenSince or t
+	local sinceFirstShot = t - (bot.seenSince :: number) - bot.skill.reactionSeconds
+	if facing and not reloading and sinceFirstShot >= 0 and t >= bot.nextShotAt then
+		fire(bot, model, enemy, t, sinceFirstShot)
+	end
+end
+
+-- A room of an open house within reach, or nil.
+local function nearbyRoom(root: BasePart): Vector3?
+	local near: { Vector3 } = {}
+	for _, spot in MapService.rooms() do
+		if (spot - root.Position).Magnitude < INDOOR_STUDS then
+			table.insert(near, spot)
+		end
+	end
+	return if #near > 0 then near[random:NextInteger(1, #near)] else nil
+end
+
+-- Where to go with nobody in sight: the last place it saw someone, a spot on
+-- the map, or the nearest enemy.
+local function destination(bot: Bot, root: BasePart, nearest: TargetRegistry.Target, t: number): Vector3
+	local seen = bot.lastSeen
+	if seen then
+		if
+			t - bot.lastSeenAt < SEARCH_SECONDS
+			and (seen - root.Position).Magnitude > WAYPOINT_REACHED * 2
+		then
+			return seen
+		end
+		bot.lastSeen = nil
+	end
+	local patrol = bot.patrolTo
+	if patrol and (t >= bot.patrolUntil or (patrol - root.Position).Magnitude < WAYPOINT_REACHED * 2) then
+		bot.patrolTo, patrol = nil, nil
+	end
+	if not patrol and t >= bot.patrolUntil then
+		bot.patrolUntil = t + PATROL_SECONDS
+		local points = MapService.spawns()
+		if #points > 0 and random:NextNumber() < PATROL_CHANCE then
+			patrol = points[random:NextInteger(1, #points)].cframe.Position
+		elseif random:NextNumber() < INDOOR_CHANCE then
+			patrol = nearbyRoom(root)
+			if patrol then
+				bot.patrolUntil = t + INDOOR_SECONDS
+			end
+		end
+		bot.patrolTo = patrol
+	end
+	return patrol or nearest.root.Position
+end
+
+-- Goes to a zone or flag and stays there, shifting about a little.
+local function pursue(
+	bot: Bot,
+	model: Model,
+	humanoid: Humanoid,
+	root: BasePart,
+	goal: BotGoals.Goal,
+	t: number
+)
+	local offset = goal.position - root.Position
+	local close = math.abs(offset.Y) < DROP_STUDS
+		and Vector3.new(offset.X, 0, offset.Z).Magnitude <= goal.radius
+	if not close then
+		walk(bot, model, humanoid, goal.position, t)
+		return
+	end
+	bot.waypoints, bot.lastProgressAt = {}, t
+	if t >= bot.strafeUntil then
+		bot.strafeUntil = t + random:NextNumber(STRAFE_MIN, STRAFE_MAX) * 2
+		local angle = random:NextNumber(0, 2 * math.pi)
+		local way = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		humanoid:MoveTo(
+			if canStep(root, way, STEP_AHEAD_STUDS) then root.Position + way * 4 else root.Position
+		)
+	end
+end
+
 local function think(bot: Bot, t: number)
 	local model, target = bot.model, bot.target
 	if not model or not target or target.humanoid.Health <= 0 then
+		bot.engaging = nil
 		return
 	end
-	local humanoid = target.humanoid
+	local humanoid, root = target.humanoid, target.root
 	if not active then
+		bot.engaging = nil
 		humanoid:Move(Vector3.zero)
 		return
 	end
-	local nearest, visible = scan(bot, model)
-	if visible then
-		humanoid:Move(Vector3.zero)
-		face(model, visible.root.Position)
-		bot.seenSince = bot.seenSince or t
-		if t - (bot.seenSince :: number) >= REACTION_SECONDS and t >= bot.nextShotAt then
-			shoot(bot, model, visible)
-			bot.burstLeft -= 1
-			if bot.burstLeft <= 0 then
-				bot.burstLeft = random:NextInteger(BURST_MIN, BURST_MAX)
-				bot.nextShotAt = t + random:NextNumber(BURST_PAUSE_MIN, BURST_PAUSE_MAX)
-			else
-				bot.nextShotAt = t + 1 / FireControl.sustainedShotsPerSecond(bot.weapon)
-			end
+	local cover = bot.retreatTo
+	if cover and t < bot.retreatUntil then
+		bot.engaging, bot.seenSince = nil, nil
+		if (cover - root.Position).Magnitude > WAYPOINT_REACHED then
+			stopFacing(bot, humanoid)
+			humanoid.WalkSpeed = WALK_SPEED
+			humanoid:MoveTo(cover)
+			return
 		end
+		bot.retreatTo = nil -- made it: turn round and carry on from here
+	elseif cover then
+		bot.retreatTo = nil
+	end
+	local nearest, visible, crowded = scan(bot, model, root, t)
+	local goal = if goalFor then goalFor(bot.id, bot.team, root.Position) else nil
+	if visible and goal and goal.urgent then
+		if (visible.root.Position - root.Position).Magnitude > URGENT_FIGHT_STUDS then
+			visible, crowded = nil, nil
+		end
+	end
+	if visible then
+		if bot.engaging ~= visible.model then
+			bot.engaging, bot.seenSince = visible.model, nil -- a new target needs a new reaction
+		end
+		fight(bot, model, target, visible, t)
 		return
 	end
-	bot.seenSince = nil
-	if nearest then
-		walk(bot, model, humanoid, nearest.root.Position, t)
+	bot.engaging, bot.seenSince = nil, nil
+	if crowded then
+		face(bot, target, crowded.root.Position)
+		fightMove(bot, root, humanoid, crowded.root.Position, t)
+		return
+	end
+	stopFacing(bot, humanoid)
+	humanoid.WalkSpeed = WALK_SPEED
+	if goal then
+		pursue(bot, model, humanoid, root, goal, t)
+	elseif nearest then
+		walk(bot, model, humanoid, destination(bot, root, nearest, t), t)
 	end
 end
 
@@ -473,13 +849,28 @@ function BotService.list(): { BotInfo }
 end
 
 function BotService.respawnAll()
-	for _, bot in bots do
-		task.spawn(spawnBot, bot)
+	-- One every few frames: eleven soldiers in one frame is a visible hitch.
+	for index, bot in bots do
+		local mine = bot.generation
+		task.delay((index - 1) * RESPAWN_STAGGER_SECONDS, function()
+			if bot.generation == mine and table.find(bots, bot) then
+				spawnBot(bot)
+			end
+		end)
 	end
 end
 
 function BotService.setActive(value: boolean)
 	active = value
+end
+
+-- How good the bots that spawn from now on should be (BotSkill levels).
+function BotService.setLevel(level: number)
+	lobbyLevel = level
+end
+
+function BotService.setGoals(chooser: (id: string, team: string?, from: Vector3) -> BotGoals.Goal?)
+	goalFor = chooser
 end
 
 function BotService.setRespawnDelay(seconds: number)
@@ -488,16 +879,14 @@ end
 
 function BotService.start()
 	relay = Remotes.unreliable("ShotRelay")
-	local elapsed = 0
-	RunService.Heartbeat:Connect(function(dt)
-		elapsed += dt
-		if elapsed < THINK_SECONDS then
-			return
-		end
-		elapsed = 0
+	RunService.Heartbeat:Connect(function()
 		local t = now()
 		for _, bot in table.clone(bots) do
-			think(bot, t)
+			if t >= bot.nextThinkAt then
+				-- Keeps each bot's own offset; skips ahead after a long hitch.
+				bot.nextThinkAt = math.max(bot.nextThinkAt + THINK_SECONDS, t)
+				think(bot, t)
+			end
 		end
 	end)
 end

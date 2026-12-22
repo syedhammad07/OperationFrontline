@@ -2,14 +2,18 @@
 -- The first-person arms and weapon, drawn only on this player's screen
 -- (GDD, First-person view model). Positions the model in front of the camera
 -- each frame: sway that lags camera turns, sprint poses, aiming down sights,
--- recoil kick, a placeholder reload motion and the draw after a switch. All
--- motion uses frame-rate-independent springs or eased progress values.
--- Keyed animation clips replace the placeholder motions later (M4/M7).
+-- recoil kick and the draw after a switch. The magazine, bolt, pump and
+-- support hand move on their own: out and back in a reload (ReloadMotion),
+-- back with every shot. All motion uses frame-rate-independent springs or
+-- eased progress values.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local GunDetail = require(script.Parent.GunDetail)
+local GunModel = require(script.Parent.GunModel)
 local PlaceholderModels = require(script.Parent.PlaceholderModels)
+local ReloadMotion = require(ReplicatedStorage.Shared.Weapons.ReloadMotion)
 local Spring = require(ReplicatedStorage.Shared.Math.Spring)
 
 local ViewModel = {}
@@ -21,6 +25,10 @@ export type Frame = {
 	drawProgress: number, -- 0 → 1 over the draw time after a switch
 	adsProgress: number, -- 0 hip → 1 fully aimed
 	reloadProgress: number?, -- 0 → 1 while reloading, nil otherwise
+	reloadKind: ReloadMotion.Kind?,
+	cycle: number, -- 0 → 1 → 0 while the pump, bolt or lever is worked after a shot
+	empty: boolean, -- nothing in the magazine: the bolt stays back
+	hidden: boolean, -- third person: the gun in the soldier's hands shows instead
 }
 
 -- Placeholder tuning values.
@@ -32,34 +40,28 @@ local MAX_SWAY_RADIANS = 0.12
 local ADS_SWAY_SCALE = 0.25
 local DRAW_DROP_STUDS = 0.9
 local KICK_BACK_STUDS = 0.12 -- per degree of visual kick
-local RELOAD_DIP_STUDS = 0.35
+local BOLT_TRAVEL_STUDS = 0.13
+local BOLT_SECONDS = 0.07 -- how long a shot throws the bolt back
+local PUMP_TRAVEL_STUDS = 0.3
+local MAGAZINE_DROP = CFrame.new(-0.12, -0.95, 0.2) * CFrame.Angles(0.5, 0, 0.2)
+local TOP_MAGAZINE_LIFT = CFrame.new(-0.35, 0.45, 0.35) * CFrame.Angles(0, 0, 0.6)
+local LOADING_PORT = Vector3.new(0, -0.2, -0.05) -- where shells go in, on guns without a magazine
 
-type Entry = { model: Model, spec: PlaceholderModels.ModelSpec }
-
--- Which colour of a weapon skin each grey-box part takes (docs/M5_DESIGN.md,
--- Cosmetics). Arms and hands keep their own colours; anything unlisted is metal.
-local SKIN_ROLES: { [string]: string } = {
-	Receiver = "body",
-	Body = "body",
-	Frame = "body",
-	Slide = "body",
-	Handguard = "body",
-	Forend = "body",
-	Tube = "body",
-	Cylinder = "body",
-	Stock = "furniture",
-	Grip = "furniture",
-	Pump = "furniture",
-	Magazine = "furniture",
-	BoxMagazine = "furniture",
-	TopMagazine = "furniture",
-	LongMagazine = "furniture",
-	CurvedMagazine = "furniture",
-	Lever = "furniture",
+type Entry = {
+	id: string,
+	model: Model,
+	spec: PlaceholderModels.ModelSpec,
+	built: { GunModel.Built },
+	parts: { BasePart },
+	frames: { CFrame }, -- reused every frame
+	charm: { { part: BasePart, rest: CFrame } },
+	reach: Vector3, -- from the support hand to the magazine
+	topLoaded: boolean,
+	action: string?,
+	scoped: boolean,
 }
-local UNSKINNED = { RightArm = true, RightHand = true, LeftArm = true, LeftHand = true }
 
-export type SkinColors = { [string]: { number } } -- body / furniture / metal → RGB
+export type SkinColors = GunModel.SkinColors
 
 local entries: { [string]: Entry } = {}
 local skins: { [string]: SkinColors } = {}
@@ -76,38 +78,39 @@ local kick = Spring.rest(0)
 local lastYaw: number? = nil
 local lastPitch: number? = nil
 local lastPivot = CFrame.new()
+local lastShotAt = -math.huge
 
-local function build(id: string): Entry
+local function build(id: string, fitted: GunDetail.Fitted): Entry
 	local spec = PlaceholderModels.get(id)
 	local model = Instance.new("Model")
 	model.Name = `ViewModel_{id}`
-	for _, partSpec in spec.parts do
-		local part = Instance.new("Part")
-		part.Name = partSpec.name
-		part.Size = partSpec.size
-		part.CFrame = CFrame.new(partSpec.offset)
-		part.Color = partSpec.color
-		part.Material = Enum.Material.SmoothPlastic
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanQuery = false
-		part.CanTouch = false
-		part.CastShadow = false
-		part.Parent = model
+	local built = GunModel.build(id, fitted, true)
+	local parts: { BasePart } = {}
+	for _, item in built do
+		item.part.Anchored = true
+		item.part.Parent = model
+		table.insert(parts, item.part)
 	end
-	model.WorldPivot = CFrame.new()
-	return { model = model, spec = spec }
-end
-
--- Paints a built model with its skin, or back to the plain grey-box colours.
-local function paint(entry: Entry, colors: SkinColors?)
-	for _, partSpec in entry.spec.parts do
-		local part = entry.model:FindFirstChild(partSpec.name)
-		if part and part:IsA("BasePart") and not UNSKINNED[partSpec.name] then
-			local rgb = colors and colors[SKIN_ROLES[partSpec.name] or "metal"]
-			part.Color = if rgb then Color3.fromRGB(rgb[1], rgb[2], rgb[3]) else partSpec.color
+	local port, topLoaded = LOADING_PORT, false
+	for _, item in spec.parts do
+		if string.find(item.name, "Magazine") then
+			topLoaded = item.name == "TopMagazine"
+			port = item.offset - Vector3.new(0, if topLoaded then -0.1 else item.size.Y / 2, 0)
 		end
 	end
+	return {
+		id = id,
+		model = model,
+		spec = spec,
+		built = built,
+		parts = parts,
+		frames = table.create(#parts, CFrame.identity),
+		charm = {},
+		reach = port - GunModel.handOffset(spec, "LeftHand"),
+		topLoaded = topLoaded,
+		action = GunDetail.action(id),
+		scoped = GunDetail.isScoped(spec, fitted),
+	}
 end
 
 -- Hangs the equipped charm off a built model (or takes it off).
@@ -116,6 +119,7 @@ local function hangCharm(entry: Entry)
 	if old then
 		old:Destroy()
 	end
+	table.clear(entry.charm)
 	local look = charm
 	if not look then
 		return
@@ -136,6 +140,7 @@ local function hangCharm(entry: Entry)
 		part.CanTouch = false
 		part.CastShadow = false
 		part.Parent = holder
+		table.insert(entry.charm, { part = part, rest = part.CFrame })
 		return part
 	end
 	local cord = piece("Cord", Vector3.new(0.015, 0.1, 0.015), CFrame.new(0, -0.05, 0))
@@ -160,10 +165,7 @@ local function hangCharm(entry: Entry)
 		local hole = piece("Hole", Vector3.new(0.025, 0.07, 0.07), below, Enum.PartType.Cylinder)
 		hole.Color = Color3.fromRGB(20, 20, 20)
 	end
-	-- Built around the weapon's origin; moved to wherever the model is now.
-	holder.WorldPivot = CFrame.new()
-	holder:PivotTo(entry.model:GetPivot())
-	holder.Parent = entry.model
+	holder.Parent = entry.model -- built around the gun's origin; update() moves it
 end
 
 -- The charm on every gun (M6: one charm for the whole loadout); nil for none.
@@ -177,8 +179,8 @@ end
 -- The skin on each weapon (by weapon id); weapons not listed are plain.
 function ViewModel.setSkins(byWeapon: { [string]: SkinColors })
 	skins = byWeapon
-	for id, entry in entries do
-		paint(entry, skins[id])
+	for _, entry in entries do
+		GunModel.paint(entry.built, skins[entry.id])
 	end
 end
 
@@ -191,16 +193,24 @@ local function clampSway(rate: number): number
 	return math.clamp(-rate * SWAY_PER_RADIAN_PER_SECOND, -MAX_SWAY_RADIANS, MAX_SWAY_RADIANS)
 end
 
-function ViewModel.show(id: string)
+-- `attachments` is the text of the gun's AttActive_ attribute (nil: none fitted).
+function ViewModel.show(id: string, attachments: string?)
 	if current then
 		current.model.Parent = nil
 	end
-	local entry = entries[id]
+	local key = `{id}:{attachments or ""}`
+	local entry = entries[key]
 	if not entry then
-		entry = build(id)
-		paint(entry, skins[id])
+		for oldKey, old in entries do
+			if old.id == id then -- the same gun with other attachments
+				old.model:Destroy()
+				entries[oldKey] = nil
+			end
+		end
+		entry = build(id, GunModel.fitted(attachments))
+		GunModel.paint(entry.built, skins[id])
 		hangCharm(entry)
-		entries[id] = entry
+		entries[key] = entry
 	end
 	current = entry
 	-- Parented in update(), so a missing camera at this moment is not fatal.
@@ -216,6 +226,12 @@ end
 -- A shot's visual kick, in degrees (camera recoil is separate).
 function ViewModel.kick(degrees: number)
 	kick = Spring.impulse(kick, degrees * 12)
+	lastShotAt = os.clock()
+end
+
+-- Whether aiming the gun on screen looks through a magnifying scope.
+function ViewModel.scoped(): boolean
+	return current ~= nil and current.scoped
 end
 
 -- World position of the barrel tip, for muzzle flash and tracers.
@@ -240,14 +256,43 @@ local function easeOutCubic(remaining: number): number
 	return remaining * remaining * remaining
 end
 
+-- Where each moving group sits, relative to the gun.
+local function groupOffsets(entry: Entry, frame: Frame, pose: ReloadMotion.Pose): { [string]: CFrame }
+	local drop = if entry.topLoaded then TOP_MAGAZINE_LIFT else MAGAZINE_DROP
+	local magazine = CFrame.new():Lerp(drop, pose.magazine)
+	local thrown = 1 - math.clamp((os.clock() - lastShotAt) / BOLT_SECONDS, 0, 1)
+	local held = if frame.empty and not entry.action then 1 else 0
+	local worked = if entry.action == "Bolt" then frame.cycle * 2 else 0
+	local bolt = CFrame.new(0, 0, BOLT_TRAVEL_STUDS * (math.max(thrown, pose.bolt, held) + worked))
+	local pump = CFrame.new(0, 0, if entry.action == "Pump" then PUMP_TRAVEL_STUDS * frame.cycle else 0)
+	-- The support hand rides the pump, or goes to the magazine and moves with it.
+	local hand = CFrame.new(entry.reach * pose.hand + magazine.Position * math.min(pose.hand, pose.magazine))
+	return { Magazine = magazine, Bolt = bolt, Pump = pump, Support = pump * hand }
+end
+
+local function place(entry: Entry, pivot: CFrame, offsets: { [string]: CFrame })
+	local bases = { Gun = pivot }
+	for group, offset in offsets do
+		bases[group] = pivot * offset
+	end
+	for index, item in entry.built do
+		entry.frames[index] = bases[item.group] * item.rest
+	end
+	Workspace:BulkMoveTo(entry.parts, entry.frames, Enum.BulkMoveMode.FireCFrameChanged)
+	for _, item in entry.charm do
+		item.part.CFrame = pivot * item.rest
+	end
+end
+
 function ViewModel.update(dt: number, frame: Frame)
 	local camera = Workspace.CurrentCamera
 	local entry = current
 	if not camera or not entry or dt <= 0 then
 		return
 	end
-	if entry.model.Parent ~= camera then
-		entry.model.Parent = camera
+	local parent: Instance? = if frame.hidden then nil else camera
+	if entry.model.Parent ~= parent then
+		entry.model.Parent = parent
 	end
 	local cameraCFrame = camera.CFrame
 	updateSway(cameraCFrame, dt)
@@ -275,13 +320,25 @@ function ViewModel.update(dt: number, frame: Frame)
 		* CFrame.Angles(math.rad(kickAmount), 0, 0)
 	local reloadOffset = CFrame.new()
 	local reload = frame.reloadProgress
+	local pose: ReloadMotion.Pose = ReloadMotion.pose("Tactical", 0)
 	if reload then
-		local dip = math.sin(math.clamp(reload, 0, 1) * math.pi) -- down and back up
-		reloadOffset = CFrame.new(0, -RELOAD_DIP_STUDS * dip, 0) * CFrame.Angles(0.3 * dip, 0, -0.6 * dip)
+		pose = ReloadMotion.pose(frame.reloadKind or "Tactical", math.clamp(reload, 0, 1))
+		local tilt = pose.tilt -- raised and turned, so the magazine well faces the player
+		reloadOffset = CFrame.new(-0.08 * tilt, 0.1 * tilt, 0.1 * tilt)
+			* CFrame.Angles(0.28 * tilt, 0.18 * tilt, -0.42 * tilt)
+	end
+	if entry.action then -- working the pump, bolt or lever dips the gun a little
+		reloadOffset *= CFrame.new(0, -0.05 * frame.cycle, 0) * CFrame.Angles(
+			0.1 * frame.cycle,
+			0,
+			-0.08 * frame.cycle
+		)
 	end
 
 	lastPivot = cameraCFrame * hold * swayOffset * poseOffset * drawOffset * kickOffset * reloadOffset
-	entry.model:PivotTo(lastPivot)
+	if parent then
+		place(entry, lastPivot, groupOffsets(entry, frame, pose))
+	end
 end
 
 return ViewModel

@@ -16,6 +16,7 @@ local config: WeaponConfig.Config = {
 		falloffStart = 300,
 		falloffEnd = 600,
 		headMultiplier = 2.0,
+		stomachMultiplier = 0.9, -- one shot kills to the chest or head only
 	},
 	pellets = 1,
 	fireRateRpm = 50,

@@ -4,7 +4,7 @@
 -- before anything that registers or reads targets).
 --
 -- Two modes:
---   * match (default): teams, spawning, Team Deathmatch, bots, saving;
+--   * match (default): teams, spawning, every mode, bots, saving;
 --   * test range: set the Workspace attribute OF_TestRange = true in Studio to
 --     get the M1/M2 shooting range and practice dummies instead of a match.
 
@@ -16,6 +16,7 @@ local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 
 local CombatService = require(Server.Services.CombatService)
 local DamageService = require(Server.Services.DamageService)
+local GlassService = require(Server.Services.GlassService)
 local HealthService = require(Server.Services.HealthService)
 local LoadoutService = require(Server.Services.LoadoutService)
 local TargetRegistry = require(Server.Services.TargetRegistry)
@@ -26,6 +27,7 @@ DamageService.start()
 HealthService.start()
 LoadoutService.start()
 CombatService.start()
+GlassService.start()
 
 if Workspace:GetAttribute("OF_TestRange") == true then
 	local TargetDummies = require(Server.Maps.TargetDummies)
@@ -37,6 +39,9 @@ else
 	local BotService = require(Server.Services.BotService)
 	local CareerService = require(Server.Services.CareerService)
 	local MatchService = require(Server.Services.MatchService)
+	local MovementService = require(Server.Services.MovementService)
+	local Ragdoll = require(Server.Services.Ragdoll)
+	local ObjectiveService = require(Server.Services.ObjectiveService)
 	local ProgressionService = require(Server.Services.ProgressionService)
 	local SpawnService = require(Server.Services.SpawnService)
 	local TeamService = require(Server.Services.TeamService)
@@ -44,7 +49,11 @@ else
 	ProgressionService.start()
 	CareerService.start()
 	SpawnService.setDescriber(CareerService.describe) -- players spawn as their soldier (M7)
+	MovementService.start()
+	Ragdoll.start()
 	SpawnService.start()
+	ObjectiveService.start()
+	BotService.setGoals(ObjectiveService.goalFor)
 	BotService.start()
 	MatchService.start()
 	print("[OperationFrontline] server ready (match)")

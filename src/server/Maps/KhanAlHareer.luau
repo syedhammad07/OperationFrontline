@@ -4,19 +4,20 @@
 -- houses with wooden shutters and enclosed balconies, a vaulted souq, a
 -- caravanserai, and the citadel rising beyond the south edge. Lanes:
 --   * the plaza street under the citadel (south, ground level): cafés,
---     carts and a fountain kiosk in the middle: long range, broken at the
+--     carts, carpets and a clock tower in the middle: long range, broken at the
 --     centre so it never runs spawn to spawn;
 --   * the souq (close): a vaulted lane of small shuttered shops that kinks
 --     a full lane-width twice, lit by shafts through the vault;
 --   * the khan (medium): an arcaded courtyard with a gallery all round its
 --     upper floor, reached by two stairs; the middle street and two side
 --     lanes lead in through its gates.
--- One file over the usual 800 lines would be a deliberate exception; this
--- one stays under it.
+-- Over the usual 800 lines on purpose: one place, read top to bottom.
 
 local CityKit = require(script.Parent.CityKit)
+local CityLandmarks = require(script.Parent.CityLandmarks)
 local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
+local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
 
 local KhanAlHareer = {}
@@ -71,7 +72,27 @@ local SOUQ: { Span } = {
 local PLAZA_CUTS: { CityRows.Range } = { { -90, -82 }, { -4, 4 }, { 82, 90 } } -- plaza to souq
 local MIDDLE_CUTS: { CityRows.Range } = { { -96, -88 }, { -12, 12 }, { 88, 96 } } -- souq to middle street
 
+-- Houses players can go into; rows take the ones that lie in them.
+local PLAZA_HOUSES: { CityRows.OpenHouse } = { { from = -46, to = -20 }, { from = 20, to = 46 } }
+local SOUQ_HOUSES: { CityRows.OpenHouse } = { { from = -88, to = -64 }, { from = 64, to = 88 } }
+-- The two cellars; the lanes behind the khan are not opposite each other.
+local KHAN_WEST: CityRows.OpenHouse = { from = -60, to = -34, cellar = "Side", plan = "Hall" }
+local KHAN_EAST: CityRows.OpenHouse = { from = 34, to = 60, depth = 32, cellar = "Side", plan = "Hall" }
+
 local STONE = Color3.fromRGB(214, 200, 170)
+local CYPRESS = Color3.fromRGB(58, 84, 52)
+local CARPETS = {
+	Color3.fromRGB(140, 34, 40),
+	Color3.fromRGB(30, 62, 104),
+	Color3.fromRGB(176, 96, 40),
+	Color3.fromRGB(44, 92, 80),
+}
+local SAILS = {
+	Color3.fromRGB(190, 64, 50),
+	Color3.fromRGB(236, 220, 180),
+	Color3.fromRGB(46, 124, 124),
+	Color3.fromRGB(222, 160, 60),
+}
 local PAVING = Color3.fromRGB(176, 164, 140)
 local WALLS: { CityRows.Wall } = {
 	{ color = Color3.fromRGB(214, 200, 170), material = Enum.Material.Limestone },
@@ -122,10 +143,10 @@ local ALEPPO: CityKit.Style = {
 	band = Color3.fromRGB(196, 180, 148),
 	bandFloors = 1,
 	shopColors = {
-		Color3.fromRGB(100, 110, 104),
-		Color3.fromRGB(70, 100, 90),
-		Color3.fromRGB(110, 90, 70),
-		Color3.fromRGB(80, 90, 110),
+		Color3.fromRGB(96, 160, 150),
+		Color3.fromRGB(70, 130, 170),
+		Color3.fromRGB(190, 140, 80),
+		Color3.fromRGB(150, 170, 130),
 	},
 	openShopChance = 0.6,
 	shopLightChance = 0.1,
@@ -169,6 +190,7 @@ local function row(map: Model, spec: { [string]: any }, cuts: { CityRows.Range }
 		seed = spec.seed,
 		style = spec.style or ALEPPO,
 		walls = WALLS,
+		houses = spec.houses,
 	}
 	CityRows.cutRow(map, full, cuts or {})
 end
@@ -320,6 +342,7 @@ local function souqRows(map: Model)
 			shopFaces = { "S", "N" },
 			floors = { 2, 3 },
 			seed = 300 + index,
+			houses = PLAZA_HOUSES,
 			style = ALEPPO,
 		}, PLAZA_CUTS)
 		-- North of the lane: shops in the souq and on the middle street.
@@ -332,6 +355,7 @@ local function souqRows(map: Model)
 			shopFaces = { "S", "N" },
 			floors = { 2, 3 },
 			seed = 320 + index,
+			houses = SOUQ_HOUSES,
 			style = SOUQ_STYLE,
 		}, MIDDLE_CUTS)
 	end
@@ -652,6 +676,7 @@ local function northRows(map: Model)
 			shopFaces = { "S" },
 			floors = { 2, 3 },
 			seed = seed + 1,
+			houses = { KHAN_WEST },
 		})
 		row(map, {
 			x0 = a,
@@ -661,6 +686,7 @@ local function northRows(map: Model)
 			fronts = { "S" },
 			floors = { 2, 3 },
 			seed = seed + 2,
+			houses = if sx > 0 then { KHAN_EAST } else nil,
 			style = BACK,
 		})
 	end
@@ -675,6 +701,13 @@ local function northRows(map: Model)
 		widths = { 12, 18 },
 		seed = 600,
 		style = BACK,
+	})
+	local west, east = (MIDDLE_Z1 + WEST_LANE[1]) / 2, EAST_LANE[2] + (KHAN_EAST.depth :: number) / 2
+	Houses.tunnel(map, {
+		Vector2.new(KHAN_WEST.to, west),
+		Vector2.new(0, west),
+		Vector2.new(0, east),
+		Vector2.new(KHAN_EAST.from, east),
 	})
 	-- A narrow passage behind the khan joins the two quarters.
 	CityRows.ground(
@@ -695,17 +728,20 @@ end
 local function plaza(map: Model)
 	local rand = CityKit.random(51)
 	-- The fountain kiosk (sebil) at the plaza's heart breaks the long lane.
-	MapKit.box(map, "Sebil", Vector3.new(-7, 0, -92), Vector3.new(7, 9, -80), STONE, Enum.Material.Limestone)
-	CityProps.dome(map, Vector3.new(0, 9, -86), 9, Color3.fromRGB(196, 180, 148))
-	for _, x in { -6.6, 6.6 } do
-		CityKit.detail(
-			map,
-			"SebilGrille",
-			Vector3.new(0.3, 4, 6),
-			CFrame.new(x, 4, -86),
-			Color3.fromRGB(150, 130, 70),
-			Enum.Material.Metal
-		)
+	CityLandmarks.clockTower(map, Vector3.new(0, 0, -86), STONE)
+	-- Carpets, spices, palms and cypresses down both halves of the square.
+	for _, sx in { -1, 1 } do
+		CityLandmarks.carpets(map, Vector3.new(sx * 14, 0.1, -88), { CARPETS[1], CARPETS[2], CARPETS[3] })
+		CityLandmarks.carpets(map, Vector3.new(sx * 78, 0.1, -87), { CARPETS[4], CARPETS[1] })
+		CityLandmarks.carpets(map, Vector3.new(sx * 108, 0.1, -78), { CARPETS[2], CARPETS[3] }, true)
+		CityLandmarks.spices(map, Vector3.new(sx * 28, 0.1, -76), true)
+		CityLandmarks.spices(map, Vector3.new(sx * 55, 0.1, -76.5), true)
+		for index, x in { 36, 72, 112 } do
+			CityProps.palm(map, Vector3.new(sx * x, 0.1, -96.5), 13 + index, rand)
+		end
+		for _, x in { 10, 24, 88 } do
+			CityLandmarks.fir(map, Vector3.new(sx * x, 0.1, -98), 14, CYPRESS, { slim = true })
+		end
 	end
 	-- Café tables, carts and parked vans.
 	local red = Color3.fromRGB(150, 50, 40)
@@ -775,6 +811,70 @@ local function plaza(map: Model)
 	end
 	for _, x in { -50, 50 } do
 		CityProps.tree(map, Vector3.new(x, 0.1, -96), 12, 10, rand, Color3.fromRGB(80, 120, 60))
+	end
+end
+
+-- Cloth stretched over the open lanes, and wares under it.
+local function shade(map: Model)
+	for index = 0, 6 do
+		local x = 18 + index * 13
+		for _, sx in { -1, 1 } do
+			local color = SAILS[index % #SAILS + 1]
+			local second = SAILS[(index + 1) % #SAILS + 1]
+			local y = 13.4 + (index % 2) * 1.2
+			CityLandmarks.sail(
+				map,
+				Vector3.new(sx * x, y, MIDDLE_Z0 + 0.2),
+				Vector3.new(sx * x, y, MIDDLE_Z1 - 0.2),
+				7,
+				color,
+				second
+			)
+			if index < 5 then
+				local lane = if sx < 0 then WEST_LANE else EAST_LANE
+				CityLandmarks.sail(
+					map,
+					Vector3.new(sx * (40 + index * 16), y, lane[1] + 0.2),
+					Vector3.new(sx * (40 + index * 16), y, lane[2] - 0.2),
+					6,
+					second,
+					color
+				)
+			end
+		end
+	end
+	for _, sx in { -1, 1 } do
+		CityLandmarks.spices(map, Vector3.new(sx * 58, 0.06, -30.5), true)
+	end
+end
+
+-- The yards at both ends, where the teams start.
+local function ends(map: Model)
+	local rand = CityKit.random(77)
+	local goods = { Color3.fromRGB(230, 140, 40), Color3.fromRGB(190, 50, 60), Color3.fromRGB(120, 150, 60) }
+	for _, sx in { -1, 1 } do
+		CityLandmarks.carpets(map, Vector3.new(sx * 122, 0, -51), { CARPETS[1], CARPETS[4] }, true)
+		CityLandmarks.carpets(map, Vector3.new(sx * 121, 0, -27), { CARPETS[3], CARPETS[2] })
+		-- Hides the start from the rooftops along the square.
+		CityLandmarks.hoarding(map, Vector3.new(sx * 119.5, 0, -86), 8, CARPETS)
+		CityLandmarks.spices(map, Vector3.new(sx * 137, 0, -51))
+		CityProps.stall(
+			map,
+			Vector3.new(sx * 134, 0, 20),
+			if sx < 0 then 90 else -90,
+			SAILS[if sx < 0 then 1 else 3],
+			goods,
+			rand
+		)
+		CityLandmarks.carpets(map, Vector3.new(sx * 122, 0, 54), { CARPETS[2], CARPETS[4], CARPETS[1] }, true)
+		for _, spot in
+			{ Vector2.new(136, -76), Vector2.new(136, -5), Vector2.new(119, 60), Vector2.new(136, 88) }
+		do
+			CityProps.palm(map, Vector3.new(sx * spot.X, 0, spot.Y), 14, rand)
+		end
+		for _, z in { -31, 27, 72, 80 } do
+			CityLandmarks.fir(map, Vector3.new(sx * 137, 0, z), 15, CYPRESS, { slim = true })
+		end
 	end
 end
 
@@ -922,14 +1022,16 @@ function KhanAlHareer.build(map: Model)
 	northRows(map)
 	plaza(map)
 	middleStreet(map)
+	shade(map)
+	ends(map)
 	citadel(map)
 	CityRows.spawns(map, SPAWN_X, 0, { -88, -62, -40, -14, 4, 36 })
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 90)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), PAVING, Enum.Material.Limestone)
 	MapKit.weather(map, "Dust", Vector3.new(0, 40, -40), Vector2.new(240, 120))
-	MapKit.menuShot(map, 1, Vector3.new(-30, 6, -96), Vector3.new(0, 40, -150))
+	MapKit.menuShot(map, 1, Vector3.new(-52, 10, -80), Vector3.new(0, 19, -88))
 	MapKit.menuShot(map, 2, Vector3.new(-17, GALLERY_Y + 6, 22), Vector3.new(10, 4, 46))
-	MapKit.menuShot(map, 3, Vector3.new(-110, 6, -40), Vector3.new(-66, 8, -40))
+	MapKit.menuShot(map, 3, Vector3.new(12, 22, 27), Vector3.new(-22, 20, 62))
 end
 
 return KhanAlHareer
