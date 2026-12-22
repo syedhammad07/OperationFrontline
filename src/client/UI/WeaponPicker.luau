@@ -343,7 +343,7 @@ local function buildAttachments(panel: Frame)
 end
 
 function WeaponPicker.start()
-	gui = UiKit.screen("WeaponPicker", 25)
+	gui = UiKit.menuScreen("WeaponPicker", 25)
 	gui.Enabled = false
 	local panel = UiKit.panel(
 		gui,

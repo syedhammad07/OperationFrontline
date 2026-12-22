@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Ballistics = require(ReplicatedStorage.Shared.Combat.Ballistics)
+local HitCast = require(ReplicatedStorage.Shared.Combat.HitCast)
 local Effects = require(script.Parent.Effects)
 
 local Projectiles = {}
@@ -64,7 +65,7 @@ local function raycastParams(extraIgnore: { Instance }?): RaycastParams
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignore
-	params.RespectCanCollide = true
+	params.RespectCanCollide = false -- HitCast: heads and limbs count, decoration does not
 	return params
 end
 
@@ -84,7 +85,7 @@ end
 local function step(bullet: Bullet, dt: number): boolean
 	local age = math.min(bullet.age + dt, bullet.maxAge)
 	local nextPosition = Ballistics.positionAt(bullet.launch.origin, bullet.velocity, bullet.gravity, age)
-	local result = Workspace:Raycast(bullet.position, nextPosition - bullet.position, bullet.params)
+	local result = HitCast.cast(Workspace, bullet.position, nextPosition - bullet.position, bullet.params)
 	bullet.age = age
 	if result then
 		drawTracer(bullet, result.Position)

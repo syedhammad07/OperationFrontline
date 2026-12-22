@@ -139,7 +139,10 @@ function MovementController.update(
 
 	hum.WalkSpeed = output.speed
 	if output.wantsJump then
-		hum.Jump = true
+		-- Not hum.Jump = true: Roblox's control script writes Jump every frame
+		-- from its own jump input, which never sees Space (the game sinks it),
+		-- so the flag was cleared before the humanoid acted on it.
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
 	end
 	lastOutput = output
 end

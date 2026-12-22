@@ -65,6 +65,27 @@ function UiKit.screen(name: string, order: number): ScreenGui
 	return gui
 end
 
+-- Screens with buttons the player clicks (home, loadout, results, vote).
+local menuScreens: { ScreenGui } = {}
+
+-- A screen that frees the mouse while it is enabled. Modal buttons alone do
+-- not: in a match the first-person camera keeps the mouse locked to the centre.
+function UiKit.menuScreen(name: string, order: number): ScreenGui
+	local gui = UiKit.screen(name, order)
+	table.insert(menuScreens, gui)
+	return gui
+end
+
+-- True while any menu screen is showing (Main frees the mouse then).
+function UiKit.menuOpen(): boolean
+	for _, gui in menuScreens do
+		if gui.Enabled then
+			return true
+		end
+	end
+	return false
+end
+
 function UiKit.panel(parent: Instance, name: string, size: UDim2, position: UDim2, anchor: Vector2?): Frame
 	local frame = Instance.new("Frame")
 	frame.Name = name

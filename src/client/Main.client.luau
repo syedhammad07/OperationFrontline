@@ -4,7 +4,10 @@
 -- weapons and movement once per frame before physics runs. Camera, view model
 -- and HUD run on render-step bindings; bullets step after physics.
 
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 if not game:IsLoaded() then
 	game.Loaded:Wait()
@@ -92,6 +95,31 @@ RunService.PreSimulation:Connect(function(dt: number)
 	end
 	WeaponController.update(frame, dt)
 	MovementController.update(frame, WeaponController.handling(), WeaponController.isAiming(), dt)
+end)
+
+-- Menus need a free mouse. In a match Roblox's first-person camera locks it to
+-- the centre every frame (Modal buttons did not undo that), so while a menu is
+-- open in a match the view is held still as a Scriptable camera, which the
+-- camera script leaves alone, and handed back on close. Before deploying, the
+-- home screen runs its own Scriptable camera, so only the mouse is freed then.
+local frozenView: CFrame? = nil
+RunService:BindToRenderStep("OF_MenuCursor", Enum.RenderPriority.Camera.Value + 3, function()
+	local camera = Workspace.CurrentCamera
+	local deployed = Players.LocalPlayer:GetAttribute("InMenu") ~= true
+	if UiKit.menuOpen() then
+		if deployed and camera then
+			frozenView = frozenView or camera.CFrame
+			camera.CameraType = Enum.CameraType.Scriptable
+			camera.CFrame = frozenView :: CFrame
+		end
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = true
+	elseif frozenView then
+		frozenView = nil
+		if camera then
+			camera.CameraType = Enum.CameraType.Custom
+		end
+	end
 end)
 
 RunService:BindToRenderStep("OF_Hud", Enum.RenderPriority.Last.Value, function()

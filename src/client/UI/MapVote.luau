@@ -64,7 +64,7 @@ local function open(choices: unknown, closesAt: unknown)
 end
 
 function MapVote.start()
-	gui = UiKit.screen("MapVote", 31)
+	gui = UiKit.menuScreen("MapVote", 31)
 	gui.Enabled = false
 	panel = UiKit.panel(gui, "Panel", UDim2.fromOffset(420, 220), UDim2.fromScale(0.5, 0.45))
 	local title = UiKit.text(panel, "Title", UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 10), 22)

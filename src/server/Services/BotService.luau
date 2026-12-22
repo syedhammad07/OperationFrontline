@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 
 local Damage = require(ReplicatedStorage.Shared.Combat.Damage)
 local FireControl = require(ReplicatedStorage.Shared.Combat.FireControl)
+local HitCast = require(ReplicatedStorage.Shared.Combat.HitCast)
 local HitZones = require(ReplicatedStorage.Shared.Combat.HitZones)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
@@ -254,14 +255,14 @@ local function rayParams(ignore: { Instance }): RaycastParams
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = ignore
-	params.RespectCanCollide = true
+	params.RespectCanCollide = false -- HitCast: heads and limbs count, decoration does not
 	return params
 end
 
 local function canSee(model: Model, enemy: TargetRegistry.Target): boolean
 	local from = headOf(model)
 	local to = headOf(enemy.model)
-	local result = Workspace:Raycast(from, to - from, rayParams({ model }))
+	local result = HitCast.cast(Workspace, from, to - from, rayParams({ model }))
 	return result ~= nil and result.Instance:IsDescendantOf(enemy.model)
 end
 
@@ -318,7 +319,7 @@ local function shoot(bot: Bot, model: Model, enemy: TargetRegistry.Target)
 			then centre
 			else scatter(centre, weapon.pelletSpreadDegrees or 0)
 		table.insert(directions, direction)
-		local result = Workspace:Raycast(origin, direction * weapon.maxRange, params)
+		local result = HitCast.cast(Workspace, origin, direction * weapon.maxRange, params)
 		local victim = if result then TargetRegistry.forPart(result.Instance) else nil
 		if result and victim then
 			local zone = HitZones.forPartName(result.Instance.Name)

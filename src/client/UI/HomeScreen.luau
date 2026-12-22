@@ -450,7 +450,7 @@ function HomeScreen.blocksInput(): boolean
 end
 
 function HomeScreen.start()
-	gui = UiKit.screen("Home", 40)
+	gui = UiKit.menuScreen("Home", 40)
 	gui.IgnoreGuiInset = true
 	buildBackdrop()
 	buildLeft()

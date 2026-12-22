@@ -118,7 +118,7 @@ local function show(results: unknown)
 end
 
 function Results.start()
-	gui = UiKit.screen("Results", 30)
+	gui = UiKit.menuScreen("Results", 30)
 	gui.Enabled = false
 	local panel = UiKit.panel(gui, "Panel", UDim2.fromOffset(560, 440), UDim2.fromScale(0.5, 0.45))
 	body = UiKit.text(panel, "Body", UDim2.new(1, -32, 1, -32), UDim2.fromOffset(16, 16), 18)
