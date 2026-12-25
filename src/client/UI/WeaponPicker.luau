@@ -1,14 +1,13 @@
 --!strict
--- Temporary loadout picker until the M6 loadout screen: opens on death and
--- with B. Three columns:
---   * every gun by slot in a scrolling list; a gun not yet unlocked shows the
---     level it unlocks at and its Merit price, and clicking it asks the server
---     to unlock it early (docs/M5_DESIGN.md); an unlocked gun is chosen with
---     ChooseWeapon for the next spawn (LoadoutPrimary / LoadoutSecondary);
---   * attachments for the gun being edited: one button per slot cycles
---     through what fits and is unlocked at that gun's weapon level, and sends
---     ChooseAttachments; the weapon level and a stat comparison are shown;
---   * cosmetics, challenges and crates (CareerPanel).
+-- The loadout screen: opens on death, with B, and from the home screen. The
+-- gun being looked at turns in the middle, its real numbers are on the right,
+-- and the left column changes with the job in hand:
+--   * Guns: every gun by category (WeaponCards). Looking is free; "Equip"
+--     sends ChooseWeapon for the next spawn, and a locked gun can be unlocked
+--     early with Merits (docs/M5_DESIGN.md);
+--   * Attachments: try parts on the gun and compare before "Fit these" sends
+--     ChooseAttachments (AttachmentBench);
+--   * Skins and crates: cosmetics, challenges and crates (CareerPanel).
 -- The server checks every choice again; this screen only reads and asks.
 
 local Players = game:GetService("Players")
@@ -16,188 +15,306 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local AttachmentBench = require(script.Parent.AttachmentBench)
 local Attachments = require(ReplicatedStorage.Shared.Weapons.Attachments)
 local Career = require(ReplicatedStorage.Shared.Progression.Career)
 local CareerPanel = require(script.Parent.CareerPanel)
+local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
+local GunPreview = require(script.Parent.GunPreview)
 local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
 local ProfileClient = require(script.Parent.Parent.Progression.ProfileClient)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local StatPanel = require(script.Parent.StatPanel)
 local UiKit = require(script.Parent.UiKit)
 local Unlocks = require(ReplicatedStorage.Shared.Progression.Unlocks)
+local WeaponCards = require(script.Parent.WeaponCards)
 local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
+local WeaponStats = require(ReplicatedStorage.Shared.Weapons.WeaponStats)
 
 local WeaponPicker = {}
 
-local LIST_WIDTH = 300
-local ROW_HEIGHT = 32
-local COLUMN_WIDTH = 232
-local SLOT_ROW = 32
-local PANEL_SIZE = Vector2.new(830, 580)
+type Mode = "Guns" | "Attachments" | "Skins"
+
+local MODES: { { id: Mode, text: string, width: number } } = {
+	{ id = "Guns", text = "Guns", width = 74 },
+	{ id = "Attachments", text = "Attachments", width = 122 },
+	{ id = "Skins", text = "Skins and crates", width = 144 },
+}
+local LARGEST = Vector2.new(1360, 760)
 local PANEL_TOP = 76 -- just under the score bar
 local COUNTDOWN_CLEARANCE = 110 -- the respawn countdown and save banner below
-local SMALL_SCREEN = 560 -- shorter than this, the panel takes the whole height and scrolls
+local SMALL_SCREEN = 560 -- shorter than this, the panel takes the whole height
 local SMALL_MARGIN = 6
-local LEAST_SCALE = 0.7 -- below this the text is too small to read
-
-type Row = { button: TextButton, id: string, slot: string, name: string }
+local WORDS_HEIGHT = 72 -- the gun's name and the two lines under it
+local MESSAGE_HEIGHT = 24
+local SMALL_SCALE = 0.84 -- text stays readable; the columns scroll instead
+local HEADER = 50
+local GAP = 16
+local ACTION_HEIGHT = 42
 
 local player = Players.LocalPlayer
 local gui: ScreenGui
-local rows: { Row } = {}
-local editing: "Primary" | "Secondary" = "Primary"
-local slotButtons: { [string]: TextButton } = {}
-local tabButton: TextButton
-local levelLine: TextLabel
-local statLine: TextLabel
+local panel: Frame
+local columns: { [string]: Frame } = {} -- the left column of each mode
+local middle: Frame
+local slotsFrame: Frame
+local actions: { [string]: Frame } = {}
+local preview: GunPreview.Live
+local modeButtons: { [string]: TextButton } = {}
 local headerLine: TextLabel
+local nameLabel: TextLabel
+local classLabel: TextLabel
+local summaryLabel: TextLabel
+local statusLabel: TextLabel
+local equipButton: TextButton
+local fitButton: TextButton
+local undoButton: TextButton
+local compareButton: TextButton
+local slotHeight: (width: number) -> number
+local chooseRemote: RemoteEvent
 local attachmentRemote: RemoteEvent
 local unlockRemote: RemoteEvent
 
-local function editingId(): string?
-	local id = player:GetAttribute(`Loadout{editing}`)
+local mode: Mode = "Guns"
+local viewing = "WardenM5"
+local draft: { string } = {} -- attachments being tried on the gun in view
+local tryingSkin: string? = nil -- a skin on show that may not be owned
+local comparing = false -- showing what is fitted now instead of the draft
+local drawn = "" -- what the preview shows, so it is only rebuilt on a change
+
+local function equippedIn(slot: string): string?
+	local id = player:GetAttribute(`Loadout{slot}`)
 	return if typeof(id) == "string" and Registry.get(id) then id else nil
 end
 
-local function chosenAttachments(id: string): { string }
+local function savedAttachments(id: string): { string }
 	local text = player:GetAttribute(`AttChosen_{id}`)
 	return if typeof(text) == "string" then Attachments.decode(text) else {}
 end
 
-local function inSlot(ids: { string }, slot: string): string?
-	for _, attachmentId in ids do
-		local attachment = Attachments.get(attachmentId)
-		if attachment and attachment.slot == slot then
-			return attachmentId
+local function sameSet(a: { string }, b: { string }): boolean
+	if #a ~= #b then
+		return false
+	end
+	for _, id in a do
+		if not table.find(b, id) then
+			return false
 		end
 	end
-	return nil
+	return true
 end
 
-local function thousands(value: number): string
-	local text = tostring(math.floor(value))
-	local out = string.reverse((string.gsub(string.reverse(text), "(%d%d%d)", "%1,")))
-	return (string.gsub(out, "^,", ""))
+local function unlockedPart(attachment: string): boolean
+	return #ProfileClient.allowedAttachments(viewing, { attachment }) == 1
 end
 
-local function describe(base: WeaponConfig.Config, fitted: WeaponConfig.Config): string
-	local function pair(label: string, before: number, after: number, format: string): string
-		if math.abs(before - after) < 1e-6 then
-			return `{label} {string.format(format, before)}`
-		end
-		return `{label} {string.format(format, before)}→<b>{string.format(format, after)}</b>`
+local function skinColors(skinId: string): GunPreview.Colors?
+	local skin = Catalog.get("Skin", skinId)
+	return if skin then skin.colors :: any else nil
+end
+
+local function stateOf(id: string): WeaponCards.State
+	local config = Registry.get(id)
+	if config and equippedIn(config.slot) == id then
+		return "Equipped"
 	end
-	return table.concat({
-		pair("Damage", base.damage.maxDamage, fitted.damage.maxDamage, "%.0f"),
-		pair("ADS", base.adsSeconds, fitted.adsSeconds, "%.2fs"),
-		pair("Speed", base.moveSpeedMultiplier, fitted.moveSpeedMultiplier, "%.2f"),
-		pair("Recoil", base.recoil.verticalDegrees, fitted.recoil.verticalDegrees, "%.2f°"),
-		pair("Range", base.damage.falloffStart, fitted.damage.falloffStart, "%.0f"),
-		pair("Mag", base.magazineSize, fitted.magazineSize, "%d"),
-	}, "  ·  ")
+	return if ProfileClient.canUseWeapon(id) then "Owned" else "Locked"
 end
 
--- Attachment ids for one slot of this gun that its weapon level has unlocked.
-local function unlockedOptions(
-	id: string,
-	base: WeaponConfig.Config,
-	slot: Attachments.Slot
-): ({ string }, number)
-	local all = {}
-	for _, attachment in Attachments.allowedFor(base)[slot] or {} do
-		table.insert(all, attachment.id)
-	end
-	local open = ProfileClient.allowedAttachments(id, all)
-	return open, #all - #open
+local function status(text: string)
+	statusLabel.Text = UiKit.escape(text)
 end
 
-local function refreshAttachments()
-	local id = editingId()
-	local base = id and Registry.get(id)
-	tabButton.Text = `Editing: {if base then base.displayName else "—"}  (switch)`
-	if not id or not base then
-		return
-	end
+local function refreshHeader()
 	local profile = ProfileClient.get()
-	local xp = Career.weaponXp(profile, id)
-	local level, into, needed = Unlocks.weaponLevelFor(xp)
-	levelLine.Text = if needed > 0
-		then `Weapon level <b>{level}</b>  ·  {into}/{needed} XP  ·  {Profile.weapon(profile, id).kills} kills`
-		else `Weapon level <b>{level}</b> (max)  ·  {Profile.weapon(profile, id).kills} kills`
-	local ids = chosenAttachments(id)
-	for _, slot in Attachments.SLOTS do
-		local button = slotButtons[slot]
-		local current = inSlot(ids, slot)
-		local attachment = current and Attachments.get(current)
-		local open, locked = unlockedOptions(id, base, slot)
-		local lockedNote = if locked > 0 then `  <font color="#a0a09b">+{locked} locked</font>` else ""
-		local name = if attachment then attachment.displayName elseif #open > 0 then "None" else "—"
-		button.Text = `{slot}: {name}{lockedNote}`
-		button.TextColor3 = if attachment then UiKit.ACCENT elseif #open > 0 then UiKit.TEXT else UiKit.MUTED
-	end
-	local fitted = Attachments.build(base, ids)
-	statLine.Text = if fitted then describe(base, fitted) else ""
-end
-
--- Moves one slot to its next unlocked option that fits with the others.
-local function cycle(slot: Attachments.Slot)
-	local id = editingId()
-	local base = id and Registry.get(id)
-	if not id or not base then
-		return
-	end
-	local ids = chosenAttachments(id)
-	local current = inSlot(ids, slot)
-	local others: { string } = {}
-	for _, attachmentId in ids do
-		if attachmentId ~= current then
-			table.insert(others, attachmentId)
-		end
-	end
-	local options: { string } = { "" } -- "" is the empty slot
-	for _, attachmentId in (unlockedOptions(id, base, slot)) do
-		table.insert(options, attachmentId)
-	end
-	local start = table.find(options, current or "") or 1
-	for step = 1, #options do
-		local option = options[(start - 1 + step) % #options + 1]
-		local candidate = table.clone(others)
-		if option ~= "" then
-			table.insert(candidate, option)
-		end
-		if Attachments.build(base, candidate) then
-			attachmentRemote:FireServer(id, candidate)
-			return
-		end
-	end
-	CareerPanel.status("No other option fits with what's fitted")
-end
-
-local function refreshRows()
-	local profile = ProfileClient.get()
-	for _, row in rows do
-		local chosen = player:GetAttribute(`Loadout{row.slot}`) == row.id
-		if ProfileClient.canUseWeapon(row.id) then
-			row.button.Text = (if chosen then "✓ " else "") .. row.name
-			row.button.TextColor3 = if chosen then UiKit.ACCENT else UiKit.TEXT
-		else
-			local level = Unlocks.levelFor(row.id) or 0
-			local price = Unlocks.meritPrice(row.id) or 0
-			local affordable = profile.merits >= price
-			row.button.Text =
-				`🔒 {row.name}  <font color="#a0a09b">Lv {level} · {thousands(price)} Merits</font>`
-			row.button.TextColor3 = if affordable then UiKit.TEXT else UiKit.MUTED
-		end
-	end
-	local level = Career.level(profile)
 	headerLine.Text =
-		`Level <b>{level}</b>  ·  <b>{thousands(profile.merits)}</b> Merits  ·  {profile.crates} crates`
+		`Level <b>{Career.level(profile)}</b>     <b>{UiKit.thousands(profile.merits)}</b> Merits`
+	for id, button in modeButtons do
+		UiKit.setTab(button, id == mode)
+	end
+end
+
+local function refreshTitle(config: WeaponConfig.Config)
+	nameLabel.Text = UiKit.escape(config.displayName)
+	local profile = ProfileClient.get()
+	local level, into, needed = Unlocks.weaponLevelFor(Career.weaponXp(profile, config.id))
+	local kills = Profile.weapon(profile, config.id).kills
+	local progress = if needed > 0
+		then `Weapon level {level} ({into} of {needed} XP to the next), {UiKit.thousands(kills)} kills`
+		else `Weapon level {level}, the highest, {UiKit.thousands(kills)} kills`
+	classLabel.Text = `{WeaponStats.className(config.class)}, {WeaponStats.fireModes(config)}`
+	summaryLabel.Text = if mode == "Guns" then WeaponStats.summary(config.id) else progress
+end
+
+local function refreshPreview()
+	local ids = if comparing or mode ~= "Attachments" then savedAttachments(viewing) else draft
+	local skin = (if mode == "Skins" then tryingSkin else nil)
+		or ProfileClient.get().equipped.skins[viewing]
+		or ""
+	local key = `{viewing}|{Attachments.encode(ids)}|{skin}`
+	if key ~= drawn then
+		drawn = key
+		preview.show(viewing, ids, skinColors(skin))
+	end
+	preview.focus(if mode == "Attachments" then AttachmentBench.slot() else nil)
+end
+
+local function refreshStats(config: WeaponConfig.Config)
+	local saved = savedAttachments(viewing)
+	local fittedNow = Attachments.build(config, saved) or config
+	if mode == "Attachments" then
+		local tried = Attachments.build(config, draft) or config
+		if comparing then
+			StatPanel.show(fittedNow, nil, "As fitted now.")
+		elseif sameSet(draft, saved) then
+			StatPanel.show(
+				tried,
+				config,
+				if #saved > 0 then "Compared with the bare gun." else "With nothing fitted."
+			)
+		else
+			StatPanel.show(tried, fittedNow, "With your changes, compared with what is fitted now.")
+		end
+		return
+	end
+	local equippedId = equippedIn(config.slot)
+	local equipped = if equippedId then Registry.get(equippedId) else nil
+	if equipped and equippedId and equippedId ~= viewing then
+		local built = Attachments.build(equipped, savedAttachments(equippedId)) or equipped
+		StatPanel.show(fittedNow, built, `Compared with your {equipped.displayName}. Longer bars are better.`)
+	else
+		StatPanel.show(fittedNow, nil, "Longer bars are better.")
+	end
+end
+
+local function refreshActions(config: WeaponConfig.Config)
+	local state = stateOf(viewing)
+	if state == "Equipped" then
+		equipButton.Text = "Equipped"
+		UiKit.setPrimary(equipButton, false)
+	elseif state == "Owned" then
+		equipButton.Text = if config.slot == "Primary" then "Equip" else "Equip as sidearm"
+		UiKit.setPrimary(equipButton, true)
+	else
+		local price = Unlocks.meritPrice(viewing) or 0
+		local affordable = ProfileClient.get().merits >= price
+		equipButton.Text = if affordable
+			then `Unlock now for {UiKit.thousands(price)} Merits`
+			else `Level {Unlocks.levelFor(viewing) or 0}, or {UiKit.thousands(price)} Merits`
+		UiKit.setPrimary(equipButton, affordable)
+	end
+	local changed = not sameSet(draft, savedAttachments(viewing))
+	local needs = 0
+	for _, id in draft do
+		local attachment = Attachments.get(id)
+		if attachment and not unlockedPart(id) then
+			needs = math.max(needs, attachment.unlockLevel)
+		end
+	end
+	fitButton.Text = if needs > 0
+		then `Needs weapon level {needs}`
+		elseif changed then "Fit these"
+		else "Fitted"
+	UiKit.setPrimary(fitButton, changed and needs == 0)
+	undoButton.TextColor3 = if changed then UiKit.TEXT else UiKit.MUTED
+	compareButton.TextColor3 = if changed then UiKit.TEXT else UiKit.MUTED
+	compareButton.Text = if comparing then "Show changes" else "Show fitted"
 end
 
 local function refresh()
-	refreshRows()
-	refreshAttachments()
-	CareerPanel.refresh()
+	if not gui.Enabled then
+		return
+	end
+	local config = Registry.get(viewing)
+	if not config then
+		return
+	end
+	refreshHeader()
+	refreshTitle(config)
+	refreshActions(config)
+	refreshPreview()
+	refreshStats(config)
+	if mode == "Guns" then
+		WeaponCards.refresh(viewing, stateOf)
+	elseif mode == "Attachments" then
+		AttachmentBench.refresh({
+			id = viewing,
+			draft = draft,
+			saved = savedAttachments(viewing),
+			unlocked = unlockedPart,
+		})
+	else
+		CareerPanel.refresh()
+	end
+end
+
+local function layout()
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local view = camera.ViewportSize
+	local small = view.Y < SMALL_SCREEN
+	local scale = if small then SMALL_SCALE else 1
+	local top = if small then SMALL_MARGIN else PANEL_TOP
+	local room = view.Y - top - (if small then SMALL_MARGIN else COUNTDOWN_CLEARANCE)
+	local width = math.min(LARGEST.X, (view.X - 2 * SMALL_MARGIN) / scale)
+	local height = math.min(LARGEST.Y, room / scale)
+	local fit = panel:FindFirstChildOfClass("UIScale")
+	if fit then
+		fit.Scale = scale
+	end
+	panel.Size = UDim2.fromOffset(width, height)
+	panel.Position = UDim2.new(0.5, 0, 0, top + (room - height * scale) / 2)
+	local narrow = width < 1000
+	local left, right = if narrow then 244 else 286, if narrow then 214 else 270
+	local bodyTop, bodyHeight = HEADER + 8, height - HEADER - 8 - GAP
+	for _, column in columns do
+		column.Position = UDim2.fromOffset(GAP, bodyTop)
+		column.Size = UDim2.fromOffset(left, bodyHeight)
+	end
+	local stats = panel:FindFirstChild("Stats") :: Frame
+	stats.Position = UDim2.fromOffset(width - GAP - right, bodyTop)
+	stats.Size = UDim2.fromOffset(right, bodyHeight)
+	local across = width - left - right - 4 * GAP
+	middle.Position = UDim2.fromOffset(left + 2 * GAP, bodyTop)
+	middle.Size = UDim2.fromOffset(across, bodyHeight)
+	local slots = if mode == "Attachments" then slotHeight(across) + 8 else 0
+	slotsFrame.Visible = slots > 0
+	slotsFrame.Size = UDim2.fromOffset(across, slots)
+	slotsFrame.Position = UDim2.new(0, 0, 1, -ACTION_HEIGHT - slots)
+	local below = if mode == "Skins" then 0 else ACTION_HEIGHT + slots
+	local message = if mode == "Skins" then 0 else MESSAGE_HEIGHT
+	preview.frame.Position = UDim2.fromOffset(0, WORDS_HEIGHT)
+	preview.frame.Size = UDim2.new(1, 0, 1, -below - WORDS_HEIGHT - message)
+	statusLabel.Position = UDim2.new(0, 0, 1, -below - MESSAGE_HEIGHT)
+end
+
+local function setMode(wanted: Mode)
+	mode = wanted
+	comparing = false
+	tryingSkin = nil
+	CareerPanel.stopTrying()
+	status("")
+	for id, column in columns do
+		column.Visible = id == mode
+	end
+	for id, bar in actions do
+		bar.Visible = id == mode
+	end
+	layout()
+	refresh()
+end
+
+local function look(id: string)
+	if id ~= viewing then
+		status("")
+	end
+	viewing = id
+	draft = savedAttachments(id)
+	comparing = false
+	refresh()
 end
 
 local toggleListeners: { (open: boolean) -> () } = {}
@@ -205,8 +322,18 @@ local toggleListeners: { (open: boolean) -> () } = {}
 local function setOpen(open: boolean)
 	local changed = gui.Enabled ~= open
 	gui.Enabled = open
-	if open then
-		refresh()
+	if changed and open then
+		viewing = equippedIn("Primary") or viewing
+		draft = savedAttachments(viewing)
+		drawn = ""
+		preview.start()
+		setMode("Guns")
+		WeaponCards.draw()
+	elseif changed then
+		GunPreview.clearQueue()
+		preview.stop()
+		WeaponCards.clear()
+		AttachmentBench.clear()
 	end
 	if changed then
 		for _, listener in toggleListeners do
@@ -220,206 +347,255 @@ function WeaponPicker.setOpen(open: boolean)
 	setOpen(open)
 end
 
+function WeaponPicker.isOpen(): boolean
+	return gui.Enabled
+end
+
 -- Called with true/false whenever the picker opens or closes.
 function WeaponPicker.onToggle(listener: (open: boolean) -> ())
 	table.insert(toggleListeners, listener)
 end
 
-local function onRowClicked(row: Row, chooseRemote: RemoteEvent)
-	if ProfileClient.canUseWeapon(row.id) then
-		chooseRemote:FireServer(row.slot, row.id)
-	else
-		unlockRemote:FireServer(row.id)
+local function onEquip()
+	local config = Registry.get(viewing)
+	if not config then
+		return
+	end
+	local state = stateOf(viewing)
+	if state == "Owned" then
+		chooseRemote:FireServer(config.slot, viewing)
+		status(`{config.displayName} equipped. You'll have it from your next spawn.`)
+	elseif state == "Locked" then
+		local price = Unlocks.meritPrice(viewing) or 0
+		local short = price - ProfileClient.get().merits
+		if short > 0 then
+			status(`{UiKit.thousands(short)} more Merits needed. Matches and level-ups earn them.`)
+		else
+			unlockRemote:FireServer(viewing)
+		end
 	end
 end
 
--- Fits the panel to the screen's width, leaving room below for the respawn
--- countdown (MatchHud). What does not fit in the height scrolls: shrinking it
--- all to fit made the text about 6 pixels tall on a phone (B-26).
-local function fitToScreen(panel: Frame)
-	local scale = Instance.new("UIScale")
-	scale.Parent = panel
-	local function update()
-		local camera = Workspace.CurrentCamera
-		if not camera then
+local function onFit()
+	if sameSet(draft, savedAttachments(viewing)) then
+		return
+	end
+	for _, id in draft do
+		if not unlockedPart(id) then
+			status("Kills with this gun raise its weapon level and unlock more parts.")
 			return
 		end
-		local view = camera.ViewportSize
-		local small = view.Y < SMALL_SCREEN
-		local top = if small then SMALL_MARGIN else PANEL_TOP
-		local room = view.Y - top - (if small then SMALL_MARGIN else COUNTDOWN_CLEARANCE)
-		local wide = math.min(1, (view.X - 32) / PANEL_SIZE.X)
-		-- As large as the width allows, but no taller than needed to show it all.
-		scale.Scale = math.clamp(math.min(wide, math.max(room / PANEL_SIZE.Y, LEAST_SCALE)), 0.4, 1)
-		panel.Position = UDim2.new(0.5, 0, 0, top)
-		panel.Size = UDim2.fromOffset(PANEL_SIZE.X, math.min(PANEL_SIZE.Y, room / scale.Scale))
 	end
-	update()
-	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(update)
-	if Workspace.CurrentCamera then
-		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(update)
-	end
+	attachmentRemote:FireServer(viewing, draft)
+	status("Fitted. You'll have it from your next spawn.")
 end
 
-local function heading(parent: Instance, text: string, order: number)
-	local label = UiKit.text(parent, `Heading{order}`, UDim2.new(1, -8, 0, 22), UDim2.new(), 14)
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Text = `<b>{text}</b>`
-	label.LayoutOrder = order
-end
-
-local function buildList(panel: Instance)
-	local list = Instance.new("ScrollingFrame")
-	list.Name = "Weapons"
-	list.Size = UDim2.fromOffset(LIST_WIDTH, 440)
-	list.Position = UDim2.fromOffset(16, 64)
-	list.BackgroundTransparency = 1
-	list.BorderSizePixel = 0
-	list.ScrollBarThickness = 6
-	list.CanvasSize = UDim2.new()
-	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	list.Parent = panel
-	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 4)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = list
-	local chooseRemote = Remotes.event("ChooseWeapon")
-	heading(list, "PRIMARY", 0)
-	heading(list, "SECONDARY", 1000)
-	for _, config in Registry.all() do
-		local slot = config.slot
-		local unlockLevel = Unlocks.levelFor(config.id) or 0
-		local row: Row = { button = nil :: any, id = config.id, slot = slot, name = config.displayName }
-		local button = UiKit.button(list, config.id, UDim2.new(1, -10, 0, ROW_HEIGHT), UDim2.new(), function()
-			onRowClicked(row, chooseRemote)
-		end)
-		button.RichText = true
-		button.TextSize = 15
-		button.TextXAlignment = Enum.TextXAlignment.Left
-		local padding = Instance.new("UIPadding")
-		padding.PaddingLeft = UDim.new(0, 10)
-		padding.Parent = button
-		-- Ordered by slot, then by the level each gun unlocks at.
-		button.LayoutOrder = (if slot == "Primary" then 0 else 1000) + 1 + unlockLevel
-		row.button = button
-		table.insert(rows, row)
+-- Tries a part on (nil takes the slot's part off), if the rest allows it.
+local function onPick(id: string?)
+	local config = Registry.get(viewing)
+	if not config then
+		return
 	end
+	local slot = AttachmentBench.slot()
+	local wanted = if id and table.find(draft, id) then nil else id -- a second click takes it off
+	local candidate = AttachmentBench.swapped(draft, slot, wanted)
+	local built, problem = Attachments.build(config, candidate)
+	comparing = false
+	if built then
+		draft = candidate
+		status("")
+	else
+		status(`Can't do that: {problem or "those parts don't go together"}.`)
+	end
+	refresh()
 end
 
-local function buildAttachments(panel: Instance)
-	local x = 16 + LIST_WIDTH + 16
-	local title =
-		UiKit.text(panel, "AttachmentsTitle", UDim2.fromOffset(COLUMN_WIDTH, 24), UDim2.fromOffset(x, 40), 16)
-	title.Text = "<b>ATTACHMENTS</b>"
-	tabButton = UiKit.button(
+local function column(id: string): Frame
+	local frame = Instance.new("Frame")
+	frame.Name = id
+	frame.BackgroundTransparency = 1
+	frame.Visible = false
+	frame.Parent = panel
+	return frame
+end
+
+local function actionBar(id: string): Frame
+	local bar = Instance.new("Frame")
+	bar.Name = `{id}Actions`
+	bar.BackgroundTransparency = 1
+	bar.Size = UDim2.new(1, 0, 0, ACTION_HEIGHT)
+	bar.Position = UDim2.new(0, 0, 1, -ACTION_HEIGHT)
+	bar.Visible = false
+	bar.Parent = middle
+	local row = Instance.new("UIListLayout")
+	row.FillDirection = Enum.FillDirection.Horizontal
+	row.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	row.Padding = UDim.new(0, 8)
+	row.SortOrder = Enum.SortOrder.LayoutOrder
+	row.Parent = bar
+	actions[id] = bar
+	return bar
+end
+
+local function action(bar: Frame, id: string, share: number, order: number, onClick: () -> ()): TextButton
+	local button = UiKit.button(bar, id, UDim2.new(share, -6, 1, 0), UDim2.new(), onClick)
+	button.LayoutOrder = order
+	button.Font = UiKit.FONT_BOLD
+	button.TextSize = 16
+	return button
+end
+
+local function buildHeader()
+	local title = UiKit.text(
 		panel,
-		"EditTab",
-		UDim2.fromOffset(COLUMN_WIDTH, 30),
-		UDim2.fromOffset(x, 66),
-		function()
-			editing = if editing == "Primary" then "Secondary" else "Primary"
-			refreshAttachments()
-			CareerPanel.refresh()
-		end
+		"Title",
+		UDim2.fromOffset(110, 34),
+		UDim2.fromOffset(GAP, 8),
+		28,
+		Enum.TextXAlignment.Left
 	)
-	tabButton.TextSize = 14
-	levelLine =
-		UiKit.text(panel, "WeaponLevel", UDim2.fromOffset(COLUMN_WIDTH, 20), UDim2.fromOffset(x, 100), 14)
-	for index, slot in Attachments.SLOTS do
+	title.Font = UiKit.FONT_DISPLAY
+	title.Text = "Loadout"
+	local x = GAP + 118
+	for _, item in MODES do
 		local button = UiKit.button(
 			panel,
-			`Slot{slot}`,
-			UDim2.fromOffset(COLUMN_WIDTH, 28),
-			UDim2.fromOffset(x, 92 + index * SLOT_ROW),
+			`Mode{item.id}`,
+			UDim2.fromOffset(item.width, 34),
+			UDim2.fromOffset(x, 9),
 			function()
-				cycle(slot)
+				setMode(item.id)
 			end
 		)
-		button.RichText = true
-		button.TextSize = 14
-		slotButtons[slot] = button
+		button.Text = item.text
+		modeButtons[item.id] = button
+		x += item.width + 6
 	end
-	local note = UiKit.text(
+	local back = UiKit.button(
 		panel,
-		"AttachmentNote",
-		UDim2.fromOffset(COLUMN_WIDTH, 44),
-		UDim2.fromOffset(x, 92 + (#Attachments.SLOTS + 1) * SLOT_ROW),
-		13
+		"Close",
+		UDim2.fromOffset(86, 34),
+		UDim2.new(1, -86 - GAP, 0, 9),
+		function()
+			setOpen(false)
+		end
 	)
-	note.TextWrapped = true
-	note.Text =
-		`<font color="#a0a09b">Up to {Attachments.MAX_GAMEPLAY} fitted. Kills with this gun raise its weapon level and unlock more.</font>`
+	back.Text = "Back"
+	headerLine = UiKit.text(
+		panel,
+		"Header",
+		UDim2.fromOffset(240, 34),
+		UDim2.new(1, -86 - GAP * 2 - 240, 0, 9),
+		15,
+		Enum.TextXAlignment.Right
+	)
 end
 
-function WeaponPicker.start()
-	gui = UiKit.menuScreen("WeaponPicker", 25)
-	gui.Enabled = false
-	local panel = UiKit.panel(
-		gui,
-		"Panel",
-		UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y),
-		UDim2.new(0.5, 0, 0, PANEL_TOP),
-		Vector2.new(0.5, 0)
-	)
-	fitToScreen(panel)
+local function buildMiddle()
+	middle = Instance.new("Frame")
+	middle.Name = "Middle"
+	middle.BackgroundTransparency = 1
+	middle.Parent = panel
+	preview = GunPreview.live(middle, "Preview", UDim2.fromScale(1, 1), UDim2.new())
+	local function line(name: string, y: number, height: number, size: number): TextLabel
+		local label = UiKit.text(
+			middle,
+			name,
+			UDim2.new(1, 0, 0, height),
+			UDim2.fromOffset(0, y),
+			size,
+			Enum.TextXAlignment.Left
+		)
+		label.TextTruncate = Enum.TextTruncate.AtEnd
+		return label
+	end
+	nameLabel = line("GunName", -4, 38, 36)
+	nameLabel.Font = UiKit.FONT_DISPLAY
+	classLabel = line("Class", 34, 18, 14)
+	classLabel.TextColor3 = UiKit.MUTED
+	summaryLabel = line("Summary", 52, 18, 14)
+	statusLabel = line("Status", 0, 22, 14)
+	statusLabel.TextXAlignment = Enum.TextXAlignment.Center
+	UiKit.accented(statusLabel, "TextColor3")
+	slotsFrame = Instance.new("Frame")
+	slotsFrame.Name = "Slots"
+	slotsFrame.BackgroundTransparency = 1
+	slotsFrame.Parent = middle
+	slotHeight = AttachmentBench.buildSlots(slotsFrame)
+	local guns = actionBar("Guns")
+	equipButton = action(guns, "Equip", 0.62, 1, onEquip)
+	action(guns, "Customise", 0.38, 2, function()
+		setMode("Attachments")
+	end).Text = "Attachments"
+	local bench = actionBar("Attachments")
+	fitButton = action(bench, "Fit", 0.44, 1, onFit)
+	compareButton = action(bench, "Compare", 0.3, 2, function()
+		if not sameSet(draft, savedAttachments(viewing)) then
+			comparing = not comparing
+			refresh()
+		end
+	end)
+	undoButton = action(bench, "Undo", 0.26, 3, function()
+		draft = savedAttachments(viewing)
+		comparing = false
+		status("")
+		refresh()
+	end)
+	undoButton.Text = "Undo"
+end
+
+local function buildColumns()
+	columns.Guns = column("Guns")
+	WeaponCards.build(columns.Guns, look)
+	columns.Attachments = column("Attachments")
+	AttachmentBench.build(columns.Attachments, onPick, function()
+		status("")
+		refresh()
+	end)
+	columns.Skins = column("Skins")
 	local page = Instance.new("ScrollingFrame")
 	page.Name = "Page"
 	page.BackgroundTransparency = 1
 	page.BorderSizePixel = 0
-	page.Position = UDim2.fromOffset(0, 40)
-	page.Size = UDim2.new(1, 0, 1, -40)
-	page.CanvasSize = UDim2.fromOffset(0, PANEL_SIZE.Y - 40)
-	page.ScrollBarThickness = 6
+	page.Size = UDim2.fromScale(1, 1)
+	page.ScrollBarThickness = 5
 	page.ScrollingDirection = Enum.ScrollingDirection.Y
-	page.Parent = panel
-	local content = Instance.new("Frame") -- keeps the panel's own coordinates
+	page.Parent = columns.Skins
+	local content = Instance.new("Frame")
 	content.Name = "Content"
 	content.BackgroundTransparency = 1
-	content.Position = UDim2.fromOffset(0, -40)
-	content.Size = UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y)
 	content.Parent = page
-	local close = UiKit.button(panel, "Close", UDim2.fromOffset(110, 30), UDim2.new(1, -122, 0, 6), function()
-		setOpen(false)
+	local tall = CareerPanel.build(content, UDim2.new(), function(): string?
+		return viewing
+	end, function(skinId: string)
+		tryingSkin = skinId
+		refreshPreview()
 	end)
-	close.Text = "◀ BACK"
-	local title = UiKit.text(panel, "Title", UDim2.fromOffset(400, 28), UDim2.fromOffset(16, 8), 20)
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = '<b>LOADOUT</b>  <font color="#a0a09b">(from your next spawn)</font>'
-	headerLine = UiKit.text(panel, "Header", UDim2.fromOffset(330, 28), UDim2.new(1, -464, 0, 8), 16)
-	headerLine.TextXAlignment = Enum.TextXAlignment.Right
-	local listTitle =
-		UiKit.text(content, "ListTitle", UDim2.fromOffset(LIST_WIDTH, 22), UDim2.fromOffset(16, 40), 14)
-	listTitle.TextXAlignment = Enum.TextXAlignment.Left
-	listTitle.Text = '<font color="#a0a09b">A new gun every level, or early with Merits.</font>'
-	attachmentRemote = Remotes.event("ChooseAttachments")
-	unlockRemote = Remotes.event("UnlockWeapon")
-	buildList(content)
-	buildAttachments(content)
-	CareerPanel.build(content, UDim2.fromOffset(16 + LIST_WIDTH + 16 + COLUMN_WIDTH + 16, 40), editingId)
-	statLine = UiKit.text(content, "Stats", UDim2.new(1, -32, 0, 36), UDim2.new(0, 16, 1, -46), 15)
-	statLine.TextWrapped = true
+	content.Size = UDim2.new(1, 0, 0, tall)
+	page.CanvasSize = UDim2.fromOffset(0, tall)
+end
+
+local function connect()
 	unlockRemote.OnClientEvent:Connect(function(weaponId: unknown, ok: unknown, message: unknown)
 		local config = if typeof(weaponId) == "string" then Registry.get(weaponId) else nil
-		local name = if config then config.displayName else "that gun"
-		CareerPanel.status(
+		local name = if config then config.displayName else "That gun"
+		status(
 			if ok == true
-				then `Unlocked {UiKit.escape(name)}`
-				else UiKit.escape(if typeof(message) == "string" then message else "couldn't unlock")
+				then `{name} unlocked. Equip it to use it.`
+				else (if typeof(message) == "string" then message else "Couldn't unlock it. Try again.")
 		)
 	end)
-	ProfileClient.onChanged(function()
-		if gui.Enabled then
-			refreshRows()
-			refreshAttachments()
-		end
-	end)
+	ProfileClient.onChanged(refresh)
 	player.AttributeChanged:Connect(function(name: string)
-		if string.sub(name, 1, 10) == "AttChosen_" then
-			refreshAttachments()
+		if name == `AttChosen_{viewing}` then
+			comparing = false
+			draft = savedAttachments(viewing)
+			refresh()
+		elseif name == "LoadoutPrimary" or name == "LoadoutSecondary" then
+			refresh()
 		end
 	end)
-	player:GetAttributeChangedSignal("LoadoutPrimary"):Connect(refresh)
-	player:GetAttributeChangedSignal("LoadoutSecondary"):Connect(refresh)
+	UiKit.onTheme(refresh)
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if not processed and input.KeyCode == Enum.KeyCode.B then
 			setOpen(not gui.Enabled)
@@ -429,6 +605,35 @@ function WeaponPicker.start()
 	player.CharacterAdded:Connect(function()
 		setOpen(false)
 	end)
+	local function watchView()
+		local camera = Workspace.CurrentCamera
+		if camera then
+			camera:GetPropertyChangedSignal("ViewportSize"):Connect(layout)
+			layout()
+		end
+	end
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchView)
+	watchView()
+end
+
+function WeaponPicker.start()
+	gui = UiKit.menuScreen("WeaponPicker", 25)
+	gui.Enabled = false
+	chooseRemote = Remotes.event("ChooseWeapon")
+	attachmentRemote = Remotes.event("ChooseAttachments")
+	unlockRemote = Remotes.event("UnlockWeapon")
+	panel = UiKit.panel(gui, "Panel", UDim2.new(), UDim2.new(), Vector2.new(0.5, 0))
+	panel.BackgroundTransparency = 0 -- the map behind would muddle the gun
+	Instance.new("UIScale").Parent = panel
+	buildHeader()
+	buildMiddle()
+	buildColumns()
+	local stats = Instance.new("Frame")
+	stats.Name = "Stats"
+	stats.BackgroundTransparency = 1
+	stats.Parent = panel
+	StatPanel.build(stats, Registry.get(viewing) :: WeaponConfig.Config)
+	connect()
 end
 
 return WeaponPicker

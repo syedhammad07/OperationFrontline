@@ -83,7 +83,7 @@ local PRESETS: { [Time]: Preset } = {
 	},
 }
 
--- How dark dusk and night may get, whoever tuned the lighting: a floor on each
+-- How dark each time may get, whoever tuned the lighting: a floor on each
 -- colour channel of the ambient light (0..255) and on exposure, and a cap on
 -- contrast, which crushes shadows to black (B-15: enemies vanished in them).
 export type Floor = {
@@ -94,6 +94,8 @@ export type Floor = {
 	latest: number?, -- the sun stays up at dusk: after 18:00 nothing lights the ground
 }
 TimeOfDay.FLOORS = table.freeze({
+	Morning = table.freeze({ ambient = 112, outdoor = 165, exposure = 0.1, contrast = 0.07 }),
+	Day = table.freeze({ ambient = 118, outdoor = 178, exposure = 0, contrast = 0.06 }),
 	Evening = table.freeze({ ambient = 115, outdoor = 140, exposure = 0.35, contrast = 0.08, latest = 17.5 }),
 	Night = table.freeze({ ambient = 125, outdoor = 145, exposure = 0.65, contrast = 0.05 }),
 }) :: { [string]: Floor }
@@ -133,7 +135,7 @@ local function readable(lighting: MapKit.Lighting, time: Time): MapKit.Lighting
 	local out = table.clone(lighting) :: any
 	out.ambient = atLeast(lighting.ambient or Color3.new(), floor.ambient)
 	out.outdoorAmbient = atLeast(lighting.outdoorAmbient, floor.outdoor)
-	out.exposure = math.max(lighting.exposure or 0, floor.exposure)
+	out.exposure = math.max(lighting.exposure or 0, floor.exposure) - (lighting.glare or 0)
 	if floor.latest then
 		out.clockTime = math.min(lighting.clockTime, floor.latest)
 	end

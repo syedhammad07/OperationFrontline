@@ -27,6 +27,7 @@ local CardView = require(script.Parent.CardView)
 local CustomisePanel = require(script.Parent.CustomisePanel)
 local SoldierPanel = require(script.Parent.SoldierPanel)
 local KilledBy = require(script.Parent.KilledBy)
+local HomeLoadout = require(script.Parent.HomeLoadout)
 local Killcam = require(script.Parent.Parent.Replay.Killcam)
 local LevelBar = require(script.Parent.LevelBar)
 local Lobby = require(script.Parent.Lobby)
@@ -43,33 +44,34 @@ local HomeScreen = {}
 type Page = "Home" | "Customise" | "Soldier" | "Settings" | "HowTo"
 
 local SHOT_SECONDS = 9 -- each menu shot in the tour
-local DRIFT_STUDS = 14 -- how far the camera glides during one shot
+local GLIDE_FORWARD = 0.3 -- studs forward for each stud sideways (MenuGlide measures the room)
+local GLIDE_DEFAULT = 2
 local ORBIT_RADIUS = 150
 local ORBIT_HEIGHT = 70
 local CHAT_TRIES = 20
 local KEY_GRACE_SECONDS = 0.35 -- the press that skipped the replay must not also deploy
 local DEPLOY_KEYS = { Enum.KeyCode.Space, Enum.KeyCode.Return, Enum.KeyCode.ButtonA }
 local HOW_TO_PLAY = table.concat({
-	"<b>GOAL</b>",
+	"<b>Goal</b>",
 	"Team Deathmatch: every kill scores for your team; first to 75 wins.",
 	"Domination: stand in zones A, B and C to take them; each one you hold",
 	"earns points; first to 150. Capture the Flag: bring the enemy's flag to",
 	"yours; first to 5. Free For All: everyone is an enemy; first to 25 kills.",
 	"You vote for the next map and mode after each match.",
 	"",
-	"<b>MOVE</b>",
-	"WASD move  ·  Space jump  ·  Shift sprint (tap it twice for a burst of speed)",
-	"C or Ctrl crouch  ·  crouch while sprinting to slide",
+	"<b>Move</b>",
+	"WASD move, Space jump, Shift sprint (tap it twice for a burst of speed)",
+	"C or Ctrl crouch, crouch while sprinting to slide",
 	"",
-	"<b>FIGHT</b>",
-	"Left mouse fire  ·  Right mouse aim  ·  R reload  ·  V fire mode",
+	"<b>Fight</b>",
+	"Left mouse fire, Right mouse aim, R reload, V fire mode",
 	"1 / 2 or mouse wheel switch weapon",
 	"",
-	"<b>MENUS</b>",
-	"B loadout (guns, attachments, skins)  ·  Tab scoreboard  ·  M this menu",
+	"<b>Menus</b>",
+	"B loadout (guns, attachments, skins), Tab scoreboard, M this menu",
 	"Settings > Display: first or third person view, death replay on or off",
 	"",
-	"<b>TIPS</b>",
+	"<b>Tips</b>",
 	"Enemies have a red outline. Health comes back 5 seconds after you were",
 	"last hit. Kills raise the gun's level, which unlocks its attachments;",
 	"your own level unlocks a new gun every level up to 19.",
@@ -89,6 +91,7 @@ local player = Players.LocalPlayer
 local gui: ScreenGui
 local backdrop: Frame
 local playButton: TextButton
+local menuButtons: { [string]: TextButton } = {} -- by the page each opens
 local pages: { [string]: Frame } = {}
 local cardHolder: Frame
 local rightColumn: Frame
@@ -97,6 +100,7 @@ local walletLabel: TextLabel
 local hintLabel: TextLabel
 local matchLabel: TextLabel
 local missionLabel: TextLabel
+local rewardLabel: TextLabel -- each mission's progress and Merits
 local page: Page = "Home"
 local isOpen = false
 local openedAt = 0
@@ -109,9 +113,9 @@ local function inLobby(): boolean
 	return Lobby.state() ~= "Playing"
 end
 
--- Menu shot cframes from the current map, or nil if it has none.
-local function menuShots(): { CFrame }
-	local shots: { CFrame } = {}
+-- The camera spots of the current map, or nil if it has none.
+local function menuShots(): { BasePart }
+	local shots: { BasePart } = {}
 	local map = Workspace:FindFirstChild("Map")
 	local folder = map and map:FindFirstChild("MenuShots")
 	if folder then
@@ -121,7 +125,7 @@ local function menuShots(): { CFrame }
 		end)
 		for _, part in parts do
 			if part:IsA("BasePart") then
-				table.insert(shots, part.CFrame)
+				table.insert(shots, part)
 			end
 		end
 	end
@@ -148,7 +152,11 @@ local function cameraFrame(now: number): CFrame
 		progress = (elapsed % SHOT_SECONDS) / SHOT_SECONDS
 	end
 	local shot = shots[index]
-	return shot * CFrame.new(DRIFT_STUDS * (progress - 0.5), 0, -DRIFT_STUDS * 0.3 * progress)
+	local left, right = shot:GetAttribute("GlideLeft"), shot:GetAttribute("GlideRight")
+	local from = -(if typeof(left) == "number" then left else GLIDE_DEFAULT)
+	local to = if typeof(right) == "number" then right else GLIDE_DEFAULT
+	local along = from + (to - from) * progress
+	return shot.CFrame * CFrame.new(along, 0, -GLIDE_FORWARD * along)
 end
 
 local function bindCamera()
@@ -183,6 +191,10 @@ local function showPage(name: Page)
 	for pageName, frame in pages do
 		frame.Visible = pageName == name
 	end
+	for pageName, button in menuButtons do
+		button.TextColor3 = if pageName == name then UiKit.ACCENT else UiKit.TEXT
+		button.BackgroundTransparency = if pageName == name then 0 else UiKit.SOLID
+	end
 end
 
 local function refreshCard()
@@ -198,7 +210,10 @@ local function refreshCard()
 		level = level,
 	})
 	LevelBar.set(levelBar, profile.xp)
-	walletLabel.Text = `<b>{profile.merits}</b> Merits  ·  {profile.crates} crates`
+	walletLabel.Text =
+		`<b>{UiKit.thousands(profile.merits)}</b> Merits, <b>{profile.crates}</b> {if profile.crates == 1
+			then "crate"
+			else "crates"}`
 end
 
 -- Today's three missions with progress, the first-win bonus and the reset.
@@ -208,11 +223,15 @@ local function refreshMissions()
 	local state = Missions.onDay(ProfileClient.get().missions, day)
 	local hours = math.floor(Missions.secondsLeft(now) / 3600)
 	local lines = {
-		`<b>DAILY MISSIONS</b>  <font color="#a0a09b">new in {if hours > 0 then `{hours} h` else "under 1 h"}</font>`,
+		`<font face="Oswald" size="18">Daily missions</font>  <font color="#a0a09b">new in {if hours > 0
+			then `{hours} h`
+			else "under 1 h"}</font>`,
 	}
+	local rewards = { "" }
 	local function add(done: boolean, text: string, progress: string, merits: number)
-		local colour = if done then "#78dc78" else "#f0f0eb"
-		table.insert(lines, `<font color="{colour}">{text}  ·  {progress}</font>  +{merits}`)
+		local colour = if done then "#7ece80" else "#f0f0eb"
+		table.insert(lines, `<font color="{colour}">{text}</font>`)
+		table.insert(rewards, `<font color="{colour}">{progress}</font>   <b>+{merits}</b>`)
 	end
 	for index, item in Missions.forDay(day) do
 		local value = math.floor(state.progress[index] or 0)
@@ -222,12 +241,13 @@ local function refreshMissions()
 	local won = state.firstWinDay >= day
 	add(won, "First win of the day", if won then "done" else "0/1", Missions.FIRST_WIN_MERITS)
 	missionLabel.Text = table.concat(lines, "\n")
+	rewardLabel.Text = `<font size="18"> </font>{table.concat(rewards, "\n")}`
 end
 
 local function refreshMatch()
 	local match = ReplicatedStorage:FindFirstChild("Match")
 	if Workspace:GetAttribute("OF_TestRange") == true or not match then
-		matchLabel.Text = "<b>TEST RANGE</b>\nEverything is unlocked here."
+		matchLabel.Text = "<b>Test range</b>\nEverything is unlocked here."
 		return
 	end
 	local teams = string.split(tostring(match:GetAttribute("Teams") or ""), ",")
@@ -238,12 +258,12 @@ local function refreshMatch()
 		end
 	end
 	matchLabel.Text = string.format(
-		"<b>%s</b>  ·  %s\nFirst to %s  ·  %s\n%s",
+		'<font face="Oswald" size="18">%s</font>  <font color="#a0a09b">%s</font>\nFirst to %s, %s\n%s',
 		UiKit.escape(tostring(match:GetAttribute("Map") or "?")),
 		UiKit.escape(tostring(match:GetAttribute("Mode") or "Team Deathmatch")),
 		tostring(match:GetAttribute("ScoreLimit") or "?"),
-		UiKit.escape(PHASE_NAMES[tostring(match:GetAttribute("Phase"))] or "Waiting for players"),
-		table.concat(scores, "  –  ")
+		string.lower(PHASE_NAMES[tostring(match:GetAttribute("Phase"))] or PHASE_NAMES.Waiting),
+		table.concat(scores, ", ")
 	)
 end
 
@@ -251,12 +271,18 @@ local function refreshButton()
 	playButton.Text = Lobby.buttonText()
 	local killedBy = if inLobby() then KilledBy.last() else nil
 	hintLabel.Text = killedBy
-		or (if inLobby() then "Space: deploy" else "M: open or close this menu during a match")
+		or (
+			if UiKit.touch()
+				then ""
+				elseif inLobby() then "Press Space to deploy"
+				else "Press M to open or close this menu during a match"
+		)
 end
 
 local function refresh()
 	refreshButton()
 	refreshCard()
+	HomeLoadout.refresh()
 	refreshMatch()
 	refreshMissions()
 end
@@ -297,7 +323,9 @@ end
 local function setOpen(open: boolean)
 	isOpen = open
 	setChatVisible(not open)
-	gui.Enabled = open
+	-- Killed while choosing a gun: the loadout stays up and Back leads here.
+	waitingForPicker = open and WeaponPicker.isOpen()
+	gui.Enabled = open and not waitingForPicker
 	-- Not deployed: a dark wash would hide the map, so only the left fades.
 	backdrop.BackgroundTransparency = if inLobby() then 1 else 0.35
 	-- Not after every death: the menu track would start and stop all match.
@@ -306,6 +334,8 @@ local function setOpen(open: boolean)
 		openedAt = os.clock()
 		showPage("Home")
 		refresh()
+	else
+		HomeLoadout.clear()
 	end
 	if inLobby() and not Killcam.watching() then
 		bindCamera()
@@ -348,8 +378,8 @@ local function menuButton(parent: Instance, label: string, order: number, onClic
 	local button =
 		UiKit.button(parent, label, UDim2.fromOffset(260, 48), UDim2.fromOffset(0, 120 + order * 56), onClick)
 	button.Text = label
-	button.TextSize = 20
-	button.Font = UiKit.FONT_BOLD
+	button.TextSize = 22
+	button.Font = UiKit.FONT_DISPLAY
 	button.TextXAlignment = Enum.TextXAlignment.Left
 	local padding = Instance.new("UIPadding")
 	padding.PaddingLeft = UDim.new(0, 18)
@@ -367,7 +397,7 @@ local function buildLeft()
 	UiKit.fit(left, 900, 580)
 	local title =
 		UiKit.text(left, "Title", UDim2.fromOffset(520, 48), UDim2.new(), 40, Enum.TextXAlignment.Left)
-	title.Font = UiKit.FONT_BOLD
+	title.FontFace = Font.new(Font.fromEnum(UiKit.FONT_DISPLAY).Family, Enum.FontWeight.Bold)
 	title.Text = "OPERATION"
 	local title2 = UiKit.text(
 		left,
@@ -377,24 +407,26 @@ local function buildLeft()
 		40,
 		Enum.TextXAlignment.Left
 	)
-	title2.Font = UiKit.FONT_BOLD
+	title2.FontFace = title.FontFace
 	title2.Text = "FRONTLINE"
 	UiKit.accented(title2, "TextColor3")
-	playButton = menuButton(left, "DEPLOY", 0, onPlay)
-	UiKit.accented(playButton, "TextColor3")
-	menuButton(left, "LOADOUT", 1, onLoadout)
-	menuButton(left, "CUSTOMISE", 2, function()
-		showPage("Customise")
-	end)
-	menuButton(left, "SOLDIER", 3, function()
-		showPage("Soldier")
-	end)
-	menuButton(left, "SETTINGS", 4, function()
-		showPage("Settings")
-	end)
-	menuButton(left, "HOW TO PLAY", 5, function()
-		showPage("HowTo")
-	end)
+	playButton = menuButton(left, "Deploy", 0, onPlay)
+	UiKit.setPrimary(playButton, true)
+	menuButton(left, "Loadout", 1, onLoadout)
+	local order = 1
+	for _, item in
+		{
+			{ page = "Customise" :: Page, text = "Customise" },
+			{ page = "Soldier" :: Page, text = "Soldier" },
+			{ page = "Settings" :: Page, text = "Settings" },
+			{ page = "HowTo" :: Page, text = "How to play" },
+		}
+	do
+		order += 1
+		menuButtons[item.page] = menuButton(left, item.text, order, function()
+			showPage(if page == item.page then "Home" else item.page) -- again closes it
+		end)
+	end
 	hintLabel = UiKit.text(
 		left,
 		"Hint",
@@ -412,10 +444,10 @@ local function buildRight()
 	right.Name = "Player"
 	right.BackgroundTransparency = 1
 	right.AnchorPoint = Vector2.new(1, 0)
-	right.Size = UDim2.fromOffset(380, 440)
-	right.Position = UDim2.new(1, -40, 0, 90)
+	right.Size = UDim2.fromOffset(380, 486)
+	right.Position = UDim2.new(1, -40, 0, 74)
 	right.Parent = gui
-	UiKit.fit(right, 900, 540)
+	UiKit.fit(right, 900, 580)
 	cardHolder = Instance.new("Frame")
 	cardHolder.Name = "CardHolder"
 	cardHolder.BackgroundTransparency = 1
@@ -426,12 +458,17 @@ local function buildRight()
 		right,
 		"Wallet",
 		UDim2.fromOffset(380, 20),
-		UDim2.fromOffset(0, 166),
+		UDim2.fromOffset(12, 164),
 		14,
 		Enum.TextXAlignment.Left
 	)
+	HomeLoadout.build(right, 380, UDim2.fromOffset(0, 190), function()
+		onLoadout()
+	end)
 	local matchPanel =
-		UiKit.panel(right, "Match", UDim2.fromOffset(380, 92), UDim2.fromOffset(0, 192), Vector2.zero)
+		UiKit.panel(right, "Match", UDim2.fromOffset(380, 74), UDim2.fromOffset(0, 292), Vector2.zero)
+	matchPanel.BackgroundTransparency = UiKit.SOLID
+	levelBar.frame.BackgroundTransparency = UiKit.SOLID
 	matchLabel = UiKit.text(
 		matchPanel,
 		"Info",
@@ -443,7 +480,7 @@ local function buildRight()
 	matchLabel.TextYAlignment = Enum.TextYAlignment.Top
 	matchLabel.TextWrapped = true
 	local missionPanel =
-		UiKit.panel(right, "Missions", UDim2.fromOffset(380, 136), UDim2.fromOffset(0, 294), Vector2.zero)
+		UiKit.panel(right, "Missions", UDim2.fromOffset(380, 114), UDim2.fromOffset(0, 372), Vector2.zero)
 	missionLabel = UiKit.text(
 		missionPanel,
 		"Info",
@@ -453,11 +490,22 @@ local function buildRight()
 		Enum.TextXAlignment.Left
 	)
 	missionLabel.TextYAlignment = Enum.TextYAlignment.Top
+	missionPanel.BackgroundTransparency = UiKit.SOLID
+	rewardLabel = UiKit.text(
+		missionPanel,
+		"Rewards",
+		UDim2.new(1, -24, 1, -16),
+		UDim2.fromOffset(12, 8),
+		15,
+		Enum.TextXAlignment.Right
+	)
+	rewardLabel.TextYAlignment = Enum.TextYAlignment.Top
 end
 
 local function buildPages()
 	local area =
 		UiKit.panel(gui, "Pages", UDim2.fromOffset(760, 480), UDim2.new(1, -24, 0.5, 0), Vector2.new(1, 0.5))
+	area.BackgroundTransparency = UiKit.SOLID
 	UiKit.fit(area, 1140, 520)
 	local function pageFrame(name: string): Frame
 		local frame = Instance.new("Frame")
@@ -570,8 +618,18 @@ function HomeScreen.start()
 	buildRight()
 	buildPages()
 	setOpen(true)
+	UiKit.onTheme(function()
+		UiKit.setPrimary(playButton, true)
+		showPage(page)
+	end)
+	player.AttributeChanged:Connect(function(name: string)
+		if isOpen and (string.match(name, "^Loadout") or string.match(name, "^AttChosen_")) then
+			HomeLoadout.refresh()
+		end
+	end)
 	ProfileClient.onChanged(function()
 		if isOpen then
+			HomeLoadout.refresh()
 			refreshCard()
 		end
 	end)

@@ -59,12 +59,12 @@ end
 -- What the main button says, counting down to the earliest deploy.
 function Lobby.buttonText(): string
 	if Lobby.state() == "Playing" then
-		return "RESUME"
+		return "Resume"
 	end
 	local readyAt = player:GetAttribute("RespawnAt")
 	local left = if typeof(readyAt) == "number" then math.ceil(readyAt - UiKit.now()) else 0
-	local word = if asked then "DEPLOYING" else "DEPLOY"
-	return if left > 0 then `{word} IN {left}` else word
+	local word = if asked then "Deploying" else "Deploy"
+	return if left > 0 then `{word} in {left}` else word
 end
 
 return Lobby

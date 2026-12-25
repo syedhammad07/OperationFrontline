@@ -5,7 +5,7 @@
 -- Crouching and sliding lower the whole body, by shortening the legs
 -- (HipHeight). The body's height is what the server sees, so its head really is
 -- lower there and a shot at standing head height goes over (KI-002).
--- Effects/CrouchPose bends the legs to match.
+-- Effects/Locomotion bends the legs to match.
 -- Movement stays client-simulated, as Roblox characters are by default; the
 -- server's speed and teleport checks arrive with M3's exploit checks.
 
@@ -170,6 +170,20 @@ end
 
 function MovementController.crouched(): boolean
 	return lastOutput.stance == "Crouch" or lastOutput.stance == "Slide"
+end
+
+-- How much of the movement is sideways: -1 all left → 1 all right.
+function MovementController.strafe(): number
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return 0
+	end
+	return math.clamp(
+		root.AssemblyLinearVelocity:Dot(root.CFrame.RightVector) / MovementConfig.walkSpeed,
+		-1,
+		1
+	)
 end
 
 -- How far the body is lowered now, in studs.

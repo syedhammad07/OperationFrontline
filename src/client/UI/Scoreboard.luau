@@ -11,7 +11,8 @@ local UiKit = require(script.Parent.UiKit)
 
 local Scoreboard = {}
 
-local ROW_HEIGHT = 22
+local ROW_HEIGHT = 25
+local BOT_LABEL = "^%[BOT%] " -- how the roster marks a bot; shown after the name here
 local COLUMNS = { "Score", "Kills", "Deaths", "Assists", "Ping" }
 local HEADERS = { "Score", "K", "D", "A", "Ping" }
 
@@ -32,7 +33,7 @@ local function readRows(roster: Instance): { Row }
 		local team = item:GetAttribute("Team")
 		table.insert(rows, {
 			id = item.Name,
-			name = tostring(item:GetAttribute("Name") or item.Name),
+			name = (string.gsub(tostring(item:GetAttribute("Name") or item.Name), BOT_LABEL, "")),
 			team = if typeof(team) == "string" then team else nil,
 			isBot = item:GetAttribute("IsBot") == true,
 			values = values,
@@ -57,12 +58,13 @@ local function drawColumn(
 		"Title",
 		UDim2.fromOffset(width, ROW_HEIGHT),
 		UDim2.fromOffset(x, 8),
-		18,
+		22,
 		Enum.TextXAlignment.Left
 	)
-	header.Text = `<b>{UiKit.escape(title)}</b>`
+	header.Font = UiKit.FONT_DISPLAY
+	header.Text = UiKit.escape(title)
 	header.TextColor3 = colour
-	local columnWidth = 52
+	local columnWidth = 46
 	local nameWidth = width - columnWidth * #HEADERS
 	for index, name in HEADERS do
 		local label = UiKit.text(
@@ -78,10 +80,10 @@ local function drawColumn(
 	local myId = `p{Players.LocalPlayer.UserId}`
 	for rowIndex, row in rows do
 		local y = 8 + ROW_HEIGHT * (rowIndex + 1)
-		if row.id == myId then
+		if row.id == myId or rowIndex % 2 == 1 then
 			local highlight = Instance.new("Frame")
-			highlight.BackgroundColor3 = UiKit.ACCENT
-			highlight.BackgroundTransparency = 0.8
+			highlight.BackgroundColor3 = if row.id == myId then UiKit.ACCENT else Color3.new(1, 1, 1)
+			highlight.BackgroundTransparency = if row.id == myId then 0.75 else 0.95
 			highlight.BorderSizePixel = 0
 			highlight.Size = UDim2.fromOffset(width, ROW_HEIGHT)
 			highlight.Position = UDim2.fromOffset(x, y)
@@ -95,8 +97,9 @@ local function drawColumn(
 			15,
 			Enum.TextXAlignment.Left
 		)
+		nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 		nameLabel.Text = UiKit.escape(row.name)
-			.. (if row.isBot then ` <font color="#a0a09b">BOT</font>` else "")
+			.. (if row.isBot then ` <font color="#a0a09b" size="12">bot</font>` else "")
 		for index, value in row.values do
 			local cell = UiKit.text(
 				parent,
@@ -156,8 +159,9 @@ function Scoreboard.start()
 	end)
 	gui = UiKit.screen("Scoreboard", 20)
 	gui.Enabled = false
-	board = UiKit.panel(gui, "Board", UDim2.fromOffset(768, 360), UDim2.fromScale(0.5, 0.45))
-	UiKit.fit(board, 800, 400)
+	board = UiKit.panel(gui, "Board", UDim2.fromOffset(768, 380), UDim2.fromScale(0.5, 0.45))
+	board.BackgroundTransparency = UiKit.SOLID
+	UiKit.fit(board, 800, 420)
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if not processed and input.KeyCode == Enum.KeyCode.Tab then
 			Scoreboard.setVisible(true)

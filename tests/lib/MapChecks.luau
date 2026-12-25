@@ -44,6 +44,7 @@ local globals = {
 -- A home-screen shot must not stare at a wall: most of the view stays open.
 local SHOT_CLEAR_STUDS = 12
 local SHOT_BLOCKED_MAX = 0.45
+local SHOT_GLIDE_MIN = 4 -- studs from one end of its glide to the other
 
 local function loadModule(path: string, extra: { [string]: any }): any
 	-- luau.load copies the environment's own keys, so merge rather than inherit.
@@ -57,6 +58,7 @@ end
 local MapKit = loadModule("src/server/Maps/MapKit.luau", {})
 -- The same vetted props the game loads into ServerStorage (default.project.json).
 MapKit.setPropSource(roblox.deserializeModel(fs.readFile("assets/Props.rbxm"))[1])
+MapKit.setShapeSource(roblox.deserializeModel(fs.readFile("assets/MapShapes.rbxm"))[1])
 
 local function siblings(modules: { [string]: any }): { [string]: any }
 	return {
@@ -92,6 +94,8 @@ local CityLandmarks = loadModule(
 local WalkGrid = loadModule("src/server/Maps/WalkGrid.luau", {})
 local StreetFronts =
 	loadModule("src/server/Maps/StreetFronts.luau", siblings({ CityKit = CityKit, WalkGrid = WalkGrid }))
+
+local MenuGlide = loadModule("src/server/Maps/MenuGlide.luau", {})
 
 local function loadMap(path: string): any
 	return loadModule(path, {
@@ -298,6 +302,7 @@ function MapChecks.run(from: number, to: number)
 				local started = os.clock()
 				dressed = StreetFronts.dress(map)
 				seconds = os.clock() - started
+				MenuGlide.measure(map)
 			end)
 
 			T.it("builds without errors", function()
@@ -585,22 +590,45 @@ function MapChecks.run(from: number, to: number)
 			end)
 
 			T.it("has home-screen camera shots of the city, not of a wall", function()
-				for _, shot in map:FindFirstChild("MenuShots"):GetChildren() do
-					local eye = shot.CFrame.Position
+				local poor: { string } = {}
+				local visible = {}
+				for _, item in map:GetDescendants() do
+					if item:IsA("BasePart") and item.Transparency < 1 then
+						table.insert(visible, item)
+					end
+				end
+				local function check(shot: any, along: number)
+					local frame = MenuGlide.at(shot.CFrame, along)
+					local eye = frame.Position
 					local blocked, rays = 0, 0
 					for across = -3, 3 do
 						for up = -1, 1 do
 							local way =
-								shot.CFrame:VectorToWorldSpace(roblox.Vector3.new(across * 0.5, up * 0.6, -1))
+								frame:VectorToWorldSpace(roblox.Vector3.new(across * 0.5, up * 0.6, -1))
 							rays += 1
-							if not clearLine(eye, eye + way.Unit * SHOT_CLEAR_STUDS, solids) then
+							if not clearLine(eye, eye + way.Unit * SHOT_CLEAR_STUDS, visible) then
 								blocked += 1
 							end
 						end
 					end
 					if blocked / rays > SHOT_BLOCKED_MAX then
-						error(`{shot.Name}: {blocked} of {rays} sight lines end close by`)
+						table.insert(
+							poor,
+							`{shot.Name} at {along}: {blocked} of {rays} sight lines end close by`
+						)
 					end
+				end
+				for _, shot in map:FindFirstChild("MenuShots"):GetChildren() do
+					local left, right = shot:GetAttribute("GlideLeft"), shot:GetAttribute("GlideRight")
+					if left + right < SHOT_GLIDE_MIN then
+						table.insert(poor, `{shot.Name} glides {left} left and {right} right only`)
+					end
+					check(shot, -left)
+					check(shot, 0)
+					check(shot, right)
+				end
+				if #poor > 0 then
+					error(table.concat(poor, "; "))
 				end
 			end)
 

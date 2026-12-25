@@ -19,6 +19,7 @@ local CameraController = require(script.Parent.Parent.Camera.CameraController)
 local DefaultLoadout = require(ReplicatedStorage.Shared.Weapons.DefaultLoadout)
 local FireControl = require(ReplicatedStorage.Shared.Combat.FireControl)
 local GunDetail = require(script.Parent.GunDetail)
+local Effects = require(script.Parent.Effects)
 local CrosshairView = require(script.Parent.Parent.UI.CrosshairView)
 local Hud = require(script.Parent.Parent.UI.Hud)
 local InputController = require(script.Parent.Parent.Input.InputController)
@@ -185,13 +186,31 @@ local function currentSpread(config: WeaponConfig.Config): number
 	)
 end
 
+local function ejectCase()
+	local port = ViewModel.ejectionPort()
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if port then
+		local carried = if root and root:IsA("BasePart") then root.AssemblyLinearVelocity else Vector3.zero
+		Effects.eject(port, carried)
+	end
+end
+
+-- Looking through a scope that fills the screen.
+local function isScoped(): boolean
+	return ViewModel.scoped() and adsProgress > SCOPE_AT
+end
+
 local function onFired(config: WeaponConfig.Config, now: number)
-	Shooting.fire(config, currentSpread(config))
+	Shooting.fire(config, currentSpread(config), isScoped())
 	recoil = Recoil.kick(recoil, config.recoil, now, adsProgress, MovementController.crouched())
 	CameraController.kick(config.recoil.visualKickDegrees)
 	ViewModel.kick(config.recoil.visualKickDegrees)
 	CrosshairView.fired()
 	shotAt, actionHeard = now, false
+	if not GunDetail.action(config.id) then
+		ejectCase()
+	end
 end
 
 local function handleSlotRequest(frame: InputController.Frame)
@@ -249,6 +268,7 @@ local function playHandling(config: WeaponConfig.Config, state: FireControl.Stat
 		actionHeard = true
 		if GunDetail.action(config.id) then
 			AudioController.handling("Pump", config.class)
+			ejectCase() -- worked by hand: the case comes out with the action
 		end
 	end
 	local reload = state.reload
@@ -339,9 +359,14 @@ local function render(dt: number)
 		elseif stance == "TacticalSprint" then "TacticalSprint"
 		else "Ready"
 	local state = fireStateFor(config)
-	local scoped = ViewModel.scoped() and adsProgress > SCOPE_AT
+	local scoped = isScoped()
 	ScopeOverlay.set(scoped)
+	local bobPhase, bobAmount, dip = CameraController.bob()
 	ViewModel.update(dt, {
+		bobPhase = bobPhase,
+		bobAmount = bobAmount,
+		dip = dip,
+		strafe = MovementController.strafe(),
 		pose = pose,
 		drawProgress = drawProgress(config),
 		adsProgress = adsProgress,

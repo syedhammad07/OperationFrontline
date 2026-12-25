@@ -7,6 +7,7 @@
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
+local Attachments = require("../src/shared/Weapons/Attachments")
 local Registry = require("../src/shared/Weapons/Registry")
 local Validate = require("../src/shared/Net/Validate")
 local T = require("./lib/TestKit")
@@ -43,6 +44,9 @@ end
 
 local PlaceholderModels = loadClientModule("PlaceholderModels")
 local GunDetail = loadClientModule("GunDetail")
+local GunParts = loadClientModule("GunParts")
+local GunSights = loadClientModule("GunSights")
+local MIN_FIRST_PERSON_PIECES = 25
 local MAX_FIRST_PERSON_PIECES = 125 -- one gun on screen
 local MAX_WORLD_PIECES = 36 -- a dozen soldiers carry one each
 
@@ -61,7 +65,11 @@ T.describe("Gun models", function()
 		for _, config in Registry.all() do
 			local pieces = GunDetail.build(config.id, PlaceholderModels.get(config.id), {})
 			local full, world = countPieces(pieces, true), countPieces(pieces, false)
-			if full < 35 or full > MAX_FIRST_PERSON_PIECES or world > MAX_WORLD_PIECES then
+			if
+				full < MIN_FIRST_PERSON_PIECES
+				or full > MAX_FIRST_PERSON_PIECES
+				or world > MAX_WORLD_PIECES
+			then
 				error(`{config.id}: {full} pieces in first person, {world} in the world`)
 			end
 		end
@@ -77,6 +85,14 @@ T.describe("Gun models", function()
 			for _, piece in GunDetail.build(config.id, spec, {}) do
 				local centre = piece.cframe.Position
 				local ignored = piece.name == "OpticGlass" or piece.name == "OpticDot" or piece.arm
+				-- Hollow housings are looked through, if the hole is round the line.
+				local opening = GunParts.OPENING[piece.shape]
+				if opening and math.abs(centre.X) < 0.01 and math.abs(centre.Y - line) < 0.03 then
+					if piece.size.Y * opening < 0.16 then
+						error(`{config.id}: the hole through {piece.name} is too small to aim through`)
+					end
+					continue
+				end
 				local crosses = math.abs(centre.X) < piece.size.X / 2 + 0.01
 					and centre.Y + piece.size.Y / 2 > line + 0.02
 					and centre.Y - piece.size.Y / 2 < line + 0.05
@@ -110,6 +126,45 @@ T.describe("Gun models", function()
 		T.equal(GunDetail.isScoped(spec, { Scope4x = true }), true)
 		T.equal(GunDetail.isScoped(spec, { RedDot = true }), false)
 		T.equal(GunDetail.isScoped(PlaceholderModels.get("Halberd338"), {}), true)
+	end)
+
+	T.it("changes how the gun looks with every attachment that is a part", function()
+		local missing = {}
+		for _, config in Registry.all() do
+			local spec = PlaceholderModels.get(config.id)
+			local plain = GunDetail.build(config.id, spec, {})
+			local own = GunSights.optic(spec.look, {})
+			for slot, list in Attachments.allowedFor(config) do
+				for _, attachment in list do
+					local id = attachment.id
+					local same = slot == "Optic" and GunSights.optic(spec.look, { [id] = true }) == own
+					local fitted = GunDetail.build(config.id, spec, { [id] = true })
+					local changed = #fitted ~= #plain or #GunDetail.added(config.id, spec, id) > 0
+					if not changed and not same and slot ~= "Ammo" then
+						table.insert(missing, `{config.id} {id}`)
+					end
+				end
+			end
+		end
+		T.equal(table.concat(missing, ", "), "")
+	end)
+
+	T.it("keeps the flash at the end of a longer or shorter barrel", function()
+		for _, config in Registry.all() do
+			local plain = PlaceholderModels.get(config.id)
+			for _, attachment in Attachments.allowedFor(config).Barrel or {} do
+				local spec = GunDetail.refit(plain, { [attachment.id] = true })
+				local tip = math.huge
+				for _, item in spec.parts do
+					if string.find(item.name, "Barrel") or item.name == "Slide" then
+						tip = math.min(tip, item.offset.Z - item.size.Z / 2)
+					end
+				end
+				if math.abs(tip - spec.muzzle.Z) > 0.13 then
+					error(`{config.id} with {attachment.id}: muzzle {spec.muzzle.Z}, barrel ends at {tip}`)
+				end
+			end
+		end
 	end)
 
 	T.it("gives every gun its own look", function()

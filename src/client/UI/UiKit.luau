@@ -22,6 +22,11 @@ UiKit.ALLY = Color3.fromRGB(90, 160, 255)
 UiKit.ENEMY = Color3.fromRGB(255, 120, 70)
 UiKit.FONT = Enum.Font.GothamMedium
 UiKit.FONT_BOLD = Enum.Font.GothamBold
+UiKit.FONT_DISPLAY = Enum.Font.Oswald -- names and headings
+UiKit.GOOD = Color3.fromRGB(126, 206, 128)
+UiKit.BAD = Color3.fromRGB(240, 118, 96)
+UiKit.CARD = Color3.fromRGB(34, 38, 42)
+UiKit.SOLID = 0.05 -- how see-through a panel with a lot to read may be
 
 -- Instances to repaint on a theme change (weak: destroyed ones drop out).
 local accentPainted: { [Instance]: string } = setmetatable({}, { __mode = "k" }) :: any
@@ -188,6 +193,33 @@ function UiKit.button(
 	return button
 end
 
+-- An outline, for marking what is selected.
+function UiKit.outline(parent: GuiObject): UIStroke
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Thickness = 2
+	stroke.Enabled = false
+	stroke.Parent = parent
+	UiKit.accented(stroke, "Color")
+	return stroke
+end
+
+-- The one button on a screen that does the main thing: filled with the accent
+-- colour, or greyed out while there is nothing for it to do.
+function UiKit.setPrimary(button: TextButton, active: boolean)
+	button.BackgroundColor3 = if active then UiKit.ACCENT else UiKit.CARD
+	button.BackgroundTransparency = if active then 0 else 0.2
+	button.TextColor3 = if active then UiKit.PANEL else UiKit.MUTED
+	button.AutoButtonColor = active
+end
+
+-- One of a row of tabs: the chosen one is raised and in the accent colour.
+function UiKit.setTab(button: TextButton, active: boolean)
+	button.BackgroundColor3 = UiKit.CARD
+	button.BackgroundTransparency = if active then 0 else 1
+	button.TextColor3 = if active then UiKit.ACCENT else UiKit.TEXT
+end
+
 function UiKit.escape(text: string): string
 	return (string.gsub(string.gsub(string.gsub(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"))
 end
@@ -234,6 +266,13 @@ function UiKit.teamColour(team: string?): Color3
 		return if UiKit.freeForAll() then UiKit.ENEMY else UiKit.TEXT
 	end
 	return if team == UiKit.myTeam() then UiKit.ALLY else UiKit.ENEMY
+end
+
+-- 50000 as "50,000".
+function UiKit.thousands(value: number): string
+	local text = tostring(math.floor(value))
+	local out = string.reverse((string.gsub(string.reverse(text), "(%d%d%d)", "%1,")))
+	return (string.gsub(out, "^,", ""))
 end
 
 return UiKit

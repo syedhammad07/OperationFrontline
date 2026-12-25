@@ -73,9 +73,21 @@ T.describe("Time of day", function()
 				for _, value in channels(lit.outdoorAmbient) do
 					T.equal(value >= floor.outdoor - 0.5, true)
 				end
-				T.equal(lit.exposure >= floor.exposure, true)
+				T.equal(lit.exposure >= floor.exposure - (map.lighting.glare or 0) - 1e-6, true)
 				T.equal(lit.grade == nil or lit.grade.contrast <= floor.contrast, true)
 			end
+		end
+	end)
+
+	T.it("turns the snow map down, so white ground does not burn out", function()
+		local snow = loadMap("src/server/Maps/RueDesEscaliers.luau").lighting
+		for _, time in TimeOfDay.TIMES do
+			local lit = TimeOfDay.lighting(snow, time)
+			T.equal(lit.exposure < 0.2, true)
+		end
+		for _, path in MAP_PATHS do
+			local map = loadMap(path)
+			T.equal(map.id == "RueDesEscaliers" or map.lighting.glare == nil, true)
 		end
 	end)
 

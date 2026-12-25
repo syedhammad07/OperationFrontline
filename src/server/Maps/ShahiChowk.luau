@@ -1038,7 +1038,7 @@ function ShahiChowk.build(map: Model)
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 80)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), Color3.fromRGB(140, 120, 104), Enum.Material.Pavement)
 	MapKit.weather(map, "Dust", Vector3.new(0, 1, 50), Vector2.new(2 * SQUARE_X, 48))
-	MapKit.menuShot(map, 1, Vector3.new(-22, 8, 46), Vector3.new(0, 20, 86))
+	MapKit.menuShot(map, 1, Vector3.new(-22, 10, 43), Vector3.new(0, 20, 86))
 	MapKit.menuShot(map, 2, Vector3.new(22, 24, 70), Vector3.new(-12, 25, 34))
 	MapKit.menuShot(map, 3, Vector3.new(70, 70, -60), Vector3.new(0, 18, 30))
 end

@@ -483,15 +483,15 @@ local function deckSide(map: Instance, sx: number)
 			STEEL,
 			Enum.Material.DiamondPlate
 		)
-		local rail = CityKit.detail(
+		CityKit.railing(
 			map,
 			"DeckRail",
-			Vector3.new(length, 3.2, 0.3),
 			CFrame.new(mid, DECK.y + 1.6, z + inward * 0.2),
-			STEEL,
-			Enum.Material.Metal
+			length,
+			3.2,
+			0.3,
+			STEEL
 		)
-		rail.Transparency = 0.35
 		for _, x in { 22, 40, 58, 76, 94, 112 } do
 			local px, pz = sx * x, z + inward * 1
 			MapKit.box(
@@ -995,7 +995,7 @@ function KitsuneAlley.build(map: Model)
 	CityRows.spawns(map, SPAWN_X, 0, { -92, -56, -28, 18, 62, 88 })
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 100)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), CityKit.ASPHALT, Enum.Material.Asphalt)
-	MapKit.menuShot(map, 1, Vector3.new(-44, 7, -8), Vector3.new(0, 26, -20))
+	MapKit.menuShot(map, 1, Vector3.new(-38, 9, -11), Vector3.new(0, 26, -20))
 	MapKit.menuShot(map, 2, Vector3.new(87, 25, -64), Vector3.new(52, 26, -29))
 	MapKit.menuShot(map, 3, Vector3.new(-81, 23, -56), Vector3.new(-31, 24, -56))
 end

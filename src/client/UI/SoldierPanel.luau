@@ -21,12 +21,12 @@ type Row = { slot: Soldier.Slot, label: string }
 type RowView = { name: TextLabel, image: ImageLabel, swatch: Frame, left: TextButton, right: TextButton }
 
 local ROWS: { Row } = {
-	{ slot = "body", label = "SOLDIER" },
-	{ slot = "face", label = "FACE" },
-	{ slot = "skin", label = "SKIN" },
-	{ slot = "hair", label = "HAIR" },
-	{ slot = "facialHair", label = "FACIAL HAIR" },
-	{ slot = "expression", label = "EXPRESSION" },
+	{ slot = "body", label = "Soldier" },
+	{ slot = "face", label = "Face" },
+	{ slot = "skin", label = "Skin" },
+	{ slot = "hair", label = "Hair" },
+	{ slot = "facialHair", label = "Facial hair" },
+	{ slot = "expression", label = "Expression" },
 }
 local ROW_HEIGHT = 58
 local SEND_DELAY = 0.35 -- seconds after the last click before the look is sent
@@ -280,7 +280,7 @@ function SoldierPanel.build(parent: Frame)
 			changed(Soldier.random(Random.new()))
 		end
 	)
-	random.Text = "RANDOMISE"
+	random.Text = "Randomise"
 	statusLabel = UiKit.text(
 		rows,
 		"Status",

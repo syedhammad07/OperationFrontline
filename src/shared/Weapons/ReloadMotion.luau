@@ -62,6 +62,12 @@ function ReloadMotion.pose(kind: Kind, progress: number): Pose
 	}
 end
 
+-- How far the support hand has moved: `reach` takes it to `hold`, the place on
+-- the magazine it grips, and from there it goes wherever that place is swung.
+function ReloadMotion.handShift(reach: Vector3, hold: Vector3, magazine: CFrame, pose: Pose): Vector3
+	return reach * pose.hand + (magazine * hold - hold) * pose.hand
+end
+
 -- The sounds whose moment falls after `before` and up to `now`.
 function ReloadMotion.crossed(kind: Kind, before: number, now: number): { Sound }
 	local list: { Sound } = {}

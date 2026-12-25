@@ -199,8 +199,8 @@ function Hud.update(state: State)
 	ui.ammo.Text =
 		`<font color="{magazineColor}">{state.magazine}</font>  <font transparency="0.4">/ {state.reserve}</font>`
 	ui.info.Text = if state.reloading
-		then `{state.weaponName}  ·  RELOADING`
-		else `{state.weaponName}  ·  {string.upper(state.mode)}`
+		then `{state.weaponName}  <font color="#ffc83c">Reloading</font>`
+		else `{state.weaponName}  <font color="#a0a09b">{state.mode}</font>`
 	local fraction = if humanoid and humanoid.MaxHealth > 0 then humanoid.Health / humanoid.MaxHealth else 0
 	fraction = math.clamp(fraction, 0, 1)
 	ui.health.Size = UDim2.fromScale(fraction, 1)

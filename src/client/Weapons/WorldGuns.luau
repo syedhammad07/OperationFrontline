@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 
 local ArmReach = require(ReplicatedStorage.Shared.Math.ArmReach)
 local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
+local GunDetail = require(script.Parent.GunDetail)
 local GunModel = require(script.Parent.GunModel)
 local PlaceholderModels = require(script.Parent.PlaceholderModels)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
@@ -151,7 +152,7 @@ local function assemble(
 	if not torso or not torso:IsA("BasePart") then
 		return nil
 	end
-	local spec = PlaceholderModels.get(gunId)
+	local spec = GunDetail.refit(PlaceholderModels.get(gunId), GunModel.fitted(fitted))
 	local gun = Instance.new("Model")
 	gun.Name = GUN_NAME
 	local root = Instance.new("Part")

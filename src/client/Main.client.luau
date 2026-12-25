@@ -16,7 +16,7 @@ end
 local Client = script.Parent
 local AudioController = require(Client.Audio.AudioController)
 local CameraController = require(Client.Camera.CameraController)
-local CrouchPose = require(Client.Effects.CrouchPose)
+local Locomotion = require(Client.Effects.Locomotion)
 local DamageArrows = require(Client.UI.DamageArrows)
 local Glass = require(Client.Effects.Glass)
 local HomeScreen = require(Client.UI.HomeScreen)
@@ -89,7 +89,7 @@ Projectiles.start()
 AudioController.start()
 WeaponController.start()
 WorldGuns.start()
-CrouchPose.start()
+Locomotion.start()
 ReplayLog.start()
 -- Match screens (they switch themselves off on the test range).
 MatchHud.start()

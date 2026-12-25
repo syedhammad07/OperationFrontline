@@ -133,6 +133,12 @@ local function onLanded(fallSpeed: number)
 	dip = Spring.impulse(dip, -math.min(fallSpeed, MAX_FALL_SPEED) * DIP_VELOCITY_PER_FALL_SPEED)
 end
 
+-- The step the camera is on (radians, two footfalls a turn), how strongly it bobs
+-- and how far a landing has pushed it down: the gun moves to the same beat.
+function CameraController.bob(): (number, number, number)
+	return bobPhase, bobAmount.position, dip.position
+end
+
 function CameraController.setFieldOfView(value: number)
 	chosenFieldOfView = FieldOfView.clamp(value)
 	local camera = Workspace.CurrentCamera

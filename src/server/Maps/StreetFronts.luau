@@ -9,6 +9,7 @@
 -- reaches the players, and needs no physics, so the tests run it too.
 
 local CityKit = require(script.Parent.CityKit)
+local MapKit = require(script.Parent.MapKit)
 local WalkGrid = require(script.Parent.WalkGrid)
 
 local StreetFronts = {}
@@ -25,6 +26,8 @@ local DETAIL_DEPTH = 1.7 -- decoration this near the wall counts as dressing
 local SLOT = 8 -- studs per door or window
 local FLOOR = 10
 local MAX_UPPER_FLOORS = 2 -- above that nobody looks
+local STAND_IN = "SkylineWindows" -- the plain windows CityProps.skyline gives far buildings
+local DRESSED_TO = 28 -- studs up: stand-ins above this stay
 local STANDING = WalkGrid.STANDING
 local CELL = WalkGrid.CELL
 
@@ -68,7 +71,13 @@ end
 local function dressed(near: { Box }, wall: Box, point: Vector3, out: Vector3, street: number): boolean
 	for _, box in near do
 		local tall = box.hi.Y - box.lo.Y
-		if box == wall or tall < 1.6 or box.lo.Y > street + 20 or box.hi.Y < street + 1.5 then
+		if
+			box == wall
+			or box.part.Name == STAND_IN
+			or tall < 1.6
+			or box.lo.Y > street + 20
+			or box.hi.Y < street + 1.5
+		then
 			continue
 		end
 		local centre = (box.lo + box.hi) / 2
@@ -113,7 +122,7 @@ local function plainRuns(
 	local strips: { BasePart } = {}
 	for _, box in near do
 		local off = ((box.lo + box.hi) / 2 - start):Dot(out)
-		if box.part.Name == "SkylineWindows" and math.abs(off) < 1 and box.lo.Y < wall.lo.Y + 45 then
+		if box.part.Name == STAND_IN and math.abs(off) < 1 and box.lo.Y < wall.lo.Y + DRESSED_TO then
 			table.insert(strips, box.part)
 		end
 	end
@@ -176,6 +185,7 @@ end
 
 local function piece(
 	run: Run,
+	shape: MapKit.Shape?,
 	name: string,
 	size: Vector3,
 	at: number,
@@ -183,30 +193,19 @@ local function piece(
 	off: number,
 	color: Color3,
 	material: Enum.Material?
-): Part
+): BasePart
 	local position = run.origin + run.along * at + Vector3.new(0, up, 0) + run.out * off
-	return CityKit.detail(
-		run.folder,
-		name,
-		size,
-		CFrame.lookAt(position, position + run.out),
-		color,
-		material
-	)
+	local place = CFrame.lookAt(position, position + run.out)
+	if shape then
+		return CityKit.shaped(run.folder, shape, name, size, place, color, material)
+	end
+	return CityKit.detail(run.folder, name, size, place, color, material)
 end
 
 local function window(run: Run, look: Look, at: number, up: number, tall: number, rand: CityKit.Random)
-	piece(run, "FrontFrame", Vector3.new(3.7, tall + 0.7, 0.2), at, up, 0.08, look.trim)
-	local glass = piece(
-		run,
-		"FrontWindow",
-		Vector3.new(3, tall, 0.2),
-		at,
-		up,
-		0.16,
-		CityKit.WINDOW_DAY,
-		Enum.Material.Glass
-	)
+	local position = run.origin + run.along * at + Vector3.new(0, up, 0)
+	local glass =
+		CityKit.glazing(run.folder, "Front", 3, tall, CFrame.lookAt(position, position + run.out), look.trim)
 	if rand() < 0.4 then
 		CityKit.glow(glass, rand)
 	end
@@ -217,9 +216,9 @@ local function streetLevel(run: Run, look: Look, rand: CityKit.Random)
 		strip:Destroy()
 	end
 	local middle = run.length / 2
-	piece(run, "BaseCourse", Vector3.new(run.length, 1.6, 0.3), middle, 0.8, 0.1, look.base)
+	piece(run, "Plinth", "BaseCourse", Vector3.new(run.length, 1.6, 0.7), middle, 0.8, 0, look.base)
 	if run.height > FLOOR + 1 then
-		piece(run, "StringCourse", Vector3.new(run.length, 0.7, 0.5), middle, FLOOR, 0.2, look.trim)
+		piece(run, "Cornice", "StringCourse", Vector3.new(run.length, 0.8, 1.1), middle, FLOOR, 0, look.trim)
 	end
 	local slots = math.max(1, math.floor(run.length / SLOT))
 	local width = run.length / slots
@@ -227,25 +226,37 @@ local function streetLevel(run: Run, look: Look, rand: CityKit.Random)
 		local at = (slot - 0.5) * width
 		local roll = rand()
 		if roll < 0.24 then
-			piece(run, "FrontFrame", Vector3.new(4.4, 7.7, 0.24), at, 3.85, 0.12, look.trim)
 			piece(
 				run,
+				nil,
+				"FrontSurround",
+				Vector3.new(4.6, 7.9, 0.5),
+				at,
+				3.95,
+				0.15,
+				look.trim,
+				Enum.Material.Concrete
+			)
+			piece(
+				run,
+				"Door",
 				"FrontDoor",
-				Vector3.new(3.6, 7.2, 0.24),
+				Vector3.new(3.6, 7.2, 0.4),
 				at,
 				3.6,
-				0.2,
+				0.28,
 				CityKit.pick(rand, DOORS),
-				Enum.Material.WoodPlanks
+				Enum.Material.Wood
 			)
 		elseif roll < 0.46 then
 			piece(
 				run,
+				"RollShutter",
 				"FrontShutter",
-				Vector3.new(math.min(width - 1.4, 6.4), 7, 0.3),
+				Vector3.new(math.min(width - 1.4, 6.4), 7, 0.5),
 				at,
 				3.5,
-				0.14,
+				0.16,
 				CityKit.pick(rand, DOORS):Lerp(WHITE, 0.25),
 				Enum.Material.Metal
 			)

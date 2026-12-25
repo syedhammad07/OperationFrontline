@@ -6,18 +6,20 @@
       "$properties": {
         "Technology": "Future",
         "GlobalShadows": true,
-        "EnvironmentDiffuseScale": 1,
-        "EnvironmentSpecularScale": 1
+        "EnvironmentDiffuseScale": 0.2,
+        "EnvironmentSpecularScale": 0.5
       }
     },
     "ReplicatedFirst": {
       "First": { "$path": "src/first" }
     },
     "ReplicatedStorage": {
-      "Shared": { "$path": "src/shared" }
+      "Shared": { "$path": "src/shared" },
+      "GunShapes": { "$path": "assets/GunShapes.rbxm" }
     },
     "ServerStorage": {
-      "Props": { "$path": "assets/Props.rbxm" }
+      "Props": { "$path": "assets/Props.rbxm" },
+      "MapShapes": { "$path": "assets/MapShapes.rbxm" }
     },
     "ServerScriptService": {
       "Server": { "$path": "src/server" }

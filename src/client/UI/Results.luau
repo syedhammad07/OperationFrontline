@@ -17,22 +17,42 @@ local WeaponPicker = require(script.Parent.WeaponPicker)
 
 local Results = {}
 
-local TITLES = { Win = "VICTORY", Loss = "DEFEAT", Draw = "DRAW" }
+local TITLES = { Win = "Victory", Loss = "Defeat", Draw = "Draw" }
+local TITLE_COLOURS = { Win = UiKit.GOOD, Loss = UiKit.BAD, Draw = UiKit.TEXT }
 
 local gui: ScreenGui
-local body: TextLabel
+local content: Frame -- everything about one match; emptied before the next
 local bar: LevelBar.Bar
 local levelCard: Frame
 local levelScale: UIScale
 local levelTitle: TextLabel
 local levelDetail: TextLabel
 local POP = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-local WIDTH, HEIGHT, CARD_HEIGHT = 560, 500, 78
+local WIDTH, HEIGHT, CARD_HEIGHT = 640, 456, 78
+local MARGIN, COLUMN_GAP, ROW = 20, 28, 24
 
+-- Where the XP came from, in the order shown. The rest only show if earned.
+local XP_PARTS = {
+	{ key = "kills", text = "Kills", always = true },
+	{ key = "assists", text = "Assists", always = false },
+	{ key = "headshots", text = "Headshots", always = false },
+	{ key = "objectives", text = "Objectives", always = false },
+	{ key = "win", text = "Win", always = false },
+	{ key = "time", text = "Time played", always = true },
+}
+local MAX_GUNS, MAX_ITEMS = 4, 3
 local KIND_NAMES: { [string]: string } = { KillEffect = "kill effect" }
 
 local function numberOr(value: unknown): number
 	return if typeof(value) == "number" then value else 0
+end
+
+-- The names in one line, the last ones only counted: the panel has room for a few.
+local function listed(names: { string }, most: number): string
+	if #names <= most then
+		return UiKit.escape(table.concat(names, ", "))
+	end
+	return `{UiKit.escape(table.concat(names, ", ", 1, most))} and {#names - most} more`
 end
 
 -- What the match earned beyond XP (Career.Grants): Merits, crates, levels,
@@ -40,11 +60,11 @@ end
 local function rewardLines(rewards: { [string]: any }): { string }
 	local lines = {}
 	local merits, crates = numberOr(rewards.merits), numberOr(rewards.crates)
-	local summary = { `+{merits} Merits` }
+	local summary = { `+{UiKit.thousands(merits)} Merits` }
 	if crates > 0 then
 		table.insert(summary, `+{crates} supply crate{if crates == 1 then "" else "s"}`)
 	end
-	table.insert(lines, `<font color="#ffc83c">{table.concat(summary, " · ")}</font>`)
+	table.insert(lines, `Earned: <b>{table.concat(summary, ", ")}</b>`)
 	local goals = {}
 	if rewards.firstWin == true then
 		table.insert(goals, "First win of the day")
@@ -63,7 +83,7 @@ local function rewardLines(rewards: { [string]: any }): { string }
 		end
 	end
 	if #names > 0 then
-		table.insert(lines, `Unlocked: <b>{UiKit.escape(table.concat(names, ", "))}</b>`)
+		table.insert(lines, `Unlocked: <b>{listed(names, MAX_GUNS)}</b>`)
 	end
 	local items = {}
 	for _, key in if typeof(rewards.items) == "table" then rewards.items else {} do
@@ -76,14 +96,14 @@ local function rewardLines(rewards: { [string]: any }): { string }
 		end
 	end
 	if #items > 0 then
-		table.insert(lines, `New: {UiKit.escape(table.concat(items, ", "))}`)
+		table.insert(lines, `New: {listed(items, MAX_ITEMS)}`)
 	end
 	return lines
 end
 
 -- The panel over the results: the level just reached and the gun it unlocks.
 local function announceLevel(level: number)
-	levelTitle.Text = `LEVEL UP  ·  {level}`
+	levelTitle.Text = `Level {level}`
 	local guns = LevelBar.gunNames(level)
 	levelDetail.Text = if guns then `New gun: <b>{UiKit.escape(guns)}</b>` else "Merits and skins earned"
 	levelCard.Visible = true
@@ -105,54 +125,133 @@ local function showLevel(data: { [string]: any })
 	end
 end
 
+local function line(name: string, x: number, y: number, width: number, size: number): TextLabel
+	return UiKit.text(
+		content,
+		name,
+		UDim2.fromOffset(width, ROW),
+		UDim2.fromOffset(x, y),
+		size,
+		Enum.TextXAlignment.Left
+	)
+end
+
+local function heading(text: string, x: number, y: number, width: number)
+	local label = line("Heading", x, y, width, 19)
+	label.Font = UiKit.FONT_DISPLAY
+	label.Text = text
+end
+
+-- A row of a table: words on the left, a number on the right.
+local function tableRow(x: number, y: number, width: number, left: string, right: string, striped: boolean)
+	local row = Instance.new("Frame")
+	row.Name = "Row"
+	row.BorderSizePixel = 0
+	row.BackgroundColor3 = Color3.new(1, 1, 1)
+	row.BackgroundTransparency = if striped then 0.95 else 1
+	row.Position = UDim2.fromOffset(x, y)
+	row.Size = UDim2.fromOffset(width, ROW)
+	row.Parent = content
+	for _, side in
+		{
+			{ text = left, align = Enum.TextXAlignment.Left },
+			{ text = right, align = Enum.TextXAlignment.Right },
+		}
+	do
+		local label = UiKit.text(row, "Text", UDim2.new(1, -12, 1, 0), UDim2.fromOffset(6, 0), 15, side.align)
+		label.Text = side.text
+	end
+end
+
+local function drawTop(top: { any }, x: number, y: number, width: number)
+	heading("Top players", x, y, width)
+	for index, row in top do
+		if typeof(row) == "table" and typeof(row.name) == "string" then
+			tableRow(
+				x,
+				y + 2 + ROW * index,
+				width,
+				`{index}. {UiKit.escape(row.name)}`,
+				`{numberOr(row.kills)} / {numberOr(row.deaths)}   <b>{numberOr(row.score)}</b>`,
+				index % 2 == 1
+			)
+		end
+	end
+end
+
+local function drawXp(xp: { [string]: any }, x: number, y: number, width: number)
+	heading("XP earned", x, y, width)
+	local index = 0
+	for _, part in XP_PARTS do
+		local value = numberOr(xp[part.key])
+		if value > 0 or part.always then
+			index += 1
+			tableRow(x, y + 2 + ROW * index, width, part.text, tostring(value), index % 2 == 1)
+		end
+	end
+	tableRow(x, y + 4 + ROW * (index + 1), width, "<b>Total</b>", `<b>+{numberOr(xp.total)}</b>`, false)
+end
+
+-- "Domination on Iron Loop" and, with teams, the final score.
+local function describe(data: { [string]: any }): string
+	local text = if typeof(data.map) == "string" then UiKit.escape(data.map) else ""
+	if typeof(data.modeName) == "string" then
+		text = `{UiKit.escape(data.modeName)} on {text}`
+	end
+	if UiKit.freeForAll() then
+		if typeof(data.winnerName) == "string" then
+			text ..= `. Winner: <b>{UiKit.escape(data.winnerName)}</b>`
+		end
+		return text
+	end
+	local mine = UiKit.myTeam()
+	local ours: number?, theirs: number? = nil, nil
+	for team, score in if typeof(data.scores) == "table" then data.scores else {} do
+		if team == mine then
+			ours = numberOr(score)
+		else
+			theirs = numberOr(score)
+		end
+	end
+	return if ours and theirs then `{text}. Final score <b>{ours} to {theirs}</b>` else text
+end
+
 local function show(results: unknown)
 	if typeof(results) ~= "table" then
 		return
 	end
 	local data = results :: { [string]: any }
-	local lines = {}
-	local outcome = TITLES[data.outcome] or "MATCH OVER"
-	table.insert(lines, `<font size="40"><b>{outcome}</b></font>`)
-	if typeof(data.map) == "string" then
-		local mode = if typeof(data.modeName) == "string" then `{data.modeName}  ·  ` else ""
-		table.insert(lines, `<font color="#a0a09b">{UiKit.escape(mode .. data.map)}</font>`)
-	end
-	if UiKit.freeForAll() and typeof(data.winnerName) == "string" then
-		table.insert(lines, `Winner: <b>{UiKit.escape(data.winnerName)}</b>`)
-	end
-	table.insert(lines, "")
+	content:ClearAllChildren()
+	local wide = WIDTH - 2 * MARGIN
+	local title = UiKit.text(
+		content,
+		"Outcome",
+		UDim2.fromOffset(wide, 56),
+		UDim2.fromOffset(MARGIN, 8),
+		50,
+		Enum.TextXAlignment.Left
+	)
+	title.Font = UiKit.FONT_DISPLAY
+	title.Text = TITLES[data.outcome] or "Match over"
+	title.TextColor3 = TITLE_COLOURS[data.outcome] or UiKit.TEXT
+	local about = line("About", MARGIN, 66, wide, 15)
+	about.TextColor3 = UiKit.MUTED
+	about.Text = describe(data)
+
+	local half = (wide - COLUMN_GAP) / 2
 	if typeof(data.top) == "table" then
-		table.insert(lines, "<b>Top players</b>")
-		for index, row in data.top do
-			if typeof(row) == "table" and typeof(row.name) == "string" then
-				table.insert(
-					lines,
-					`{index}. {UiKit.escape(row.name)}   {numberOr(row.score)} pts   {numberOr(row.kills)}/{numberOr(
-						row.deaths
-					)}`
-				)
-			end
-		end
+		drawTop(data.top, MARGIN, 104, half)
 	end
 	if typeof(data.xp) == "table" then
-		local xp = data.xp
-		table.insert(lines, "")
-		table.insert(lines, `<b>+{numberOr(xp.total)} XP</b>`)
-		table.insert(
-			lines,
-			`<font color="#a0a09b">kills {numberOr(xp.kills)} · assists {numberOr(xp.assists)} · headshots {numberOr(
-				xp.headshots
-			)}{if numberOr(xp.objectives) > 0 then ` · objectives {xp.objectives}` else ""} · win {numberOr(
-				xp.win
-			)} · time {numberOr(xp.time)}</font>`
-		)
+		drawXp(data.xp, MARGIN + half + COLUMN_GAP, 104, half)
 	end
 	if typeof(data.rewards) == "table" then
-		for _, line in rewardLines(data.rewards) do
-			table.insert(lines, line)
-		end
+		local rewards = line("Rewards", MARGIN, 292, wide, 15)
+		rewards.Size = UDim2.fromOffset(wide, HEIGHT - 292 - LevelBar.HEIGHT - 20)
+		rewards.TextYAlignment = Enum.TextYAlignment.Top
+		rewards.TextWrapped = true
+		rewards.Text = table.concat(rewardLines(data.rewards), "\n")
 	end
-	body.Text = table.concat(lines, "\n")
 	WeaponPicker.setOpen(false) -- one menu at a time (B-13)
 	gui.Enabled = true
 	showLevel(data)
@@ -165,7 +264,7 @@ local function buildLevelCard(holder: Instance)
 		UDim2.fromOffset(WIDTH, CARD_HEIGHT),
 		UDim2.new(0.5, 0, 0, CARD_HEIGHT / 2)
 	)
-	levelCard.BackgroundTransparency = 0.08
+	levelCard.BackgroundTransparency = 0
 	levelCard.Visible = false
 	levelScale = Instance.new("UIScale")
 	levelScale.Parent = levelCard
@@ -174,7 +273,7 @@ local function buildLevelCard(holder: Instance)
 	edge.Parent = levelCard
 	UiKit.accented(edge, "Color")
 	levelTitle = UiKit.text(levelCard, "Title", UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, 8), 30)
-	levelTitle.Font = UiKit.FONT_BOLD
+	levelTitle.Font = UiKit.FONT_DISPLAY
 	UiKit.accented(levelTitle, "TextColor3")
 	levelDetail = UiKit.text(levelCard, "Detail", UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 46), 17)
 end
@@ -198,17 +297,14 @@ function Results.start()
 		UDim2.fromOffset(0, CARD_HEIGHT + 8),
 		Vector2.zero
 	)
-	bar = LevelBar.new(panel, WIDTH - 180, UDim2.fromOffset(16, HEIGHT - LevelBar.HEIGHT - 12))
+	panel.BackgroundTransparency = UiKit.SOLID
+	content = Instance.new("Frame")
+	content.Name = "Content"
+	content.BackgroundTransparency = 1
+	content.Size = UDim2.fromScale(1, 1)
+	content.Parent = panel
+	bar = LevelBar.new(panel, WIDTH - 180, UDim2.fromOffset(MARGIN - 12, HEIGHT - LevelBar.HEIGHT - 12))
 	bar.frame.BackgroundTransparency = 1
-	body = UiKit.text(
-		panel,
-		"Body",
-		UDim2.fromOffset(WIDTH - 32, HEIGHT - LevelBar.HEIGHT - 32),
-		UDim2.fromOffset(16, 14),
-		17
-	)
-	body.TextWrapped = true
-	body.TextYAlignment = Enum.TextYAlignment.Top
 	-- A modal button so the mouse is free on the results screen.
 	local close = UiKit.button(
 		panel,

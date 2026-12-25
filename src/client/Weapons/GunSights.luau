@@ -8,7 +8,7 @@ local GunSights = {}
 
 local at = GunParts.at
 local DARK, STEEL, GLASS, RETICLE = GunParts.DARK, GunParts.STEEL, GunParts.GLASS, GunParts.RETICLE
-local HOUSING = Color3.fromRGB(38, 40, 44)
+local HOUSING = Color3.fromRGB(52, 53, 56)
 
 type Builder = GunParts.Builder
 type Fitted = GunParts.Fitted
@@ -59,7 +59,9 @@ function GunSights.irons(
 			DARK
 		)
 	end
-	b.add("RearSightBase", Vector3.new(0.12, 0.025, 0.07), at(0, rear.base + 0.0125, rear.z), DARK)
+	b.add("RearSightBase", Vector3.new(0.13, 0.03, 0.09), at(0, rear.base + 0.0125, rear.z), DARK, {
+		shape = "Soft",
+	})
 	local frontHeight = math.max(line - front.base, 0.03)
 	b.add(
 		"FrontPost",
@@ -101,11 +103,12 @@ end
 
 local function mount(b: Builder, bottom: number, base: number, z: number, length: number)
 	local height = math.max(bottom - base, 0.02)
-	b.add("OpticMount", Vector3.new(0.12, height, length), at(0, base + height / 2, z), DARK)
-	b.add("MountScrew", Vector3.new(0.045, 0.045, 0.15), at(0, base + 0.03, z) * GunParts.ACROSS, STEEL, {
+	b.add("OpticMount", Vector3.new(0.13, height, length), at(0, base + height / 2, z), DARK, {
+		shape = "Soft",
+	})
+	b.add("MountScrew", Vector3.new(0.055, 0.055, 0.17), at(0, base + 0.03, z) * GunParts.ACROSS, STEEL, {
 		fine = true,
-		shape = "Cylinder",
-		material = "Metal",
+		shape = "Knurl",
 	})
 end
 
@@ -119,57 +122,64 @@ local function window(
 	depth: number,
 	rim: number
 )
-	for _, x in { -1, 1 } do
-		b.add(
-			"OpticSide",
-			Vector3.new(rim, height + rim * 2, depth),
-			at(x * (width + rim) / 2, line, z),
-			HOUSING
-		)
-	end
-	b.add("OpticTop", Vector3.new(width + rim * 2, rim, depth), at(0, line + (height + rim) / 2, z), HOUSING)
+	local open = GunParts.OPENING.Window
 	b.add(
-		"OpticBottom",
-		Vector3.new(width + rim * 2, rim, depth * 1.3),
-		at(0, line - (height + rim) / 2, z),
-		HOUSING
+		"OpticFrame",
+		Vector3.new(math.max(width / open, width + rim * 2), math.max(height / open, height + rim * 2), depth),
+		at(0, line, z),
+		HOUSING,
+		{ shape = "Window" }
 	)
 end
 
--- A round tube red dot: eight thin walls make the ring.
+-- A round tube red dot with a raised front ring.
 local function redDot(b: Builder, line: number, base: number, z: number)
-	local radius, length = 0.125, 0.18
-	mount(b, line - radius, base, z, 0.2)
-	for index = 0, 7 do
-		local turn = CFrame.new(0, line, z) * CFrame.Angles(0, 0, index * math.pi / 4)
+	local diameter, length = 0.265, 0.16
+	mount(b, line - diameter / 2 + 0.01, base, z, 0.2)
+	b.add("OpticTube", Vector3.new(diameter, diameter, length), at(0, line, z), HOUSING, { shape = "Tube" })
+	for _, end_ in { -1, 1 } do
 		b.add(
-			"OpticTube",
-			Vector3.new(0.11, 0.018, length),
-			turn * at(0, radius, 0),
-			HOUSING,
-			{ fine = index % 2 == 1 }
+			"OpticRing",
+			Vector3.new(diameter * 1.08, diameter * 1.08, 0.045),
+			at(0, line, z + end_ * length * 0.42),
+			DARK,
+			{ shape = "Tube", fine = end_ == 1 }
 		)
 	end
-	b.add("OpticKnob", Vector3.new(0.07, 0.07, 0.06), at(0.15, line, z - 0.02) * GunParts.ACROSS, DARK, {
+	b.add("OpticKnob", Vector3.new(0.08, 0.08, 0.06), at(0.155, line, z) * GunParts.ACROSS, DARK, {
+		shape = "Knurl",
+	})
+	b.add("OpticBattery", Vector3.new(0.07, 0.07, 0.05), at(0, line - 0.145, z - 0.09), DARK, {
 		shape = "Cylinder",
+		fine = true,
 	})
 	glass(b, line, z - length / 2 + 0.02, 0.19, 0.19)
 	dot(b, line, z - 0.06, 0.01)
 end
 
 local function reflex(b: Builder, line: number, base: number, z: number)
-	mount(b, line - 0.085, base, z, 0.22)
-	window(b, line, z - 0.06, 0.17, 0.14, 0.03, 0.016)
-	b.add("OpticBody", Vector3.new(0.17, 0.035, 0.2), at(0, line - 0.09, z + 0.02), HOUSING)
-	glass(b, line, z - 0.06, 0.17, 0.14)
+	mount(b, line - 0.1, base, z, 0.22)
+	window(b, line, z - 0.06, 0.18, 0.165, 0.035, 0.016)
+	b.add("OpticBody", Vector3.new(0.18, 0.045, 0.21), at(0, line - 0.095, z + 0.02), HOUSING, {
+		shape = "Soft",
+	})
+	glass(b, line, z - 0.06, 0.18, 0.165)
 	dot(b, line, z - 0.055, 0.009)
 end
 
 local function holo(b: Builder, line: number, base: number, z: number)
 	mount(b, line - 0.115, base, z, 0.34)
 	window(b, line, z - 0.04, 0.21, 0.18, 0.15, 0.024)
-	b.add("OpticBody", Vector3.new(0.24, 0.07, 0.36), at(0, line - 0.13, z + 0.02), HOUSING)
-	b.add("OpticHood", Vector3.new(0.2, 0.02, 0.2), at(0, line + 0.125, z - 0.04), DARK)
+	b.add("OpticBody", Vector3.new(0.24, 0.075, 0.36), at(0, line - 0.135, z + 0.02), HOUSING, {
+		shape = "Soft",
+	})
+	b.add("OpticHood", Vector3.new(0.22, 0.02, 0.17), at(0, line + 0.125, z - 0.04), DARK, { shape = "Soft" })
+	for _, x in { -0.05, 0.05 } do
+		b.add("OpticButton", Vector3.new(0.04, 0.02, 0.02), at(x, line - 0.13, z + 0.2), RETICLE, {
+			fine = true,
+			material = "Rubber",
+		})
+	end
 	glass(b, line, z - 0.08, 0.21, 0.18)
 	dot(b, line, z - 0.07, 0.009)
 	-- The ring around the dot.
@@ -185,10 +195,11 @@ end
 -- A short fixed sight in a stepped housing, a little magnified.
 local function prism(b: Builder, line: number, base: number, z: number)
 	mount(b, line - 0.115, base, z, 0.3)
-	window(b, line, z - 0.09, 0.2, 0.19, 0.07, 0.028)
-	window(b, line, z + 0.02, 0.2, 0.19, 0.15, 0.014)
-	b.add("OpticTurret", Vector3.new(0.07, 0.07, 0.05), at(0.135, line, z + 0.02) * GunParts.ACROSS, DARK, {
-		shape = "Cylinder",
+	window(b, line, z - 0.1, 0.21, 0.2, 0.07, 0.03)
+	window(b, line, z + 0.02, 0.2, 0.19, 0.2, 0.014)
+	b.add("OpticBody", Vector3.new(0.2, 0.05, 0.3), at(0, line - 0.14, z), HOUSING, { shape = "Soft" })
+	b.add("OpticTurret", Vector3.new(0.08, 0.08, 0.05), at(0.15, line, z + 0.02) * GunParts.ACROSS, DARK, {
+		shape = "Knurl",
 	})
 	b.add("OpticFibre", Vector3.new(0.022, 0.014, 0.12), at(0, line + 0.115, z + 0.02), RETICLE, {
 		fine = true,
@@ -223,46 +234,57 @@ function GunSights.lengthOf(id: string): number
 	return LENGTHS[id] or 0.6
 end
 
--- A magnifying scope on two rings.
+-- A magnifying scope on two rings: a slim tube, a belled front with the glass
+-- set back in it, an eyepiece, a zoom ring and two turrets.
 function GunSights.scope(b: Builder, y: number, z: number, length: number, base: number)
-	local function tube(name: string, diameter: number, tubeLength: number, offset: number)
-		b.add(name, Vector3.new(diameter, diameter, tubeLength), at(0, y, z + offset), HOUSING, {
-			shape = "Cylinder",
-			material = "Metal",
-		})
+	local function tube(name: string, shape: GunParts.Shape, diameter: number, long: number, offset: number)
+		b.add(name, Vector3.new(diameter, diameter, long), at(0, y, z + offset), HOUSING, { shape = shape })
 	end
-	tube("Scope", 0.11, length, 0)
-	tube("ScopeObjective", 0.2, length * 0.28, -length * 0.42)
-	tube("ScopeNeck", 0.15, length * 0.1, -length * 0.25)
-	tube("ScopeEyepiece", 0.165, length * 0.22, length * 0.42)
-	for _, lens in { { -length * 0.563, 0.18 }, { length * 0.533, 0.145 } } do
+	tube("Scope", "Cylinder", 0.115, length, 0)
+	tube("ScopeNeck", "Cylinder", 0.155, length * 0.1, -length * 0.26)
+	tube("ScopeObjective", "Tube", 0.21, length * 0.28, -length * 0.42)
+	tube("ScopeBell", "Cylinder", 0.19, length * 0.05, -length * 0.31)
+	tube("ScopeEyeNeck", "Cylinder", 0.145, length * 0.06, length * 0.32)
+	tube("ScopeEyepiece", "Tube", 0.18, length * 0.2, length * 0.43)
+	b.add("ScopeFrontRing", Vector3.new(0.222, 0.222, 0.03), at(0, y, z - length * 0.55), DARK, {
+		shape = "Ring",
+		fine = true,
+	})
+	for _, lens in { { -length * 0.52, 0.172 }, { length * 0.5, 0.147 } } do
 		b.add("ScopeLens", Vector3.new(lens[2], lens[2], 0.012), at(0, y, z + lens[1]), GLASS, {
 			shape = "Cylinder",
 			material = "Glass",
 			fine = lens[1] > 0,
 		})
 	end
-	b.add("ScopeZoomRing", Vector3.new(0.18, 0.18, 0.04), at(0, y, z + length * 0.28), DARK, {
-		shape = "Cylinder",
+	b.add("ScopeZoomRing", Vector3.new(0.17, 0.17, 0.05), at(0, y, z + length * 0.27), DARK, {
+		shape = "Knurl",
 		fine = true,
 	})
+	b.add("ScopeHub", Vector3.new(0.15, 0.15, 0.13), at(0, y, z), HOUSING, { shape = "Soft" })
 	b.add(
 		"ScopeTurret",
-		Vector3.new(0.085, 0.085, 0.09),
-		at(0, y + 0.085, z) * CFrame.Angles(math.pi / 2, 0, 0),
+		Vector3.new(0.09, 0.09, 0.09),
+		at(0, y + 0.1, z) * CFrame.Angles(math.pi / 2, 0, 0),
 		DARK,
-		{
-			shape = "Cylinder",
-		}
+		{ shape = "Knurl" }
 	)
-	b.add("ScopeTurretSide", Vector3.new(0.085, 0.085, 0.09), at(0.085, y, z) * GunParts.ACROSS, DARK, {
-		shape = "Cylinder",
+	b.add("ScopeTurretSide", Vector3.new(0.09, 0.09, 0.09), at(0.1, y, z) * GunParts.ACROSS, DARK, {
+		shape = "Knurl",
 	})
-	for _, side in { -0.16, 0.18 } do
+	for _, side in { -0.17, 0.19 } do
 		local height = math.max(y - base, 0.02)
-		b.add("ScopeRing", Vector3.new(0.11, height, 0.07), at(0, base + height / 2, z + length * side), DARK)
-		b.add("ScopeClamp", Vector3.new(0.135, 0.135, 0.06), at(0, y, z + length * side), DARK, {
-			shape = "Cylinder",
+		b.add(
+			"ScopeMount",
+			Vector3.new(0.12, height, 0.08),
+			at(0, base + height / 2, z + length * side),
+			DARK,
+			{
+				shape = "Soft",
+			}
+		)
+		b.add("ScopeClamp", Vector3.new(0.15, 0.15, 0.065), at(0, y, z + length * side), DARK, {
+			shape = "Ring",
 			fine = true,
 		})
 	end

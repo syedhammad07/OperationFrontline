@@ -4,6 +4,9 @@
 
 local ReloadMotion = require("../src/shared/Weapons/ReloadMotion")
 local T = require("./lib/TestKit")
+local roblox = require("@lune/roblox")
+
+local Vector3, CFrame = roblox.Vector3, roblox.CFrame
 
 local STEPS = 200
 local KINDS: { ReloadMotion.Kind } = { "Tactical", "Empty", "PerRound" }
@@ -42,6 +45,16 @@ T.describe("Reload motion", function()
 					T.equal(pose.hand > 0.9, true)
 				end
 			end
+		end
+	end)
+
+	T.it("keeps the hand on the magazine while it swings out", function()
+		local grip = Vector3.new(0, -0.1, -1.2)
+		local swung = CFrame.new(-0.12, -0.95, 0.2) * CFrame.Angles(0.5, 0, 0.2)
+		for _, hold in { Vector3.new(0, -0.6, -0.3), Vector3.new(0, -0.7, -0.9), Vector3.new(0, 0.3, -0.5) } do
+			local pose = { magazine = 1, hand = 1, bolt = 0, tilt = 0 }
+			local hand = grip + ReloadMotion.handShift(hold - grip, hold, swung, pose)
+			T.equal((hand - swung * hold).Magnitude < 1e-4, true)
 		end
 	end)
 

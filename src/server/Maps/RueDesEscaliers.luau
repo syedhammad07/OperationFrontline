@@ -35,9 +35,10 @@ RueDesEscaliers.lighting = {
 	atmosphereColor = Color3.fromRGB(200, 186, 200),
 	atmosphereDecay = Color3.fromRGB(120, 110, 140),
 	grade = { brightness = 0.04, contrast = 0.1, saturation = 0.02, tint = Color3.fromRGB(246, 236, 246) },
-	bloom = { intensity = 0.6, size = 24, threshold = 1.3 },
+	bloom = { intensity = 0.35, size = 24, threshold = 2 },
 	ambient = Color3.fromRGB(96, 90, 104),
 	exposure = 0.25,
+	glare = 0.5, -- snow and white boards: without this they burn out
 	clouds = { cover = 0.75, density = 0.6, color = Color3.fromRGB(200, 190, 200) },
 } :: MapKit.Lighting
 
@@ -278,15 +279,15 @@ local function galleries(map: Instance)
 				Enum.Material.Snow
 			)
 			-- An iron railing along the edge (see-through), posts down to the street.
-			local rail = CityKit.detail(
+			CityKit.railing(
 				map,
 				"GalleryRail",
-				Vector3.new(x1 - x0, 3, 0.2),
 				CFrame.new((x0 + x1) / 2, GALLERY.y + 1.5, outer),
-				IRON,
-				Enum.Material.Metal
+				x1 - x0,
+				3,
+				0.2,
+				IRON
 			)
-			rail.Transparency = 0.45
 			CityKit.detail(
 				map,
 				"GalleryHandrail",
@@ -689,7 +690,7 @@ function RueDesEscaliers.build(map: Model)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), SNOW, Enum.Material.Snow)
 	MapKit.menuShot(map, 1, Vector3.new(-83, 9, 10), Vector3.new(-10, 15, -4))
 	MapKit.menuShot(map, 2, Vector3.new(-82, 18, 9), Vector3.new(-32, 9, 2))
-	MapKit.menuShot(map, 3, Vector3.new(-104, 6, 53), Vector3.new(-40, 6, 53))
+	MapKit.menuShot(map, 3, Vector3.new(-104, 6, 50), Vector3.new(-40, 6, 53))
 end
 
 return RueDesEscaliers

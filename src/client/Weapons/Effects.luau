@@ -16,14 +16,21 @@ local SoundBank = require(ReplicatedStorage.Shared.Audio.SoundBank)
 local Effects = {}
 
 local FLASH_SECONDS = 0.05
-local IMPACT_SECONDS = 0.8
+local IMPACT_SECONDS = 6 -- a bullet hole; the oldest is re-used when they run out
+local HOLE_STUDS, BODY_MARK_STUDS = 0.13, 0.06
+local CASE_SECONDS = 0.7
+local CASE_SPIN = 30 -- radians a second
 local BODY_IMPACT_SECONDS = 0.08 -- gone before it can hide the target (B-23)
 local TRACER_WIDTH = 0.07
 local FLASH_COLOR = Color3.fromRGB(255, 214, 140)
 local TRACER_COLOR = Color3.fromRGB(255, 236, 180)
-local IMPACT_WORLD = Color3.fromRGB(60, 58, 55)
+local IMPACT_WORLD = Color3.fromRGB(28, 27, 26)
+local CASE_COLOR = Color3.fromRGB(196, 152, 72)
+local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
+local SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
 local IMPACT_CHARACTER = Color3.fromRGB(150, 145, 135) -- dust off the uniform; no blood (GDD, Positioning)
-local PUFF_PARTICLES = 6
+local PUFF_PARTICLES = 5
+local SPARK_PARTICLES = 7
 local BURST_PARTICLES = 3
 -- Puff colour by surface (SoundBank.surface groups Roblox materials).
 local SURFACE_PUFF: { [string]: Color3 } = {
@@ -71,7 +78,7 @@ end
 type Pool = { free: { Part }, count: number, limit: number, make: () -> Part }
 
 local REST = CFrame.new(0, -5000, 0)
-local MAX_FLASHES, MAX_TRACERS, MAX_IMPACTS = 40, 220, 120
+local MAX_FLASHES, MAX_TRACERS, MAX_IMPACTS, MAX_CASES = 40, 220, 120, 24
 
 local function take(pool: Pool): Part?
 	local spare = table.remove(pool.free)
@@ -107,7 +114,7 @@ local flashes: Pool = {
 		-- A brief starburst round the core, from Roblox's bundled sparkle.
 		local burst = Instance.new("ParticleEmitter")
 		burst.Name = "Burst"
-		burst.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		burst.Texture = SPARK_TEXTURE
 		burst.Color = ColorSequence.new(FLASH_COLOR)
 		burst.LightEmission = 1
 		burst.Size = NumberSequence.new(1.1, 0.3)
@@ -119,6 +126,19 @@ local flashes: Pool = {
 		burst.EmissionDirection = Enum.NormalId.Front
 		burst.Rate = 0
 		burst.Parent = flash
+		-- A thin wisp left hanging at the muzzle.
+		local smoke = Instance.new("ParticleEmitter")
+		smoke.Name = "Smoke"
+		smoke.Texture = SMOKE_TEXTURE
+		smoke.Color = ColorSequence.new(Color3.fromRGB(200, 200, 200))
+		smoke.Size = NumberSequence.new(0.2, 0.9)
+		smoke.Transparency = NumberSequence.new(0.86, 1)
+		smoke.Lifetime = NumberRange.new(0.25, 0.45)
+		smoke.Speed = NumberRange.new(1, 3)
+		smoke.Rotation = NumberRange.new(0, 360)
+		smoke.EmissionDirection = Enum.NormalId.Front
+		smoke.Rate = 0
+		smoke.Parent = flash
 		return flash
 	end,
 }
@@ -137,26 +157,87 @@ local tracers: Pool = {
 	end,
 }
 
-local impacts: Pool = {
+-- Empty cases thrown from the gun on screen. They fall under gravity.
+local cases: Pool = {
 	free = {},
 	count = 0,
-	limit = MAX_IMPACTS,
+	limit = MAX_CASES,
 	make = function(): Part
-		local mark = effectPart("Impact", Vector3.new(0.35, 0.35, 0.05), IMPACT_WORLD, Enum.Material.Slate)
-		-- A short burst of Roblox's default particle, thrown along the surface normal.
-		local emitter = Instance.new("ParticleEmitter")
-		emitter.Name = "Puff"
-		emitter.Size = NumberSequence.new(0.25, 0.05)
-		emitter.Transparency = NumberSequence.new(0.2, 1)
-		emitter.Lifetime = NumberRange.new(0.2, 0.45)
-		emitter.Speed = NumberRange.new(6, 12)
-		emitter.SpreadAngle = Vector2.new(35, 35)
-		emitter.EmissionDirection = Enum.NormalId.Front -- the mark looks out of the surface
-		emitter.Rate = 0
-		emitter.Parent = mark
-		return mark
+		local case = effectPart("Case", Vector3.new(0.13, 0.045, 0.045), CASE_COLOR, Enum.Material.Metal)
+		case.Shape = Enum.PartType.Cylinder
+		return case
 	end,
 }
+
+local function puff(parent: Instance, name: string, texture: string): ParticleEmitter
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Name = name
+	emitter.Texture = texture
+	emitter.EmissionDirection = Enum.NormalId.Front -- the mark looks out of the surface
+	emitter.Rate = 0
+	emitter.Parent = parent
+	return emitter
+end
+
+-- Bullet holes: a flat dark disc, with dust or sparks thrown off the surface.
+type Mark = { part: Part, disc: SpecialMesh, dust: ParticleEmitter, sparks: ParticleEmitter, shot: number }
+local marks: { Mark } = {}
+local nextMark = 1
+
+local function newMark(): Mark
+	local part = effectPart("Impact", Vector3.new(0.2, 0.2, 0.05), IMPACT_WORLD, Enum.Material.Slate)
+	part.CFrame = REST
+	local disc = Instance.new("SpecialMesh")
+	disc.MeshType = Enum.MeshType.Sphere -- squashed flat: a round hole
+	disc.Parent = part
+	local dust = puff(part, "Dust", SMOKE_TEXTURE)
+	dust.Size = NumberSequence.new(0.25, 1.1)
+	dust.Transparency = NumberSequence.new(0.45, 1)
+	dust.Lifetime = NumberRange.new(0.3, 0.6)
+	dust.Speed = NumberRange.new(2, 6)
+	dust.Drag = 4
+	dust.SpreadAngle = Vector2.new(28, 28)
+	dust.Rotation = NumberRange.new(0, 360)
+	local sparks = puff(part, "Sparks", SPARK_TEXTURE)
+	sparks.Size = NumberSequence.new(0.16, 0.02)
+	sparks.Transparency = NumberSequence.new(0, 1)
+	sparks.Lifetime = NumberRange.new(0.12, 0.3)
+	sparks.Speed = NumberRange.new(10, 20)
+	sparks.Acceleration = Vector3.new(0, -40, 0)
+	sparks.SpreadAngle = Vector2.new(45, 45)
+	sparks.LightEmission = 1
+	part.Parent = Effects.folder()
+	return { part = part, disc = disc, dust = dust, sparks = sparks, shot = 0 }
+end
+
+local function takeMark(): Mark
+	local mark = marks[nextMark]
+	if not mark then
+		mark = newMark()
+		marks[nextMark] = mark
+	end
+	nextMark = nextMark % MAX_IMPACTS + 1
+	mark.shot += 1
+	return mark
+end
+
+-- Throws an empty case out of the gun on screen, to the right of `from`.
+function Effects.eject(from: CFrame, carried: Vector3)
+	local case = take(cases)
+	if not case then
+		return
+	end
+	local random = math.random
+	case.CFrame = from * CFrame.Angles(0, math.pi / 2, 0)
+	case.Anchored = false
+	case.AssemblyLinearVelocity = carried
+		+ from:VectorToWorldSpace(Vector3.new(7 + random() * 3, 6 + random() * 3, 1 + random() * 2))
+	case.AssemblyAngularVelocity = Vector3.new(random() - 0.5, random() - 0.5, random() - 0.5) * CASE_SPIN * 2
+	task.delay(CASE_SECONDS, function()
+		case.Anchored = true
+		giveBack(cases, case)
+	end)
+end
 
 function Effects.muzzleFlash(position: Vector3, direction: Vector3, style: FlashStyle?)
 	local flash = take(flashes)
@@ -174,6 +255,9 @@ function Effects.muzzleFlash(position: Vector3, direction: Vector3, style: Flash
 	light.Enabled = kind ~= "Suppressed"
 	if kind == "Normal" then
 		(flash:FindFirstChild("Burst") :: ParticleEmitter):Emit(BURST_PARTICLES)
+	end
+	if kind ~= "Suppressed" then
+		(flash:FindFirstChild("Smoke") :: ParticleEmitter):Emit(1)
 	end
 	task.delay(FLASH_SECONDS, function()
 		light.Enabled = false
@@ -208,23 +292,27 @@ function Effects.placeTracer(tracer: Part, from: Vector3, to: Vector3)
 end
 
 function Effects.impact(position: Vector3, normal: Vector3, onCharacter: boolean, material: Enum.Material?)
-	local mark = take(impacts)
-	if not mark then
-		return
-	end
-	mark.Size = if onCharacter then Vector3.new(0.06, 0.06, 0.06) else Vector3.new(0.35, 0.35, 0.05)
-	mark.Color = if onCharacter then IMPACT_CHARACTER else IMPACT_WORLD
-	mark.Material = Enum.Material.Slate
-	mark.CFrame = CFrame.lookAt(position + normal * 0.02, position + normal)
+	local mark = takeMark()
+	local part, shot = mark.part, mark.shot
+	local size = if onCharacter then BODY_MARK_STUDS else HOLE_STUDS
+	mark.disc.Scale = Vector3.new(size / 0.2, size / 0.2, 0.3)
+	part.Color = if onCharacter then IMPACT_CHARACTER else IMPACT_WORLD
+	part.CFrame = CFrame.lookAt(position + normal * 0.005, position + normal)
 	if not onCharacter then
 		local surface = SoundBank.surface(if material then material.Name else "Concrete")
-		local color = SURFACE_PUFF[surface] or SURFACE_PUFF.Concrete
-		local emitter = mark:FindFirstChild("Puff") :: ParticleEmitter
-		emitter.Color = ColorSequence.new(color)
-		emitter.LightEmission = if color == SURFACE_PUFF.Metal then 1 else 0
-		emitter:Emit(PUFF_PARTICLES)
+		if surface == "Metal" then
+			mark.sparks.Color = ColorSequence.new(SURFACE_PUFF.Metal)
+			mark.sparks:Emit(SPARK_PARTICLES)
+		else
+			mark.dust.Color = ColorSequence.new(SURFACE_PUFF[surface] or SURFACE_PUFF.Concrete)
+			mark.dust:Emit(PUFF_PARTICLES)
+		end
 	end
-	task.delay(if onCharacter then BODY_IMPACT_SECONDS else IMPACT_SECONDS, giveBack, impacts, mark)
+	task.delay(if onCharacter then BODY_IMPACT_SECONDS else IMPACT_SECONDS, function()
+		if mark.shot == shot then -- not re-used for a newer hit meanwhile
+			part.CFrame = REST
+		end
+	end)
 end
 
 return Effects

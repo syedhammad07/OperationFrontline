@@ -96,8 +96,10 @@ end
 -- Shows `totalXp` at once; returns the level it amounts to.
 function LevelBar.set(bar: Bar, totalXp: number): number
 	local level, into, needed = Xp.levelFor(totalXp)
-	bar.level.Text = `LEVEL {level}`
-	bar.amount.Text = if needed > 0 then `{math.floor(into)} / {needed} XP` else "TOP LEVEL"
+	bar.level.Text = `Level {level}`
+	bar.amount.Text = if needed > 0
+		then `{UiKit.thousands(into)} / {UiKit.thousands(needed)} XP`
+		else "Top level"
 	bar.fill.Size = UDim2.fromScale(if needed > 0 then into / needed else 1, 1)
 	bar.next.Text = nextReward(level)
 	return level

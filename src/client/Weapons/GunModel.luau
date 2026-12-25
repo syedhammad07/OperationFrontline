@@ -11,6 +11,9 @@ local PlaceholderModels = require(script.Parent.PlaceholderModels)
 
 local GunModel = {}
 
+local Shapes = ReplicatedStorage:WaitForChild("GunShapes")
+local PLAIN: { [string]: Enum.PartType } = { Ball = Enum.PartType.Ball, Wedge = Enum.PartType.Wedge }
+
 export type SkinColors = { [string]: { number } } -- body / furniture / metal → RGB
 export type Built = {
 	part: BasePart,
@@ -32,18 +35,27 @@ function GunModel.fitted(text: unknown): GunDetail.Fitted
 end
 
 local function makePart(piece: GunDetail.Piece): (BasePart, CFrame)
-	local part = Instance.new("Part")
-	part.Name = piece.name
 	local rest = piece.cframe
-	if piece.shape == "Cylinder" then
-		-- Roblox cylinders run along x; ours along z.
-		part.Shape = Enum.PartType.Cylinder
-		part.Size = Vector3.new(piece.size.Z, piece.size.Y, piece.size.X)
-		rest *= CFrame.Angles(0, math.pi / 2, 0)
-	else
-		part.Shape = (Enum.PartType :: any)[piece.shape]
+	local part: BasePart
+	local solid = Shapes:FindFirstChild(piece.shape)
+	if solid then
+		part = solid:Clone() :: BasePart
 		part.Size = piece.size
+	else
+		local plain = Instance.new("Part")
+		if piece.shape == "Cylinder" then
+			-- Roblox cylinders run along x; ours along z.
+			plain.Shape = Enum.PartType.Cylinder
+			plain.Size = Vector3.new(piece.size.Z, piece.size.Y, piece.size.X)
+			rest *= CFrame.Angles(0, math.pi / 2, 0)
+		else
+			plain.Shape = PLAIN[piece.shape] or Enum.PartType.Block
+			plain.Size = piece.size
+		end
+		part = plain
 	end
+	part.Name = piece.name
+	part.Anchored = false
 	part.Color = piece.color
 	part.Material = (Enum.Material :: any)[piece.material]
 	part.Transparency = piece.transparency
@@ -55,12 +67,10 @@ local function makePart(piece: GunDetail.Piece): (BasePart, CFrame)
 	return part, rest
 end
 
--- The parts, unparented, positioned around the gun's own origin.
--- `firstPerson` adds the arms and the fine detail.
-function GunModel.build(id: string, fitted: GunDetail.Fitted, firstPerson: boolean): { Built }
+local function assemble(pieces: { GunDetail.Piece }, arms: boolean, fine: boolean): { Built }
 	local list: { Built } = {}
-	for _, piece in GunDetail.build(id, PlaceholderModels.get(id), fitted) do
-		if (piece.fine or piece.arm) and not firstPerson then
+	for _, piece in pieces do
+		if (piece.fine and not fine) or (piece.arm and not arms) then
 			continue
 		end
 		local part, rest = makePart(piece)
@@ -70,6 +80,26 @@ function GunModel.build(id: string, fitted: GunDetail.Fitted, firstPerson: boole
 		)
 	end
 	return list
+end
+
+-- The parts, unparented, positioned around the gun's own origin.
+-- `firstPerson` adds the arms and the fine detail.
+function GunModel.build(id: string, fitted: GunDetail.Fitted, firstPerson: boolean): { Built }
+	return assemble(GunDetail.build(id, PlaceholderModels.get(id), fitted), firstPerson, firstPerson)
+end
+
+-- The gun on its own, for the menus: no arms, fine detail when it is close up.
+function GunModel.display(id: string, fitted: GunDetail.Fitted, fine: boolean): { Built }
+	return assemble(GunDetail.build(id, PlaceholderModels.get(id), fitted), false, fine)
+end
+
+-- Only what one attachment puts on this gun; empty if it changes nothing.
+function GunModel.attachment(id: string, attachment: string): { Built }
+	local spec, item = PlaceholderModels.get(id), Attachments.get(attachment)
+	if item and item.slot == "Optic" then -- whole, even where the gun already has one like it
+		return assemble(GunDetail.sight(spec, { [attachment] = true }), false, true)
+	end
+	return assemble(GunDetail.added(id, spec, attachment), false, true)
 end
 
 -- Paints a built gun with its skin, or back to its plain colours.

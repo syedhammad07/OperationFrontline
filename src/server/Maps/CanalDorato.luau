@@ -513,7 +513,7 @@ local function market(map: Instance)
 					Vector3.new(X(spot.X) - 2.8, top + 2.8, spot.Z - 0.8),
 					Vector3.new(X(spot.X) + 2.8, top + 3.8, spot.Z + 0.8),
 					CityKit.LEAVES,
-					Enum.Material.Grass
+					Enum.Material.LeafyGrass
 				)
 			)
 		end

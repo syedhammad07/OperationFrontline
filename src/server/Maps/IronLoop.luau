@@ -36,7 +36,7 @@ IronLoop.lighting = {
 	bloom = { intensity = 0.5, size = 22, threshold = 1.6 },
 	sunRays = { intensity = 0.02, spread = 0.4 },
 	ambient = Color3.fromRGB(120, 124, 130),
-	exposure = 0.1,
+	exposure = 0.45,
 	clouds = { cover = 0.86, density = 0.72, color = Color3.fromRGB(190, 194, 200) },
 } :: MapKit.Lighting
 
@@ -139,15 +139,7 @@ local function fireEscape(
 			ESCAPE,
 			Enum.Material.DiamondPlate
 		)
-		local rail = CityKit.detail(
-			map,
-			"EscapeRail",
-			Vector3.new(8, 3, 0.15),
-			CFrame.new(x, y + 1.6, z + out * 3.2),
-			ESCAPE,
-			Enum.Material.Metal
-		)
-		rail.Transparency = 0.35
+		CityKit.railing(map, "EscapeRail", CFrame.new(x, y + 1.6, z + out * 3.2), 8, 3, 0.18, ESCAPE)
 		if floor < floors - 1 then
 			local rise = floorHeight
 			local run = 6
@@ -494,15 +486,15 @@ local function deck(map: Instance)
 			STEEL,
 			Enum.Material.DiamondPlate
 		)
-		local rail = CityKit.detail(
+		CityKit.railing(
 			map,
 			"DeckRail",
-			Vector3.new(0.3, 3.4, 2 * HALF_Z),
-			CFrame.new(sx * (EL_X - 0.2), DECK_Y + 1.7, 0),
-			STEEL,
-			Enum.Material.Metal
+			CFrame.new(sx * (EL_X - 0.2), DECK_Y + 1.7, 0) * CFrame.Angles(0, math.rad(90), 0),
+			2 * HALF_Z,
+			3.4,
+			0.3,
+			STEEL
 		)
-		rail.Transparency = 0.3
 		for z = -HALF_Z + 10, HALF_Z - 10, 20 do
 			MapKit.box(
 				map,

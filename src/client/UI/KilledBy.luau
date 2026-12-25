@@ -54,9 +54,9 @@ local function onKillFeed(
 	detail.Text = string.format(
 		"%s%s",
 		UiKit.escape(if weapon then weapon.displayName else "Unknown"),
-		if headshot == true then "  ·  <b>HEADSHOT</b>" else ""
+		if headshot == true then ", <b>headshot</b>" else ""
 	)
-	last = `Killed by <b>{UiKit.escape(killerName)}</b>  ·  {detail.Text}`
+	last = `Killed by <b>{UiKit.escape(killerName)}</b> with {detail.Text}`
 	gui.Enabled = true
 	shownAt = os.clock()
 	local mine = shownAt
@@ -91,8 +91,8 @@ function KilledBy.start()
 		15,
 		Enum.TextXAlignment.Left
 	)
-	header.Font = UiKit.FONT_BOLD
-	header.Text = "KILLED BY"
+	header.Font = UiKit.FONT_DISPLAY
+	header.Text = "Killed by"
 	UiKit.accented(header, "TextColor3")
 	holder = Instance.new("Frame")
 	holder.Name = "CardHolder"

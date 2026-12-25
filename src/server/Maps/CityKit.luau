@@ -71,9 +71,9 @@ export type BlockSpec = {
 
 export type FaceFrame = { start: Vector3, along: Vector3, out: Vector3, length: number }
 
-CityKit.WINDOW_DAY = Color3.fromRGB(44, 54, 62)
+CityKit.WINDOW_DAY = Color3.fromRGB(58, 72, 82)
 CityKit.WIRE = Color3.fromRGB(24, 24, 26)
-CityKit.LEAVES = Color3.fromRGB(70, 98, 52)
+CityKit.LEAVES = Color3.fromRGB(104, 134, 78)
 CityKit.ASPHALT = Color3.fromRGB(104, 104, 110)
 
 -- Warm, not white: Neon blooms, so lit glass uses mid-tone colours.
@@ -91,6 +91,11 @@ local SHOP_STOCK = {
 	Color3.fromRGB(230, 220, 200),
 	Color3.fromRGB(90, 140, 80),
 }
+local CURTAIN = Color3.fromRGB(150, 138, 116)
+local BLIND = Color3.fromRGB(96, 102, 104)
+local RAIL_SECTION = 8 -- studs
+local PANE_SHINE = 0.12 -- glass picks up some of the sky by day
+local CARTON = Color3.fromRGB(172, 140, 104)
 local SHOP_HEIGHT = 8 -- ground-floor shop openings
 local SIGN_PIXELS = 40 -- per stud: crisp text at street distance
 
@@ -137,6 +142,104 @@ function CityKit.detail(
 end
 
 local detail = CityKit.detail
+
+-- The same, with one of MapKit's shapes.
+function CityKit.shaped(
+	parent: Instance,
+	shape: MapKit.Shape,
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3?,
+	material: Enum.Material?
+): BasePart
+	local part = MapKit.shaped(parent, shape, name, size, cframe, color, material)
+	CityKit.decor(part)
+	return part
+end
+
+local shaped = CityKit.shaped
+
+-- An iron railing `length` studs long: uprights between two rails, in sections
+-- so the uprights stay the same distance apart. `middle` is its centre, with X
+-- along it.
+function CityKit.railing(
+	parent: Instance,
+	name: string,
+	middle: CFrame,
+	length: number,
+	height: number,
+	thickness: number,
+	color: Color3
+)
+	local sections = math.max(1, math.floor(length / RAIL_SECTION + 0.5))
+	local width = length / sections
+	for index = 1, sections do
+		shaped(
+			parent,
+			"Railing",
+			name,
+			Vector3.new(width, height, thickness),
+			middle * CFrame.new((index - 0.5) * width - length / 2, 0, 0),
+			color,
+			Enum.Material.Metal
+		)
+	end
+end
+
+-- Drawn curtains and blinds behind some panes, so a wall of windows does not
+-- repeat. The choice comes from where the window is, not from the map's random
+-- numbers.
+function CityKit.paneColor(position: Vector3): Color3
+	local mix = math.floor(math.abs(position.X * 7.3 + position.Y * 3.1 + position.Z * 5.9)) % 7
+	if mix == 0 then
+		return CURTAIN
+	elseif mix == 3 then
+		return BLIND
+	end
+	return CityKit.WINDOW_DAY
+end
+
+-- The glazing bars that suit a window of this size.
+function CityKit.windowShape(width: number, height: number): MapKit.Shape
+	if height > width * 1.45 then
+		return "WindowTall"
+	elseif width > height * 1.15 then
+		return "WindowWide"
+	end
+	return "WindowGrid"
+end
+
+-- A pane with a frame and glazing bars standing in front of it.
+function CityKit.glazing(
+	parent: Instance,
+	prefix: string,
+	width: number,
+	height: number,
+	at: CFrame, -- the middle of the window on the wall, Front to the street
+	frame: Color3?
+): BasePart
+	local pane = detail(
+		parent,
+		`{prefix}Window`,
+		Vector3.new(width + 0.3, height + 0.3, 0.2),
+		at * CFrame.new(0, 0, -0.08),
+		CityKit.paneColor(at.Position),
+		Enum.Material.Glass
+	)
+	pane.Reflectance = PANE_SHINE
+	if frame then
+		shaped(
+			parent,
+			CityKit.windowShape(width, height),
+			`{prefix}{if prefix == "" then "Window" else ""}Frame`,
+			Vector3.new(width + 0.8, height + 0.8, 0.5),
+			at * CFrame.new(0, 0, -0.22),
+			frame
+		)
+	end
+	return pane
+end
 
 -- A window pane that lights up at night (tint chosen from the seed).
 function CityKit.glow(part: BasePart, rand: Random, tints: { Color3 }?)
@@ -295,23 +398,7 @@ end
 local function window(parent: Instance, f: FaceFrame, at: number, sill: number, style: Style, rand: Random)
 	local w, h = style.windowWidth, style.windowHeight
 	local middle = sill + h / 2
-	if style.frame then
-		detail(
-			parent,
-			"WindowFrame",
-			Vector3.new(w + 0.8, h + 0.8, 0.3),
-			onFace(f, at, middle, 0.15),
-			style.frame
-		)
-	end
-	local pane = detail(
-		parent,
-		"Window",
-		Vector3.new(w, h, 0.3),
-		onFace(f, at, middle, 0.25),
-		CityKit.WINDOW_DAY,
-		Enum.Material.Glass
-	)
+	local pane = CityKit.glazing(parent, "", w, h, onFace(f, at, middle, 0), style.frame)
 	if rand() < (style.litChance or 0.4) then
 		CityKit.glow(pane, rand, style.litTints)
 	end
@@ -319,33 +406,35 @@ local function window(parent: Instance, f: FaceFrame, at: number, sill: number, 
 		detail(parent, "Sill", Vector3.new(w + 1, 0.4, 0.9), onFace(f, at, sill - 0.2, 0.45), style.sill)
 	end
 	if style.bars and rand() < (style.barsChance or 1) then
-		local grille = detail(
+		shaped(
 			parent,
 			"Grille",
-			Vector3.new(w, h, 0.1),
-			onFace(f, at, middle, 0.5),
+			"Grille",
+			Vector3.new(w + 0.2, h + 0.2, 0.12),
+			onFace(f, at, middle, 0.6),
 			style.bars,
 			Enum.Material.Metal
 		)
-		grille.Transparency = 0.45
 	end
 	local shutters = style.shutters
 	if shutters and rand() < (style.shutterChance or 0.5) then
 		local color = pick(rand, shutters)
 		for _, side in { -1, 1 } do
-			detail(
+			shaped(
 				parent,
+				"Louvre",
 				"Shutter",
-				Vector3.new(w / 2, h + 0.4, 0.2),
-				onFace(f, at + side * (w * 0.75 + 0.3), middle, 0.2),
+				Vector3.new(w / 2, h + 0.4, 0.3),
+				onFace(f, at + side * (w * 0.75 + 0.4), middle, 0.2),
 				color,
-				Enum.Material.WoodPlanks
+				Enum.Material.Wood
 			)
 		end
 	end
 	if style.acChance and rand() < style.acChance then
-		detail(
+		shaped(
 			parent,
+			"AirCon",
 			"AirCon",
 			Vector3.new(2.2, 1.4, 1.3),
 			onFace(f, at + w / 2 + 1.6, sill - 0.2, 0.65),
@@ -426,15 +515,15 @@ local function railBalcony(
 		onFace(f, at, sill - 0.25, 1.2),
 		style.sill or MapKit.CONCRETE
 	)
-	local rail = detail(
+	shaped(
 		parent,
+		"Railing",
 		"BalconyRail",
-		Vector3.new(w, 3, 0.15),
+		Vector3.new(w, 3, 0.18),
 		onFace(f, at, sill + 1.5, 2.35),
 		iron,
 		Enum.Material.Metal
 	)
-	rail.Transparency = 0.35
 	detail(
 		parent,
 		"BalconyTop",
@@ -486,19 +575,20 @@ local function shopBay(parent: Instance, f: FaceFrame, at: number, width: number
 			"ShopInterior",
 			Vector3.new(inner, SHOP_HEIGHT - 1, 0.2),
 			onFace(f, at, (SHOP_HEIGHT - 1) / 2, 0.1),
-			Color3.fromRGB(46, 38, 32),
-			Enum.Material.SmoothPlastic
+			Color3.fromRGB(74, 62, 52),
+			Enum.Material.WoodPlanks
 		)
-		-- Boxes of different heights on one shelf, in shades of the shop's colour.
-		local stock = pick(rand, SHOP_STOCK)
+		-- Boxes of different heights on one shelf, plain cartons between two colours.
+		local first = rand(1, #SHOP_STOCK)
 		local shelf = inner - 1.4
-		for box, height in { 2.4, 1.6, 2 } do
-			detail(
+		for box, height in { 3, 2.6, 2.8 } do
+			shaped(
 				parent,
+				"Stock",
 				"ShopStock",
-				Vector3.new(shelf / 3 - 0.25, height, 0.5),
-				onFace(f, at + (box - 2) * shelf / 3, 3.4 + height / 2, 0.35),
-				stock:Lerp(Color3.fromRGB(120, 92, 64), (box - 1) * 0.35),
+				Vector3.new(shelf / 3 - 0.1, height, 0.5),
+				onFace(f, at + (box - 2) * shelf / 3, 2.9 + height / 2, 0.4),
+				if box == 2 then CARTON else SHOP_STOCK[(first + box - 2) % #SHOP_STOCK + 1],
 				Enum.Material.Cardboard
 			)
 		end
@@ -529,12 +619,13 @@ local function shopBay(parent: Instance, f: FaceFrame, at: number, width: number
 			Enum.Material.WoodPlanks
 		)
 	else
-		detail(
+		shaped(
 			parent,
 			"RollShutter",
-			Vector3.new(inner, SHOP_HEIGHT - 1, 0.25),
-			onFace(f, at, (SHOP_HEIGHT - 1) / 2, 0.12),
-			pick(rand, style.shopColors or { MapKit.METAL }),
+			"RollShutter",
+			Vector3.new(inner, SHOP_HEIGHT - 1, 0.4),
+			onFace(f, at, (SHOP_HEIGHT - 1) / 2, 0.16),
+			pick(rand, style.shopColors or { MapKit.METAL }):Lerp(Color3.new(1, 1, 1), 0.18),
 			Enum.Material.Metal
 		)
 	end
@@ -573,11 +664,12 @@ local function dressFace(parent: Instance, spec: BlockSpec, face: Face, rand: Ra
 	local fh = style.floorHeight
 	if style.band then
 		for floor = 1, math.min(spec.floors - 1, style.bandFloors or spec.floors) do
-			detail(
+			shaped(
 				parent,
+				"Cornice",
 				"Band",
-				Vector3.new(f.length + 0.6, 0.6, 0.6),
-				onFace(f, f.length / 2, floor * fh, 0.3),
+				Vector3.new(f.length + 0.6, 0.8, 1.2),
+				onFace(f, f.length / 2, floor * fh, 0),
 				style.band
 			)
 		end
@@ -590,13 +682,14 @@ local function dressFace(parent: Instance, spec: BlockSpec, face: Face, rand: Ra
 		end
 	elseif main and not spec.upstairs then
 		local doorAt = rand(2, math.max(2, math.floor(f.length) - 2))
-		detail(
+		shaped(
 			parent,
 			"Door",
-			Vector3.new(3.4, 7, 0.3),
-			onFace(f, doorAt, 3.5, 0.15),
+			"Door",
+			Vector3.new(3.4, 7, 0.4),
+			onFace(f, doorAt, 3.5, 0.18),
 			pick(rand, style.shutters or { MapKit.WOOD }),
-			Enum.Material.WoodPlanks
+			Enum.Material.Wood
 		)
 	end
 	local count = math.max(1, math.floor((f.length - 2) / style.windowSpacing))

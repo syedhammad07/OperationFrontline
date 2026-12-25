@@ -1015,7 +1015,7 @@ function MorroAzul.build(map: Model)
 	spawns(map)
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 90)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), Color3.fromRGB(150, 146, 138), Enum.Material.Pavement)
-	MapKit.menuShot(map, 1, Vector3.new(44, 7, -90), Vector3.new(0, 30, 10))
+	MapKit.menuShot(map, 1, Vector3.new(44, 9, -93), Vector3.new(0, 30, 10))
 	MapKit.menuShot(map, 2, Vector3.new(-24, T2 + 8, 28), Vector3.new(10, T2 + 3, 70))
 	MapKit.menuShot(map, 3, Vector3.new(11, 20, -56), Vector3.new(-23, 22, -21))
 end

@@ -27,10 +27,10 @@ local CustomisePanel = {}
 type Tab = { kind: Catalog.Kind, label: string, field: string }
 
 local TABS: { Tab } = {
-	{ kind = "Card", label = "CARDS", field = "card" },
-	{ kind = "Title", label = "TITLES", field = "title" },
-	{ kind = "KillEffect", label = "KILL EFFECTS", field = "killEffect" },
-	{ kind = "Charm", label = "CHARMS", field = "charm" },
+	{ kind = "Card", label = "Cards", field = "card" },
+	{ kind = "Title", label = "Titles", field = "title" },
+	{ kind = "KillEffect", label = "Kill effects", field = "killEffect" },
+	{ kind = "Charm", label = "Charms", field = "charm" },
 }
 local RARITY_COLOURS: { [string]: Color3 } = {
 	Common = Color3.fromRGB(200, 200, 195),
@@ -172,9 +172,9 @@ local function cell(item: Catalog.Item, order: number, owned: boolean, equipped:
 	)
 	state.TextColor3 = if equipped then UiKit.ACCENT else UiKit.MUTED
 	state.Text = if equipped
-		then "EQUIPPED"
+		then "✓ Equipped"
 		elseif owned then item.rarity
-		else `Locked · {UiKit.escape(howToGet(item))}`
+		else `🔒 {UiKit.escape(howToGet(item))}`
 	state.TextTruncate = Enum.TextTruncate.AtEnd
 end
 
@@ -193,7 +193,7 @@ local function redrawGrid()
 	for _, tab in TABS do
 		local button = tabButtons[tab.kind]
 		if button then
-			button.TextColor3 = if tab.kind == current.kind then UiKit.ACCENT else UiKit.MUTED
+			UiKit.setTab(button, tab.kind == current.kind)
 		end
 	end
 end

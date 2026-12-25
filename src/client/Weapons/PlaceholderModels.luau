@@ -11,14 +11,14 @@ local PlaceholderModels = {}
 export type PartSpec = GunParts.PartSpec
 export type ModelSpec = GunParts.ModelSpec
 
-local BLACK = Color3.fromRGB(46, 48, 52)
-local GUNMETAL = Color3.fromRGB(74, 78, 84)
-local STEEL = Color3.fromRGB(128, 132, 138)
+local BLACK = Color3.fromRGB(62, 63, 66)
+local GUNMETAL = Color3.fromRGB(88, 90, 94)
+local STEEL = Color3.fromRGB(150, 152, 156)
 local TAN = Color3.fromRGB(158, 134, 98)
 local OLIVE = Color3.fromRGB(92, 98, 68)
 local WOOD = Color3.fromRGB(134, 80, 42)
 local DARK_WOOD = Color3.fromRGB(96, 56, 34)
-local BRASS = Color3.fromRGB(176, 138, 70)
+local BRASS = Color3.fromRGB(190, 134, 78)
 
 local function part(name: string, size: { number }, offset: { number }): PartSpec
 	return {
@@ -166,6 +166,7 @@ local SPECS: { [string]: ModelSpec } = {
 			part("Slide", { 0.16, 0.19, 0.78 }, { 0, 0, 0 }),
 			part("Frame", { 0.15, 0.11, 0.66 }, { 0, -0.14, 0.03 }),
 			part("Grip", { 0.15, 0.45, 0.24 }, { 0, -0.36, 0.25 }),
+			part("Magazine", { 0.1, 0.44, 0.14 }, { 0, -0.4, 0.28 }), -- inside the grip
 		}, 0.25, 0.2),
 	},
 	-- Old stamped steel and warm wood, with a tall front sight and a curved magazine.

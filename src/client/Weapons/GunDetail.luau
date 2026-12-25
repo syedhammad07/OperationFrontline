@@ -5,6 +5,7 @@
 -- origin (x right, y up, -z forward), so tests can check every gun without
 -- Studio. `fine` pieces are only drawn in first person.
 
+local GunFit = require(script.Parent.GunFit)
 local GunFurniture = require(script.Parent.GunFurniture)
 local GunHands = require(script.Parent.GunHands)
 local GunParts = require(script.Parent.GunParts)
@@ -40,99 +41,64 @@ local function muzzleDevice(b: Builder, item: PartSpec, look: Look)
 	local width, o = item.size.X, item.offset
 	local tip = o.Z - item.size.Z / 2
 	local kind = look.muzzle or "Birdcage"
-	local function ring(name: string, diameter: number, length: number, z: number)
-		b.add(name, Vector3.new(diameter, diameter, length), at(o.X, o.Y, tip + z), DARK, {
-			shape = "Cylinder",
-			material = "Metal",
-		})
+	local function fit(
+		name: string,
+		shape: GunParts.Shape,
+		wide: number,
+		high: number,
+		long: number,
+		z: number
+	)
+		b.add(name, Vector3.new(wide, high, long), at(o.X, o.Y, tip + z), DARK, { shape = shape })
 	end
 	if kind == "Bare" then
 		return
 	elseif kind == "Cone" then
-		ring("MuzzleDevice", width * 1.25, 0.1, 0.12)
-		ring("MuzzleFlare", width * 2, 0.09, 0.03)
+		fit("MuzzleDevice", "Knurl", width * 1.4, width * 1.4, 0.1, 0.13)
+		fit("MuzzleStep", "Cylinder", width * 1.7, width * 1.7, 0.05, 0.065)
+		fit("MuzzleFlare", "Tube", width * 2.1, width * 2.1, 0.08, 0.01)
 	elseif kind == "Slant" then
 		b.add(
 			"MuzzleDevice",
-			Vector3.new(width * 1.35, width * 1.35, 0.17),
-			at(o.X, o.Y, tip + 0.06) * CFrame.Angles(0.3, 0, 0),
+			Vector3.new(width * 1.4, width * 1.4, 0.18),
+			at(o.X, o.Y, tip + 0.06) * CFrame.Angles(0.25, 0, 0),
 			DARK,
-			{
-				shape = "Cylinder",
-				material = "Metal",
-			}
+			{ shape = "Bored" }
 		)
+		fit("MuzzleNut", "Knurl", width * 1.5, width * 1.5, 0.06, 0.17)
 	elseif kind == "Hood" then
-		ring("MuzzleDevice", width * 1.9, 0.24, 0.1)
-	elseif kind == "Brake" or kind == "BigBrake" then
-		local size = if kind == "BigBrake" then 2.3 else 1.8
-		local length = if kind == "BigBrake" then 0.34 else 0.24
-		b.add(
-			"MuzzleDevice",
-			Vector3.new(width * size, width * 1.35, length),
-			at(o.X, o.Y, tip + length / 2 - 0.04),
-			DARK,
-			{
-				material = "Metal",
-			}
-		)
-		for index = 0, 2 do
-			b.add(
-				"BrakePort",
-				Vector3.new(width * size * 1.03, width * 0.7, length * 0.14),
-				at(o.X, o.Y, tip - 0.04 + length * (0.22 + index * 0.26)),
-				RUBBER,
-				{ fine = index == 1 }
-			)
-		end
+		fit("MuzzleDevice", "HoleTube", width * 1.9, width * 1.9, 0.26, 0.09)
+	elseif kind == "Brake" then
+		fit("MuzzleDevice", "Brake", width * 1.9, width * 1.5, 0.27, 0.08)
+	elseif kind == "BigBrake" then
+		fit("MuzzleDevice", "Brake", width * 2.4, width * 1.6, 0.38, 0.13)
+		fit("MuzzleNut", "Knurl", width * 1.5, width * 1.5, 0.09, 0.36)
 	else
-		ring("MuzzleDevice", width * 1.5, 0.16, 0.06)
-		for _, z in { 0.02, 0.06, 0.1 } do
-			b.add(
-				"MuzzleSlot",
-				Vector3.new(width * 1.54, width * 0.3, 0.022),
-				at(o.X, o.Y, tip + z),
-				RUBBER,
-				{ fine = true }
-			)
-		end
+		fit("MuzzleDevice", "Birdcage", width * 1.6, width * 1.6, 0.2, 0.05)
+		fit("MuzzleNut", "Knurl", width * 1.4, width * 1.4, 0.04, 0.165)
 	end
 end
 
 local function barrel(b: Builder, item: PartSpec, look: Look, bare: boolean)
 	local s, o = item.size, item.offset
 	local color = look.metal or GunParts.BARREL
+	local heavy = has(look, "HeavyBarrel") -- thick, with cooling flutes along it
 	b.add(item.name, Vector3.new(s.X, s.X, s.Z), CFrame.new(o), color, {
-		shape = "Cylinder",
+		shape = if heavy then "Fluted" else "Cylinder",
 		role = "metal",
-		material = "Metal",
 	})
 	b.add("Bore", Vector3.new(s.X * 0.6, s.X * 0.6, 0.012), at(o.X, o.Y, o.Z - s.Z / 2 - 0.004), RUBBER, {
 		shape = "Cylinder",
 		fine = true,
 	})
-	if has(look, "HeavyBarrel") then -- cooling flutes along a thick barrel
+	if heavy then
 		b.add(
 			"BarrelSleeve",
 			Vector3.new(s.X * 1.4, s.X * 1.4, s.Z * 0.5),
 			at(o.X, o.Y, o.Z + s.Z * 0.24),
 			shade(color, -0.2),
-			{
-				shape = "Cylinder",
-				role = "metal",
-				material = "Metal",
-			}
+			{ shape = "Grooved", role = "metal" }
 		)
-		for index = 0, 3 do
-			local turn = CFrame.new(o) * CFrame.Angles(0, 0, index * math.pi / 2 + math.pi / 4)
-			b.add(
-				"Flute",
-				Vector3.new(0.022, 0.012, s.Z * 0.4),
-				turn * at(0, s.X / 2, -s.Z * 0.22),
-				RUBBER,
-				{ fine = true }
-			)
-		end
 	end
 	if has(look, "UnderLug") then -- the full-length block under a revolver's barrel
 		b.add(
@@ -140,10 +106,7 @@ local function barrel(b: Builder, item: PartSpec, look: Look, bare: boolean)
 			Vector3.new(s.X * 0.8, s.X * 0.7, s.Z * 0.94),
 			at(o.X, o.Y - s.X * 0.6, o.Z + s.Z * 0.02),
 			color,
-			{
-				role = "metal",
-				material = "Metal",
-			}
+			{ role = "metal", shape = "Soft" }
 		)
 		b.add("BarrelRib", Vector3.new(s.X * 0.4, 0.03, s.Z * 0.96), at(o.X, o.Y + s.X * 0.5, o.Z), color, {
 			role = "metal",
@@ -162,24 +125,18 @@ local function barrel(b: Builder, item: PartSpec, look: Look, bare: boolean)
 				role = "metal",
 			}
 		)
-		b.add("GasBlock", Vector3.new(0.1, 0.18, 0.11), at(o.X, o.Y + 0.05, o.Z - s.Z * 0.16), DARK)
+		b.add("GasBlock", Vector3.new(0.1, 0.18, 0.11), at(o.X, o.Y + 0.05, o.Z - s.Z * 0.16), DARK, {
+			shape = "Soft",
+		})
 	end
 	if has(look, "HeatShield") then
 		b.add(
 			"HeatShield",
-			Vector3.new(s.X * 1.6, s.X * 1.1, s.Z * 0.62),
-			at(o.X, o.Y + s.X * 0.22, o.Z + s.Z * 0.14),
-			DARK
+			Vector3.new(s.X * 1.7, s.X * 1.6, s.Z * 0.62),
+			at(o.X, o.Y + s.X * 0.12, o.Z + s.Z * 0.14),
+			DARK,
+			{ shape = "HoleTube" }
 		)
-		for index = 0, 4 do
-			b.add(
-				"ShieldSlot",
-				Vector3.new(s.X * 1.64, s.X * 0.35, 0.05),
-				at(o.X, o.Y + s.X * 0.35, o.Z - s.Z * 0.1 + index * s.Z * 0.12),
-				RUBBER,
-				{ fine = true }
-			)
-		end
 	end
 	if not bare then
 		muzzleDevice(b, item, look)
@@ -188,29 +145,18 @@ end
 
 local function slide(b: Builder, item: PartSpec, look: Look)
 	local s, o = item.size, item.offset
-	local options: GunParts.Options = { role = "body", group = "Bolt", material = "Metal" }
-	b.add("Slide", Vector3.new(s.X, s.Y * 0.86, s.Z), at(o.X, o.Y - s.Y * 0.07, o.Z), look.body, options)
+	b.add("Slide", s, CFrame.new(o), look.body, { role = "body", group = "Bolt", shape = "Slide" })
 	b.add(
-		"SlideTop",
-		Vector3.new(s.X * 0.66, s.Y * 0.2, s.Z * 0.98),
-		at(o.X, o.Y + s.Y * 0.42, o.Z),
-		shade(look.body, 0.1),
-		options
+		"Chamber",
+		Vector3.new(s.X * 0.62, s.Y * 0.5, s.Z * 0.2),
+		at(s.X * 0.1, o.Y + s.Y * 0.2, o.Z - s.Z * 0.09),
+		STEEL,
+		{
+			fine = true,
+			group = "Bolt",
+			shape = "Soft",
+		}
 	)
-	for index = 0, 5 do
-		b.add(
-			"Serration",
-			Vector3.new(s.X * 1.03, s.Y * 0.62, 0.012),
-			at(o.X, o.Y, o.Z + s.Z / 2 - 0.05 - index * 0.03),
-			RUBBER,
-			{ fine = true, group = "Bolt" }
-		)
-	end
-	b.add("Port", Vector3.new(0.012, s.Y * 0.4, 0.17), at(s.X / 2, o.Y + s.Y * 0.2, o.Z - 0.08), STEEL, {
-		fine = true,
-		group = "Bolt",
-		material = "Metal",
-	})
 	if has(look, "SlidePorts") then
 		for index = 0, 2 do
 			b.add(
@@ -231,7 +177,11 @@ end
 local function pistolFrame(b: Builder, item: PartSpec, look: Look, cylinder: PartSpec?)
 	local s, o = item.size, item.offset
 	local color = if cylinder then look.body else look.furniture
-	b.add("Frame", s, CFrame.new(o), color, { role = "body", material = if cylinder then "Metal" else nil })
+	b.add("Frame", s, CFrame.new(o), color, {
+		role = "body",
+		material = if cylinder then "Metal" else "Plastic",
+		shape = "Soft",
+	})
 	if cylinder then -- the strap over a revolver's cylinder
 		local c = cylinder
 		b.add(
@@ -255,55 +205,43 @@ local function pistolFrame(b: Builder, item: PartSpec, look: Look, cylinder: Par
 			}
 		)
 	else
+		GunParts.rail(
+			b,
+			at(o.X, o.Y - s.Y / 2 + 0.006, o.Z - s.Z * 0.3) * CFrame.Angles(0, 0, math.pi),
+			s.X * 0.7,
+			s.Z * 0.34
+		)
 		b.add(
-			"FrameRail",
-			Vector3.new(s.X * 0.7, 0.03, s.Z * 0.34),
-			at(o.X, o.Y - s.Y / 2 - 0.01, o.Z - s.Z * 0.3),
-			DARK
+			"SlideCatch",
+			Vector3.new(0.02, 0.04, 0.16),
+			at(o.X - s.X * 0.5, o.Y + s.Y * 0.3, o.Z + 0.06),
+			DARK,
+			{
+				fine = true,
+				shape = "Soft",
+			}
+		)
+		b.add(
+			"MagazineRelease",
+			Vector3.new(0.045, 0.045, 0.03),
+			at(o.X - s.X * 0.49, o.Y - s.Y * 0.35, o.Z + 0.13) * GunParts.ACROSS,
+			STEEL,
+			{ fine = true, shape = "Knurl" }
 		)
 	end
 	local z = if cylinder then o.Z - 0.05 else o.Z - 0.02
-	local y = o.Y - s.Y / 2
-	b.add("GuardBottom", Vector3.new(0.045, 0.02, 0.24), at(0, y - 0.13, z), color)
-	b.add("GuardFront", Vector3.new(0.045, 0.13, 0.02), at(0, y - 0.065, z - 0.12), color)
-	b.add(
-		"Trigger",
-		Vector3.new(0.025, 0.09, 0.022),
-		at(0, y - 0.05, z + 0.02) * CFrame.Angles(0.24, 0, 0),
-		STEEL,
-		{
-			fine = true,
-			material = "Metal",
-		}
-	)
+	GunFurniture.triggerGuard(b, o.Y - s.Y / 2, z, color)
 end
 
 local function revolverCylinder(b: Builder, item: PartSpec, look: Look)
 	local s, o = item.size, item.offset
-	b.add("Cylinder", s, CFrame.new(o), shade(look.body, 0.08), {
-		shape = "Cylinder",
-		role = "metal",
-		material = "Metal",
-	})
-	for index = 0, 5 do
-		local turn = CFrame.new(o) * CFrame.Angles(0, 0, index * math.pi / 3)
-		b.add(
-			"Flute",
-			Vector3.new(0.045, 0.022, s.Z * 0.66),
-			turn * at(0, s.Y / 2, -s.Z * 0.12),
-			DARK,
-			{ fine = true }
-		)
-	end
+	b.add("Cylinder", s, CFrame.new(o), shade(look.body, -0.3), { shape = "Drum", role = "metal" })
 	b.add(
 		"Hammer",
 		Vector3.new(0.045, 0.11, 0.045),
 		at(0, o.Y + 0.1, o.Z + 0.3) * CFrame.Angles(0.5, 0, 0),
 		STEEL,
-		{
-			group = "Bolt",
-			material = "Metal",
-		}
+		{ group = "Bolt", shape = "Soft" }
 	)
 end
 
@@ -343,50 +281,64 @@ end
 
 local function foldedBipod(b: Builder, item: PartSpec)
 	local o = item.offset
-	b.add("BipodMount", Vector3.new(0.16, 0.12, 0.1), at(0, o.Y + 0.07, o.Z), DARK)
+	b.add("BipodMount", Vector3.new(0.18, 0.12, 0.12), at(0, o.Y + 0.07, o.Z), DARK, { shape = "Soft" })
 	for _, x in { -0.08, 0.08 } do
 		b.add("BipodLeg", Vector3.new(0.035, 0.035, 0.55), at(x, o.Y, o.Z + 0.25), STEEL, {
 			shape = "Cylinder",
 			material = "Metal",
 		})
-		b.add("BipodFoot", Vector3.new(0.05, 0.05, 0.06), at(x, o.Y, o.Z + 0.53), RUBBER, { fine = true })
+		b.add(
+			"BipodFoot",
+			Vector3.new(0.05, 0.05, 0.06),
+			at(x, o.Y, o.Z + 0.53),
+			RUBBER,
+			{ fine = true, shape = "Soft" }
+		)
 	end
 end
 
 local function carryHandle(b: Builder, main: PartSpec)
 	local top = main.offset.Y + main.size.Y / 2
 	local z = main.offset.Z - main.size.Z * 0.42
-	b.add("CarryHandle", Vector3.new(0.07, 0.06, 0.42), at(-0.2, top + 0.06, z), DARK)
+	b.add("CarryHandle", Vector3.new(0.07, 0.06, 0.42), at(-0.2, top + 0.06, z), RUBBER, { shape = "Bevel" })
 	for _, side in { -0.18, 0.18 } do
 		b.add("CarryPost", Vector3.new(0.16, 0.045, 0.045), at(-0.12, top + 0.02, z + side), DARK)
 	end
 end
 
 local function muzzleFitting(b: Builder, tip: Vector3, fitted: Fitted): boolean
-	local function can(name: string, diameter: number, length: number, forward: number)
-		b.add(name, Vector3.new(diameter, diameter, length), at(tip.X, tip.Y, tip.Z - forward), DARK, {
-			shape = "Cylinder",
-			material = "Metal",
-		})
+	local function fit(
+		name: string,
+		shape: GunParts.Shape,
+		wide: number,
+		high: number,
+		long: number,
+		ahead: number
+	)
+		b.add(name, Vector3.new(wide, high, long), at(tip.X, tip.Y, tip.Z - ahead), DARK, { shape = shape })
+	end
+	-- A can with a knurled collar at the back and grip rings around its middle.
+	local function suppressor(diameter: number, long: number, ahead: number)
+		fit("Suppressor", "Bored", diameter, diameter, long, ahead)
+		fit("SuppressorCollar", "Knurl", diameter * 1.08, diameter * 1.08, 0.07, ahead - long / 2 + 0.05)
+		fit("SuppressorBand", "Grooved", diameter * 1.05, diameter * 1.05, long * 0.3, ahead - long * 0.12)
 	end
 	if fitted.HeavySuppressor then
-		can("Suppressor", 0.17, 0.62, 0.22)
+		suppressor(0.18, 0.62, 0.22)
 	elseif fitted.Suppressor then
-		can("Suppressor", 0.14, 0.5, 0.18)
+		suppressor(0.145, 0.5, 0.18)
 	elseif fitted.IntegralSuppressor then
-		can("Suppressor", 0.15, 0.7, 0)
+		suppressor(0.155, 0.7, 0)
 	elseif fitted.Choke then
-		can("Choke", 0.15, 0.14, 0.03)
-	elseif fitted.LinearComp or fitted.FlashHider then
-		can("MuzzleFitting", 0.13, 0.2, 0.05)
-	elseif fitted.Compensator or fitted.MuzzleBrake then
-		b.add(
-			"MuzzleFitting",
-			Vector3.new(0.17, 0.13, 0.2),
-			at(tip.X, tip.Y, tip.Z - 0.05),
-			DARK,
-			{ material = "Metal" }
-		)
+		fit("Choke", "Knurl", 0.155, 0.155, 0.15, 0.03)
+	elseif fitted.LinearComp then
+		fit("MuzzleFitting", "Tube", 0.15, 0.15, 0.22, 0.05)
+	elseif fitted.FlashHider then
+		fit("MuzzleFitting", "Birdcage", 0.14, 0.14, 0.24, 0.06)
+	elseif fitted.Compensator then
+		fit("MuzzleFitting", "Brake", 0.14, 0.16, 0.2, 0.05)
+	elseif fitted.MuzzleBrake then
+		fit("MuzzleFitting", "Brake", 0.21, 0.14, 0.26, 0.07)
 	else
 		return false
 	end
@@ -395,13 +347,39 @@ end
 
 local function underbarrel(b: Builder, z: number, bottom: number, fitted: Fitted)
 	for id, size in GRIPS do
-		if fitted[id] then
-			b.add("Foregrip", size, at(0, bottom - size.Y / 2, z), DARK, { role = "furniture" })
+		if not fitted[id] then
+			continue
 		end
+		local middle = at(0, bottom - size.Y / 2, z)
+		local options: GunParts.Options = { role = "furniture", material = "Plastic" }
+		if id == "AngledGrip" or id == "Handstop" then
+			options.shape = "Wedge"
+			middle *= CFrame.Angles(0, 0, math.pi)
+		elseif id == "FoldingGrip" then
+			options.shape = "Grip"
+		else -- a round post with grip rings
+			options.shape = "Grooved"
+			size = Vector3.new(size.X, size.Z, size.Y)
+			middle *= CFrame.Angles(math.pi / 2, 0, 0)
+		end
+		b.add("Foregrip", size, middle, DARK, options)
+		b.add(
+			"ForegripClamp",
+			Vector3.new(0.13, 0.05, 0.15),
+			at(0, bottom - 0.01, z),
+			DARK,
+			{ shape = "Soft" }
+		)
 	end
 	if fitted.Laser then
-		b.add("LaserBox", Vector3.new(0.07, 0.07, 0.22), at(0.13, bottom + 0.08, z), DARK)
-		b.add("LaserLens", Vector3.new(0.025, 0.025, 0.01), at(0.13, bottom + 0.08, z - 0.113), RETICLE, {
+		b.add(
+			"LaserBox",
+			Vector3.new(0.075, 0.085, 0.24),
+			at(0.135, bottom + 0.08, z),
+			DARK,
+			{ shape = "Soft" }
+		)
+		b.add("LaserLens", Vector3.new(0.025, 0.025, 0.01), at(0.135, bottom + 0.08, z - 0.122), RETICLE, {
 			material = "Neon",
 			fine = true,
 		})
@@ -510,7 +488,44 @@ function GunDetail.action(id: string): string?
 end
 
 -- Every piece of the gun, with or without the first-person arms.
-function GunDetail.build(_id: string, spec: ModelSpec, fitted: Fitted): { Piece }
+-- The gun's plan with its attachments' changes: where its muzzle, hands and
+-- magazine are now. `build` applies this itself; give it the plain plan.
+function GunDetail.refit(spec: ModelSpec, fitted: Fitted): ModelSpec
+	return GunFit.apply(spec, fitted)
+end
+
+-- Spare shells on the stock of a gun loaded one at a time.
+local function spareShells(b: Builder, spec: ModelSpec, fitted: Fitted)
+	local count = if fitted.FastMag then 6 elseif fitted.QuickPull then 3 else 0
+	local holder = find(spec, "Stock", "Receiver")
+	if count == 0 or not holder then
+		return
+	end
+	local s, o = holder.size, holder.offset
+	local x, y = o.X + s.X / 2, o.Y + s.Y * 0.08
+	b.add(
+		"ShellSleeve",
+		Vector3.new(0.03, 0.11, 0.07 * count + 0.04),
+		at(x, y, o.Z),
+		RUBBER,
+		{ shape = "Soft" }
+	)
+	for index = 1, count do
+		local z = o.Z + (index - (count + 1) / 2) * 0.07
+		local upright = at(x + 0.03, y, z) * CFrame.Angles(math.pi / 2, 0, 0)
+		b.add("SpareShell", Vector3.new(0.055, 0.055, 0.2), upright, GunParts.SHELL, { shape = "Cylinder" })
+		b.add(
+			"SpareShellBase",
+			Vector3.new(0.06, 0.06, 0.05),
+			at(x + 0.03, y - 0.09, z) * CFrame.Angles(math.pi / 2, 0, 0),
+			GunParts.BRASS,
+			{ shape = "Cylinder" }
+		)
+	end
+end
+
+function GunDetail.build(_id: string, plain: ModelSpec, fitted: Fitted): { Piece }
+	local spec = GunFit.apply(plain, fitted)
 	local b = GunParts.builder()
 	local main = find(spec, "Receiver", "Body", "Slide", "Frame") :: PartSpec
 	local bare = muzzleFitting(b, spec.muzzle, fitted)
@@ -521,12 +536,53 @@ function GunDetail.build(_id: string, spec: ModelSpec, fitted: Fitted): { Piece 
 		carryHandle(b, main)
 	end
 	sights(b, spec, main, fitted)
+	if
+		not find(
+			spec,
+			"Magazine",
+			"CurvedMagazine",
+			"BoxMagazine",
+			"TopMagazine",
+			"BeltBoxMagazine",
+			"LongMagazine"
+		)
+	then
+		spareShells(b, spec, fitted)
+	end
 	local under = find(spec, "Handguard", "Pump", "Forend")
 	if under then
 		underbarrel(b, under.offset.Z - under.size.Z * 0.2, under.offset.Y - under.size.Y / 2, fitted)
 	else
 		underbarrel(b, main.offset.Z - main.size.Z * 0.4, main.offset.Y - main.size.Y / 2, fitted)
 	end
+	return b.list
+end
+
+local function signature(piece: Piece): string
+	return `{piece.name}|{piece.size}|{piece.cframe}|{piece.shape}`
+end
+
+-- Only the pieces one attachment puts on this gun (or changes), for pictures
+-- of it on its own. Empty when the gun looks no different with it.
+function GunDetail.added(id: string, spec: ModelSpec, attachment: string): { Piece }
+	local before: { [string]: boolean } = {}
+	for _, piece in GunDetail.build(id, spec, {}) do
+		before[signature(piece)] = true
+	end
+	local out: { Piece } = {}
+	for _, piece in GunDetail.build(id, spec, { [attachment] = true }) do
+		if not piece.arm and not before[signature(piece)] then
+			table.insert(out, piece)
+		end
+	end
+	return out
+end
+
+-- Only the sight this gun aims through with these attachments.
+function GunDetail.sight(plain: ModelSpec, fitted: Fitted): { Piece }
+	local spec = GunFit.apply(plain, fitted)
+	local b = GunParts.builder()
+	sights(b, spec, find(spec, "Receiver", "Body", "Slide", "Frame") :: PartSpec, fitted)
 	return b.list
 end
 

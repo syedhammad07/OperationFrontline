@@ -11,6 +11,29 @@ local MapKit = {}
 -- file loaded by the map tests. Without it, MapKit.prop places nothing.
 local propSource: Instance? = nil
 local warnedMissing: { [string]: boolean } = {}
+-- Window frames, doors, shutters, mouldings and lanterns (scripts/MapShapes.luau
+-- makes them): each a 4-stud cube of detail, stretched over the part it stands
+-- in for. Without them MapKit.shaped places plain blocks.
+local shapeSource: Instance? = nil
+
+export type Shape =
+	"WindowGrid"
+	| "WindowTall"
+	| "WindowWide"
+	| "Door"
+	| "RollShutter"
+	| "Louvre"
+	| "Cornice"
+	| "Plinth"
+	| "AirCon"
+	| "Lantern"
+	| "Stock"
+	| "Produce"
+	| "Railing"
+	| "Grille"
+	| "Foliage"
+	| "Frond"
+	| "WindowField"
 
 export type Opening = {
 	at: number, -- centre, in studs from the wall's start
@@ -50,6 +73,7 @@ export type Lighting = {
 	sunRays: { intensity: number, spread: number }?,
 	ambient: Color3?, -- indoor light (Lighting.Ambient)
 	exposure: number?, -- Lighting.ExposureCompensation
+	glare: number?, -- exposure taken off at every time, for ground that throws light back (snow)
 	clouds: { cover: number, density: number, color: Color3 }?, -- Terrain clouds; nil = light default
 }
 
@@ -86,9 +110,35 @@ local MATERIAL_FOR_COLOR: { { color: Color3, material: Enum.Material } } = {
 	{ color = MapKit.SAND, material = Enum.Material.Sand },
 }
 
-local function materialFor(color: Color3): Enum.Material
+-- Colours of a map's own have no material above: what the part is decides.
+-- Matched against the end of its name, first match wins.
+local MATERIAL_FOR_NAME: { { ending: string, material: Enum.Material } } = {
+	{ ending = "Stairs", material = Enum.Material.Concrete },
+	{ ending = "Steps", material = Enum.Material.Concrete },
+	{ ending = "Band", material = Enum.Material.Concrete },
+	{ ending = "Course", material = Enum.Material.Concrete },
+	{ ending = "Sill", material = Enum.Material.Concrete },
+	{ ending = "Ledge", material = Enum.Material.Concrete },
+	{ ending = "Slab", material = Enum.Material.Concrete },
+	{ ending = "Deck", material = Enum.Material.Concrete },
+	{ ending = "Gallery", material = Enum.Material.Concrete },
+	{ ending = "Parapet", material = Enum.Material.Concrete },
+	{ ending = "GarageRoof", material = Enum.Material.Concrete },
+	{ ending = "DoorFrame", material = Enum.Material.Concrete },
+	{ ending = "Wall", material = Enum.Material.Plaster },
+	{ ending = "Roof", material = Enum.Material.Plaster },
+	{ ending = "Frame", material = Enum.Material.Wood },
+	{ ending = "Wire", material = Enum.Material.Metal },
+}
+
+local function materialFor(color: Color3, name: string): Enum.Material
 	for _, entry in MATERIAL_FOR_COLOR do
 		if entry.color == color then
+			return entry.material
+		end
+	end
+	for _, entry in MATERIAL_FOR_NAME do
+		if string.sub(name, -#entry.ending) == entry.ending then
 			return entry.material
 		end
 	end
@@ -98,6 +148,7 @@ end
 local DOOR_HEIGHT = 8
 local WINDOW_BOTTOM, WINDOW_TOP, WINDOW_WIDTH = 4, 8, 4
 local PARAPET = 3.5
+local LAMP_IRON = Color3.fromRGB(44, 48, 50)
 
 function MapKit.part(
 	parent: Instance,
@@ -114,9 +165,39 @@ function MapKit.part(
 	part.CFrame = cframe
 	local chosen = color or MapKit.CONCRETE
 	part.Color = chosen
-	part.Material = material or materialFor(chosen)
+	part.Material = material or materialFor(chosen, name)
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = parent
+	return part
+end
+
+function MapKit.setShapeSource(source: Instance?)
+	shapeSource = source
+end
+
+-- A part with a shape from assets/MapShapes.rbxm: x is its width, y its height
+-- and z its depth, and the front and back look alike.
+function MapKit.shaped(
+	parent: Instance,
+	shape: Shape,
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3?,
+	material: Enum.Material?
+): BasePart
+	local template = if shapeSource then shapeSource:FindFirstChild(shape) else nil
+	if not template then
+		return MapKit.part(parent, name, size, cframe, color, material)
+	end
+	local part = template:Clone() :: BasePart
+	local chosen = color or MapKit.CONCRETE
+	part.Name = name
+	part.Size = size
+	part.CFrame = cframe
+	part.Color = chosen
+	part.Material = material or materialFor(chosen, name)
 	part.Parent = parent
 	return part
 end
@@ -496,15 +577,45 @@ function MapKit.lamp(parent: Instance, base: Vector3, color: Color3, height: num
 	MapKit.part(
 		parent,
 		"LampPost",
-		Vector3.new(0.5, h, 0.5),
+		Vector3.new(0.4, h, 0.4),
 		CFrame.new(base + Vector3.new(0, h / 2, 0)),
-		MapKit.METAL
+		LAMP_IRON,
+		Enum.Material.Metal
 	)
+	for _, piece in
+		{
+			{ name = "LampFoot", size = Vector3.new(1, 1.4, 1), up = 0.7 },
+			{ name = "LampCollar", size = Vector3.new(0.9, 0.3, 0.9), up = h - 0.1 },
+		}
+	do
+		local part = MapKit.part(
+			parent,
+			piece.name,
+			piece.size,
+			CFrame.new(base + Vector3.new(0, piece.up, 0)),
+			LAMP_IRON,
+			Enum.Material.Metal
+		)
+		part.CastShadow = false
+		part.CanCollide = false
+		part.CanQuery = false
+	end
+	local middle = CFrame.new(base + Vector3.new(0, h + 0.85, 0))
+	local cage = MapKit.shaped(
+		parent,
+		"Lantern",
+		"LampCage",
+		Vector3.new(1.5, 1.9, 1.5),
+		middle,
+		LAMP_IRON,
+		Enum.Material.Metal
+	)
+	cage.CastShadow = false
 	local head = MapKit.part(
 		parent,
 		"LampHead",
-		Vector3.new(1.4, 1.4, 1.4),
-		CFrame.new(base + Vector3.new(0, h + 0.7, 0)),
+		Vector3.new(1.1, 1.3, 1.1),
+		middle * CFrame.new(0, -0.1, 0),
 		color,
 		Enum.Material.Neon
 	)

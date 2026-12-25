@@ -32,6 +32,7 @@ local OldClockSquare = require(script.Parent.OldClockSquare)
 local PaseoAzul = require(script.Parent.PaseoAzul)
 local RueDesEscaliers = require(script.Parent.RueDesEscaliers)
 local ShahiChowk = require(script.Parent.ShahiChowk)
+local MenuGlide = require(script.Parent.MenuGlide)
 local StreetFronts = require(script.Parent.StreetFronts)
 local TimeOfDay = require(script.Parent.TimeOfDay)
 local Houses = require(script.Parent.Houses)
@@ -40,6 +41,7 @@ local WalkGrid = require(script.Parent.WalkGrid)
 local MapService = {}
 
 MapKit.setPropSource(ServerStorage:FindFirstChild("Props"))
+MapKit.setShapeSource(ServerStorage:FindFirstChild("MapShapes"))
 
 export type MapModule = {
 	read id: string,
@@ -205,6 +207,9 @@ local function widerTeamSpawns(places: { WalkGrid.Place }, teamSpawns: { SpawnPo
 	return points
 end
 
+-- Paint and plaster should look like paint and plaster, not neon.
+local MAX_SATURATION = 0.08
+
 local function applyLighting(settings: MapKit.Lighting)
 	Lighting.ClockTime = settings.clockTime
 	Lighting.Brightness = settings.brightness
@@ -247,7 +252,7 @@ local function applyLighting(settings: MapKit.Lighting)
 	if grade and settings.grade then
 		grade.Brightness = settings.grade.brightness
 		grade.Contrast = settings.grade.contrast
-		grade.Saturation = settings.grade.saturation
+		grade.Saturation = math.min(settings.grade.saturation, MAX_SATURATION)
 		grade.TintColor = settings.grade.tint
 	end
 	local bloom = effect("BloomEffect", "OF_Bloom", settings.bloom ~= nil) :: BloomEffect?
@@ -356,6 +361,7 @@ function MapService.load(id: string, time: TimeOfDay.Time?): boolean
 			breathe()
 		end
 		StreetFronts.dress(model, breathe) -- the walls the map leaves plain
+		MenuGlide.measure(model)
 	end)
 	if not ok then
 		loading = false

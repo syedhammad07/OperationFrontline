@@ -953,7 +953,7 @@ function OldClockSquare.build(map: Model)
 	CityRows.spawns(map, SPAWN_X, 0, { -90, -60, -30, 0, 24, 66 })
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 100)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), COBBLES, Enum.Material.Cobblestone)
-	MapKit.menuShot(map, 1, Vector3.new(-36, 7, -22), Vector3.new(0, 30, 10))
+	MapKit.menuShot(map, 1, Vector3.new(-30, 11, -22), Vector3.new(0, 30, 10))
 	MapKit.menuShot(map, 2, Vector3.new(-36, 21, -17), Vector3.new(-1, 23, 17))
 	MapKit.menuShot(map, 3, Vector3.new(8, 18, -24), Vector3.new(42, 19, 14))
 end

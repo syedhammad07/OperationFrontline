@@ -56,10 +56,22 @@ local ARMS: { [string]: boolean } = {
 	LeftLowerArm = true,
 	LeftHand = true,
 }
+local LEGS: { [string]: boolean } = {
+	RightUpperLeg = true,
+	RightLowerLeg = true,
+	RightFoot = true,
+	LeftUpperLeg = true,
+	LeftLowerLeg = true,
+	LeftFoot = true,
+}
 local BEHIND_ARM_STUDS = 3
 
 function HitCast.isArm(part: any): boolean
 	return ARMS[part.Name] == true and HitCast.isBodyPart(part)
+end
+
+function HitCast.isLeg(part: any): boolean
+	return LEGS[part.Name] == true and HitCast.isBodyPart(part)
 end
 
 -- Soldiers hold their gun in front of the chest, so from the front their arms

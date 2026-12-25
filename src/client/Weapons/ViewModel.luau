@@ -28,6 +28,10 @@ export type Frame = {
 	reloadKind: ReloadMotion.Kind?,
 	cycle: number, -- 0 → 1 → 0 while the pump, bolt or lever is worked after a shot
 	empty: boolean, -- nothing in the magazine: the bolt stays back
+	bobPhase: number, -- the camera's step (CameraController.bob)
+	bobAmount: number, -- 0 standing → 1 walking → 1.6 sprinting
+	dip: number, -- studs a landing has pushed the camera down
+	strafe: number, -- -1 left → 1 right
 	hidden: boolean, -- third person: the gun in the soldier's hands shows instead
 }
 
@@ -38,8 +42,18 @@ local KICK_SPRING = { frequency = 9, damping = 0.55 }
 local SWAY_PER_RADIAN_PER_SECOND = 0.03
 local MAX_SWAY_RADIANS = 0.12
 local ADS_SWAY_SCALE = 0.25
+local STRAFE_SPRING = { frequency = 3, damping = 0.9 }
+local BOB_SIDE, BOB_DOWN, BOB_SWAY = 0.03, 0.026, 0.02 -- studs, studs, radians at a walk
+local RUN_SIDE, RUN_DOWN, RUN_ROLL = 0.05, 0.035, 0.07 -- added while sprinting
+local STRAFE_ROLL, STRAFE_SHIFT = 0.055, 0.02
+local LAND_PUSH, LAND_PITCH = 0.55, 0.3 -- of the camera's own dip
+local ADS_BOB_SCALE = 0.12 -- aiming steadies the gun
+local BREATH_STUDS, BREATH_SPEED = 0.006, 1.5
 local DRAW_DROP_STUDS = 0.9
 local KICK_BACK_STUDS = 0.12 -- per degree of visual kick
+local KICK_ROLL = 0.35 -- share of the kick that rolls the gun, a different way each shot
+local AIM_ARC = CFrame.new(-0.02, -0.05, 0.05) * CFrame.Angles(0.03, 0, -0.13) -- halfway into aiming
+local CLOSED_ACTION: { [string]: boolean } = { Mag44 = true, Twinbore10 = true } -- keep their cases
 local BOLT_TRAVEL_STUDS = 0.13
 local BOLT_SECONDS = 0.07 -- how long a shot throws the bolt back
 local PUMP_TRAVEL_STUDS = 0.3
@@ -56,9 +70,11 @@ type Entry = {
 	frames: { CFrame }, -- reused every frame
 	charm: { { part: BasePart, rest: CFrame } },
 	reach: Vector3, -- from the support hand to the magazine
+	hold: Vector3, -- where the hand grips the magazine
 	topLoaded: boolean,
 	action: string?,
 	scoped: boolean,
+	port: Vector3?, -- where empty cases come out
 }
 
 export type SkinColors = GunModel.SkinColors
@@ -75,13 +91,15 @@ local swayPitch = Spring.rest(0)
 local sprintPose = Spring.rest(0)
 local tacticalPose = Spring.rest(0)
 local kick = Spring.rest(0)
+local kickRoll = 0
+local strafe = Spring.rest(0)
 local lastYaw: number? = nil
 local lastPitch: number? = nil
 local lastPivot = CFrame.new()
 local lastShotAt = -math.huge
 
 local function build(id: string, fitted: GunDetail.Fitted): Entry
-	local spec = PlaceholderModels.get(id)
+	local spec = GunDetail.refit(PlaceholderModels.get(id), fitted)
 	local model = Instance.new("Model")
 	model.Name = `ViewModel_{id}`
 	local built = GunModel.build(id, fitted, true)
@@ -90,6 +108,14 @@ local function build(id: string, fitted: GunDetail.Fitted): Entry
 		item.part.Anchored = true
 		item.part.Parent = model
 		table.insert(parts, item.part)
+	end
+	local ejection: Vector3? = nil
+	if not CLOSED_ACTION[id] then
+		for _, item in built do
+			if item.part.Name == "BoltFace" or item.part.Name == "Chamber" then
+				ejection = item.rest.Position
+			end
+		end
 	end
 	local port, topLoaded = LOADING_PORT, false
 	for _, item in spec.parts do
@@ -107,9 +133,11 @@ local function build(id: string, fitted: GunDetail.Fitted): Entry
 		frames = table.create(#parts, CFrame.identity),
 		charm = {},
 		reach = port - GunModel.handOffset(spec, "LeftHand"),
+		hold = port,
 		topLoaded = topLoaded,
 		action = GunDetail.action(id),
 		scoped = GunDetail.isScoped(spec, fitted),
+		port = ejection,
 	}
 end
 
@@ -226,12 +254,23 @@ end
 -- A shot's visual kick, in degrees (camera recoil is separate).
 function ViewModel.kick(degrees: number)
 	kick = Spring.impulse(kick, degrees * 12)
+	kickRoll = (math.random() * 2 - 1) * KICK_ROLL
 	lastShotAt = os.clock()
 end
 
 -- Whether aiming the gun on screen looks through a magnifying scope.
 function ViewModel.scoped(): boolean
 	return current ~= nil and current.scoped
+end
+
+-- Where the gun on screen throws its empty cases, facing along the barrel; nil
+-- for guns that keep them, and while the gun is not drawn.
+function ViewModel.ejectionPort(): CFrame?
+	local entry = current
+	if not entry or not entry.port or not entry.model.Parent then
+		return nil
+	end
+	return lastPivot * CFrame.new(entry.port)
 end
 
 -- World position of the barrel tip, for muzzle flash and tracers.
@@ -252,6 +291,27 @@ local function updateSway(cameraCFrame: CFrame, dt: number)
 	swayPitch = Spring.step(swayPitch, clampSway(pitchRate), SWAY_SPRING, dt)
 end
 
+-- The gun swinging to the soldier's steps: a figure of eight at a walk, wider
+-- with a roll in a sprint, leaning into a sidestep, dropping on a landing.
+local function stepOffset(frame: Frame, ads: number, sprint: number, dt: number): CFrame
+	strafe = Spring.step(strafe, frame.strafe, STRAFE_SPRING, dt)
+	local scale = 1 + (ADS_BOB_SCALE - 1) * ads
+	local amount = frame.bobAmount * scale
+	local side, down = math.sin(frame.bobPhase), math.abs(math.sin(frame.bobPhase))
+	local breath = math.sin(os.clock() * BREATH_SPEED)
+		* BREATH_STUDS
+		* (1 - math.min(frame.bobAmount, 1))
+		* scale
+	local x = side * (BOB_SIDE + RUN_SIDE * sprint) * amount + strafe.position * STRAFE_SHIFT * scale
+	local y = -down * (BOB_DOWN + RUN_DOWN * sprint) * amount + breath + frame.dip * LAND_PUSH * scale
+	return CFrame.new(x, y, 0)
+		* CFrame.Angles(
+			-frame.dip * LAND_PITCH * scale,
+			-side * BOB_SWAY * amount,
+			-side * RUN_ROLL * sprint * amount - strafe.position * STRAFE_ROLL * scale
+		)
+end
+
 local function easeOutCubic(remaining: number): number
 	return remaining * remaining * remaining
 end
@@ -266,7 +326,7 @@ local function groupOffsets(entry: Entry, frame: Frame, pose: ReloadMotion.Pose)
 	local bolt = CFrame.new(0, 0, BOLT_TRAVEL_STUDS * (math.max(thrown, pose.bolt, held) + worked))
 	local pump = CFrame.new(0, 0, if entry.action == "Pump" then PUMP_TRAVEL_STUDS * frame.cycle else 0)
 	-- The support hand rides the pump, or goes to the magazine and moves with it.
-	local hand = CFrame.new(entry.reach * pose.hand + magazine.Position * math.min(pose.hand, pose.magazine))
+	local hand = CFrame.new(ReloadMotion.handShift(entry.reach, entry.hold, magazine, pose))
 	return { Magazine = magazine, Bolt = bolt, Pump = pump, Support = pump * hand }
 end
 
@@ -317,7 +377,9 @@ function ViewModel.update(dt: number, frame: Frame)
 	)
 	local kickAmount = kick.position
 	local kickOffset = CFrame.new(0, 0, KICK_BACK_STUDS * kickAmount)
-		* CFrame.Angles(math.rad(kickAmount), 0, 0)
+		* CFrame.Angles(math.rad(kickAmount), 0, math.rad(kickAmount * kickRoll * (1 - ads)))
+	-- Raising the gun swings it up through a slight cant rather than sliding it.
+	local aimArc = CFrame.new():Lerp(AIM_ARC, 4 * ads * (1 - ads))
 	local reloadOffset = CFrame.new()
 	local reload = frame.reloadProgress
 	local pose: ReloadMotion.Pose = ReloadMotion.pose("Tactical", 0)
@@ -335,7 +397,16 @@ function ViewModel.update(dt: number, frame: Frame)
 		)
 	end
 
-	lastPivot = cameraCFrame * hold * swayOffset * poseOffset * drawOffset * kickOffset * reloadOffset
+	local stepped = stepOffset(frame, ads, math.clamp(s + t, 0, 1), dt)
+	lastPivot = cameraCFrame
+		* stepped
+		* hold
+		* aimArc
+		* swayOffset
+		* poseOffset
+		* drawOffset
+		* kickOffset
+		* reloadOffset
 	if parent then
 		place(entry, lastPivot, groupOffsets(entry, frame, pose))
 	end

@@ -114,15 +114,16 @@ function CityProps.tree(
 	for index = 1, rand(2, 3) do
 		local offset =
 			Vector3.new((rand() - 0.5) * spread, height + (index - 1) * 1.5, (rand() - 0.5) * spread)
-		local crown = CityKit.ball(
+		local across = spread * (0.9 + rand() * 0.4)
+		local crown = CityKit.shaped(
 			parent,
+			"Foliage",
 			"Leaves",
-			base + offset,
-			spread * (0.8 + rand() * 0.4),
+			Vector3.new(across, across * 0.8, across),
+			CFrame.new(base + offset) * CFrame.Angles(0, rand() * 6, 0),
 			color,
-			Enum.Material.Grass
+			Enum.Material.LeafyGrass
 		)
-		CityKit.decor(crown)
 		crown:AddTag("ViewBlocker") -- the cameras keep out of it (CameraClearance)
 	end
 end
@@ -142,17 +143,15 @@ function CityProps.palm(parent: Instance, base: Vector3, height: number, rand: R
 	local crown = (CFrame.new(base) * lean * CFrame.new(0, height, 0)).Position
 	for index = 1, 7 do
 		local yaw = math.rad(index * (360 / 7) + rand() * 20)
-		local frond = CFrame.new(crown)
-			* CFrame.Angles(0, yaw, 0)
-			* CFrame.Angles(math.rad(-25), 0, 0)
-			* CFrame.new(0, 0, -2.6)
-		detail(
+		local tilt = math.rad(if index % 2 == 0 then 12 else -10)
+		CityKit.shaped(
 			parent,
 			"Frond",
-			Vector3.new(1.4, 0.15, 5.6),
-			frond,
-			Color3.fromRGB(64, 112, 52),
-			Enum.Material.Grass
+			"Frond",
+			Vector3.new(2.2, 2.4, 6.2),
+			CFrame.new(crown) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(tilt, 0, 0) * CFrame.new(0, -0.2, -3),
+			Color3.fromRGB(108, 146, 76),
+			Enum.Material.LeafyGrass
 		)
 	end
 end
@@ -429,13 +428,14 @@ function CityProps.stall(
 		Enum.Material.Leather
 	)
 	for index = 1, 3 do
-		detail(
+		CityKit.shaped(
 			model,
+			"Produce",
 			"Goods",
-			Vector3.new(1.5, 0.6 + rand() * 0.6, 1.8),
+			Vector3.new(1.7, 0.8 + rand() * 0.4, 1.9),
 			frame * CFrame.new(-2 + (index - 1) * 2, 3.4, 0),
 			pick(rand, goods),
-			Enum.Material.SmoothPlastic
+			Enum.Material.Plaster
 		)
 	end
 	for _, x in { -2.9, 2.9 } do
@@ -591,21 +591,24 @@ function CityProps.skyline(
 				mass.CanQuery = false
 				mass.CastShadow = row == 1
 				local face = centre + side.inward * (depth / 2 + 0.15)
-				for _ = 1, rand(1, 2) do
-					local y = 6 + rand() * math.max(1, height - 10)
-					local strip = detail(
+				for field = 0, 1 do
+					-- Two fields one above the other, so at night the floors
+					-- are not all the same colour.
+					local tall = (height - 6) / 2
+					local strip = CityKit.shaped(
 						folder,
+						"WindowField",
 						"SkylineWindows",
-						Vector3.new(
-							if alongX then width * 0.6 else 0.3,
-							1.2,
-							if alongX then 0.3 else width * 0.6
-						),
-						CFrame.new(face + Vector3.new(0, y, 0)),
+						Vector3.new((width - 1) * 0.84, tall * 0.86, 0.3),
+						CFrame.lookAt(Vector3.zero, side.inward)
+							+ face
+							+ Vector3.new(0, 3 + tall * (field + 0.5), 0),
 						CityKit.WINDOW_DAY,
 						Enum.Material.Glass
 					)
-					CityKit.glow(strip, rand)
+					if rand() < 0.7 then
+						CityKit.glow(strip, rand)
+					end
 				end
 				cursor += width
 			end

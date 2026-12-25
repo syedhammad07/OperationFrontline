@@ -201,7 +201,8 @@ local function pelletDirections(view: CFrame, config: WeaponConfig.Config, sprea
 end
 
 -- Fires one round from the eyes with the given spread; returns the direction.
-function Shooting.fire(config: WeaponConfig.Config, spreadDegrees: number): Vector3?
+-- Through a scope the flash is kept faint: it sits right over the aiming point.
+function Shooting.fire(config: WeaponConfig.Config, spreadDegrees: number, scoped: boolean): Vector3?
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return nil
@@ -222,7 +223,7 @@ function Shooting.fire(config: WeaponConfig.Config, spreadDegrees: number): Vect
 		then WorldGuns.muzzleOf(character)
 		else ViewModel.muzzlePosition()
 	if muzzle then
-		local style = if config.suppressed
+		local style = if config.suppressed or scoped
 			then "Suppressed"
 			elseif config.flashHidden then "Hidden"
 			else "Normal"

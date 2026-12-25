@@ -21,14 +21,14 @@ type Tip = { keyboard: string, gamepad: string, touch: string }
 
 local TIPS: { Tip } = {
 	{
-		keyboard = "<b>WASD</b> move  ·  hold <b>SHIFT</b> to sprint",
-		gamepad = "<b>LEFT STICK</b> move  ·  press it in to sprint",
-		touch = "<b>LEFT THUMB</b> moves  ·  tap <b>RUN</b> to sprint",
+		keyboard = "<b>WASD</b> move, hold <b>SHIFT</b> to sprint",
+		gamepad = "<b>LEFT STICK</b> move, press it in to sprint",
+		touch = "<b>LEFT THUMB</b> moves, tap <b>RUN</b> to sprint",
 	},
 	{
-		keyboard = "Hold <b>RIGHT MOUSE</b> to aim  ·  <b>LEFT MOUSE</b> to fire",
-		gamepad = "Hold <b>LT</b> to aim  ·  <b>RT</b> to fire",
-		touch = "Tap <b>AIM</b>  ·  hold <b>FIRE</b> and drag to follow a target",
+		keyboard = "Hold <b>RIGHT MOUSE</b> to aim, <b>LEFT MOUSE</b> to fire",
+		gamepad = "Hold <b>LT</b> to aim, <b>RT</b> to fire",
+		touch = "Tap <b>AIM</b>, hold <b>FIRE</b> and drag to follow a target",
 	},
 	{
 		keyboard = "Enemies have a <b>red outline</b>. Aim for the head.",
@@ -36,17 +36,17 @@ local TIPS: { Tip } = {
 		touch = "Enemies have a <b>red outline</b>. Aim for the head.",
 	},
 	{
-		keyboard = "<b>R</b> reload  ·  <b>1 / 2</b> switch weapon",
-		gamepad = "<b>X</b> reload  ·  <b>Y</b> switch weapon",
+		keyboard = "<b>R</b> reload, <b>1 / 2</b> switch weapon",
+		gamepad = "<b>X</b> reload, <b>Y</b> switch weapon",
 		touch = "<b>RELOAD</b> and <b>SWAP</b> are next to FIRE",
 	},
 	{
-		keyboard = "<b>C</b> crouch  ·  press it while sprinting to slide",
-		gamepad = "<b>B</b> crouch  ·  press it while sprinting to slide",
+		keyboard = "<b>C</b> crouch, press it while sprinting to slide",
+		gamepad = "<b>B</b> crouch, press it while sprinting to slide",
 		touch = "Tap <b>CROUCH</b> while running to slide",
 	},
 	{
-		keyboard = "<b>B</b> change guns  ·  <b>TAB</b> scores  ·  <b>M</b> menu",
+		keyboard = "<b>B</b> change guns, <b>TAB</b> scores, <b>M</b> menu",
 		gamepad = "Hurt? Get behind something: health comes back after 5 seconds",
 		touch = "<b>LOADOUT</b>, top left, changes your guns",
 	},

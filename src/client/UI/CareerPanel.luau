@@ -1,6 +1,6 @@
 --!strict
 -- The cosmetics and rewards column of the loadout picker (docs/M5_DESIGN.md):
--- the selected gun's skin and the outfit (each cycles through what is owned),
+-- the selected gun's skins (SkinGrid) and the outfit (cycles through what is owned),
 -- progress towards the next camo and outfit challenge, free supply crates with
 -- their odds, and Merit packs when the developer products exist. The server
 -- decides every request; this panel only shows the profile and asks.
@@ -16,11 +16,12 @@ local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
 local ProfileClient = require(script.Parent.Parent.Progression.ProfileClient)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Rewards = require(ReplicatedStorage.Shared.Progression.Rewards)
+local SkinGrid = require(script.Parent.SkinGrid)
 local UiKit = require(script.Parent.UiKit)
 
 local CareerPanel = {}
 
-local WIDTH = 232
+local WIDTH = 240
 local RARITY_COLOURS: { [string]: string } = {
 	Common = "#c8c8c3",
 	Rare = "#5aa0ff",
@@ -31,7 +32,8 @@ local RARITY_COLOURS: { [string]: string } = {
 local editingId: () -> string? = function()
 	return nil
 end
-local skinButton: TextButton
+local onTry: (skinId: string) -> () = function(_) end
+local trying: string? = nil -- a skin on show that is not owned
 local outfitButton: TextButton
 local camoLine: TextLabel
 local careerLine: TextLabel
@@ -68,7 +70,7 @@ local function rarityText(item: Catalog.Item?): string
 	return `<font color="{RARITY_COLOURS[item.rarity] or "#ffffff"}">{UiKit.escape(item.displayName)}</font>`
 end
 
--- "kills 12/50 · headshots 3/25" for a challenge goal.
+-- "kills 12/50, headshots 3/25" for a challenge goal.
 local function progressText(goal: Rewards.Goal, stats: { [string]: number }): string
 	local parts = {}
 	for _, field in { "kills", "headshots", "wins", "accurateMatches" } do
@@ -78,7 +80,7 @@ local function progressText(goal: Rewards.Goal, stats: { [string]: number }): st
 			table.insert(parts, `{label} {math.min(stats[field] or 0, needed)}/{needed}`)
 		end
 	end
-	return table.concat(parts, " · ")
+	return table.concat(parts, ", ")
 end
 
 -- The first challenge in the list not yet met, with its progress.
@@ -109,17 +111,18 @@ local function offOnTestRange(): boolean
 	return false
 end
 
-local function onSkinClicked()
+local function onSkinPicked(skinId: string)
 	local weaponId = editingId()
 	if not weaponId or offOnTestRange() then
 		return
 	end
-	local profile = ProfileClient.get()
-	local owned = sortedIds("Skin", function(id)
-		return Career.ownsSkin(profile, weaponId, id)
-	end)
-	table.insert(owned, 1, "") -- "" is the plain finish
-	equipRemote:FireServer("Skin", cycle(owned, profile.equipped.skins[weaponId] or ""), weaponId)
+	local owned = skinId == "" or Career.ownsSkin(ProfileClient.get(), weaponId, skinId)
+	trying = if owned then nil else skinId
+	if owned then
+		equipRemote:FireServer("Skin", skinId, weaponId)
+	end
+	onTry(skinId)
+	CareerPanel.refresh()
 end
 
 local function onOutfitClicked()
@@ -151,25 +154,25 @@ function CareerPanel.status(text: string)
 	statusLine.Text = text
 end
 
+-- Puts the gun's own skin back on show.
+function CareerPanel.stopTrying()
+	trying = nil
+end
+
 function CareerPanel.refresh()
 	local profile = ProfileClient.get()
 	local weaponId = editingId()
 	if weaponId then
-		local skinId = profile.equipped.skins[weaponId]
-		local owned = #sortedIds("Skin", function(id)
-			return Career.ownsSkin(profile, weaponId, id)
-		end)
-		skinButton.Text =
-			`Skin: {rarityText(skinId and Catalog.get("Skin", skinId))}  ({owned}/{countOf("Skin")})`
+		SkinGrid.refresh(weaponId, profile, trying)
 		camoLine.Text =
-			`Next camo · {nextChallenge(Rewards.CAMO, Profile.weapon(profile, weaponId) :: any, "Skin")}`
+			`Next camo: {nextChallenge(Rewards.CAMO, Profile.weapon(profile, weaponId) :: any, "Skin")}`
 	end
 	local outfits = #sortedIds("Outfit", function(id)
 		return Career.ownsOutfit(profile, id)
 	end)
 	outfitButton.Text =
 		`Outfit: {rarityText(Catalog.get("Outfit", profile.equipped.outfit))}  ({outfits}/{countOf("Outfit")})`
-	careerLine.Text = `Next outfit · {nextChallenge(Rewards.CAREER, profile :: any, "Outfit")}`
+	careerLine.Text = `Next outfit: {nextChallenge(Rewards.CAREER, profile :: any, "Outfit")}`
 	crateButton.Text = `Open supply crate ({profile.crates})`
 	crateButton.TextColor3 = if profile.crates > 0 then UiKit.ACCENT else UiKit.MUTED
 end
@@ -190,7 +193,7 @@ local function oddsText(): string
 			`<font color="{RARITY_COLOURS[entry.rarity]}">{entry.rarity} {entry.percent}%</font>`
 		)
 	end
-	return "Odds: " .. table.concat(parts, " · ")
+	return "Odds: " .. table.concat(parts, ", ")
 end
 
 -- Packs whose developer product is on sale right now. A pack that is off sale,
@@ -241,33 +244,46 @@ local function buildPacks(column: Frame, y: number)
 	end)
 end
 
-function CareerPanel.build(parent: Frame, position: UDim2, getEditingId: () -> string?)
-	editingId = getEditingId
+-- Returns how tall the column is, Merit packs included. `onSkin` is told which
+-- skin to show on the gun.
+function CareerPanel.build(
+	parent: Frame,
+	position: UDim2,
+	getEditingId: () -> string?,
+	onSkin: (skinId: string) -> ()
+): number
+	editingId, onTry = getEditingId, onSkin
 	local column = Instance.new("Frame")
 	column.Name = "Career"
 	column.BackgroundTransparency = 1
-	column.Size = UDim2.fromOffset(WIDTH, 470)
 	column.Position = position
 	column.Parent = parent
 	equipRemote = Remotes.event("EquipCosmetic")
-	label(column, "CosmeticsTitle", 0, 24, 16).Text = "<b>COSMETICS</b>"
-	skinButton =
-		UiKit.button(column, "Skin", UDim2.fromOffset(WIDTH, 30), UDim2.fromOffset(0, 26), onSkinClicked)
-	skinButton.RichText = true
-	skinButton.TextSize = 14
-	camoLine = label(column, "Camo", 60, 36, 14)
+	local y = 0
+	local function title(name: string, text: string)
+		local heading = label(column, name, y, 26, 18)
+		heading.Font = UiKit.FONT_DISPLAY
+		heading.Text = text
+		y += 30
+	end
+	title("SkinsTitle", "Gun skins")
+	y += SkinGrid.build(column, y, WIDTH, onSkinPicked)
+	camoLine = label(column, "Camo", y, 34, 13)
+	y += 42
+	title("OutfitTitle", "Outfit")
 	outfitButton =
-		UiKit.button(column, "Outfit", UDim2.fromOffset(WIDTH, 30), UDim2.fromOffset(0, 100), onOutfitClicked)
+		UiKit.button(column, "Outfit", UDim2.fromOffset(WIDTH, 34), UDim2.fromOffset(0, y), onOutfitClicked)
 	outfitButton.RichText = true
 	outfitButton.TextSize = 14
-	careerLine = label(column, "Career", 134, 36, 14)
-	label(column, "CratesTitle", 178, 24, 16).Text = "<b>SUPPLY CRATES</b>"
+	careerLine = label(column, "Career", y + 38, 34, 13)
+	y += 80
+	title("CratesTitle", "Supply crates")
 	local crateRemote = Remotes.event("OpenCrate")
 	crateButton = UiKit.button(
 		column,
 		"Crate",
-		UDim2.fromOffset(WIDTH, 30),
-		UDim2.fromOffset(0, 204),
+		UDim2.fromOffset(WIDTH, 34),
+		UDim2.fromOffset(0, y),
 		function()
 			if not offOnTestRange() then
 				crateRemote:FireServer()
@@ -275,13 +291,16 @@ function CareerPanel.build(parent: Frame, position: UDim2, getEditingId: () -> s
 		end
 	)
 	crateButton.TextSize = 14
-	label(column, "Odds", 238, 32, 13).Text = oddsText()
-	resultLine = label(column, "CrateResult", 272, 36, 14)
-	label(column, "CrateNote", 308, 32, 12).Text =
+	resultLine = label(column, "CrateResult", y + 38, 34, 14)
+	label(column, "Odds", y + 74, 34, 13).Text = oddsText()
+	label(column, "CrateNote", y + 110, 34, 12).Text =
 		`<font color="#a0a09b">Free: one every {Rewards.MATCHES_PER_CRATE} matches and one per level from {Rewards.FIRST_CRATE_LEVEL}. Never sold.</font>`
-	buildPacks(column, 342)
-	statusLine = label(column, "Status", 446, 24, 14)
+	statusLine = label(column, "Status", y + 146, 34, 14)
 	UiKit.accented(statusLine, "TextColor3")
+	y += 184
+	buildPacks(column, y)
+	y += 22 + #MeritPacks.available() * 32
+	column.Size = UDim2.fromOffset(WIDTH, y)
 	crateRemote.OnClientEvent:Connect(showCrate)
 	equipRemote.OnClientEvent:Connect(function(ok: unknown, message: unknown)
 		if ok ~= true and typeof(message) == "string" then
@@ -291,6 +310,7 @@ function CareerPanel.build(parent: Frame, position: UDim2, getEditingId: () -> s
 	ProfileClient.onChanged(function()
 		CareerPanel.refresh()
 	end)
+	return y
 end
 
 return CareerPanel

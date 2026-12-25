@@ -178,7 +178,7 @@ local function onKillFeed(
 	local weapon = if typeof(weaponId) == "string" then Registry.get(weaponId) else nil
 	local how = if weapon then weapon.displayName else "died"
 	if headshot == true then
-		how ..= " · HS" -- Gotham has no glyph for ✛ (shows a box; Studio, 2026-12-19)
+		how ..= ", headshot" -- Gotham has no glyph for ✛ (shows a box; Studio, 2026-12-19)
 	end
 	local killerText = ""
 	if typeof(killerName) == "string" then

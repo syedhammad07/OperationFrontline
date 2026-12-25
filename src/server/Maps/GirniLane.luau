@@ -1030,8 +1030,8 @@ function GirniLane.build(map: Model)
 	CityRows.spawns(map, SPAWN_X, 0, { -90, -76, -36, 2, 30, 66 })
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 90)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), Color3.fromRGB(124, 120, 114), Enum.Material.Concrete)
-	MapKit.menuShot(map, 1, Vector3.new(4, PLATFORM_Y + 6, -76), Vector3.new(0, 12, 0))
-	MapKit.menuShot(map, 2, Vector3.new(-62, 2 * STOREY + 6, 22), Vector3.new(-80, 8, 40))
+	MapKit.menuShot(map, 1, Vector3.new(4, PLATFORM_Y + 6, -76), Vector3.new(4, 12, 0))
+	MapKit.menuShot(map, 2, Vector3.new(-68, 2 * STOREY + 12, 22), Vector3.new(-80, 8, 40))
 	MapKit.menuShot(map, 3, Vector3.new(-16, 21, -80), Vector3.new(19, 20, -45))
 end
 

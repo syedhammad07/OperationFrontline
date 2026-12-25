@@ -449,15 +449,15 @@ local function porticoes(map: Instance)
 					CREAM,
 					Enum.Material.Limestone
 				)
-				local rail = CityKit.detail(
+				CityKit.railing(
 					map,
 					"PorticoRail",
-					Vector3.new(b - a, 2.6, 0.15),
 					CFrame.new((a + b) / 2, height + 1.3, side.z),
-					Color3.fromRGB(30, 32, 34),
-					Enum.Material.Metal
+					b - a,
+					2.6,
+					0.18,
+					Color3.fromRGB(44, 46, 48)
 				)
-				rail.Transparency = 0.3
 			end
 		end
 	end
@@ -822,8 +822,8 @@ function PaseoAzul.build(map: Model)
 	CityRows.spawns(map, SPAWN_X, 0, { -80, -56, -20, 31, 60, 86 })
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, HALF_Z), 100)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), Color3.fromRGB(196, 186, 168), Enum.Material.Pavement)
-	MapKit.menuShot(map, 1, Vector3.new(-62, 12, 76), Vector3.new(20, 14, 96))
-	MapKit.menuShot(map, 2, Vector3.new(-24, 6, 12), Vector3.new(0, 22, -26))
+	MapKit.menuShot(map, 1, Vector3.new(-62, 12, 85), Vector3.new(20, 14, 96))
+	MapKit.menuShot(map, 2, Vector3.new(-12, 6, 12), Vector3.new(0, 22, -26))
 	MapKit.menuShot(map, 3, Vector3.new(13, 23, 29), Vector3.new(-22, 24, -5))
 end
 

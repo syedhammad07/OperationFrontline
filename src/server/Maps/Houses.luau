@@ -124,7 +124,7 @@ local function trim(
 	color: Color3,
 	material: Enum.Material?
 ): Part
-	local part = box(h, name, u0, y0, v0, u1, y1, v1, color, material or Enum.Material.SmoothPlastic)
+	local part = box(h, name, u0, y0, v0, u1, y1, v1, color, material or Enum.Material.Concrete)
 	CityKit.decor(part)
 	return part
 end

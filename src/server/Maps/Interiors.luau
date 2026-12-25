@@ -180,6 +180,18 @@ local function trim(part: Part)
 	CityKit.decor(part)
 end
 
+-- Puts real goods where a plain block was drawn: x along the shelf, z out.
+local function goods(block: Part, shape: "Stock" | "Produce")
+	local size, place = block.Size, block.CFrame
+	if size.X < size.Z then
+		size, place = Vector3.new(size.Z, size.Y, size.X), place * CFrame.Angles(0, math.rad(90), 0)
+	end
+	local shaped =
+		CityKit.shaped(block.Parent :: Instance, shape, block.Name, size, place, block.Color, block.Material)
+	shaped:SetAttribute("House", block:GetAttribute("House"))
+	block:Destroy()
+end
+
 local function shelves(name: string, width: number, height: number, rows: number): Piece
 	return {
 		width = width,
@@ -191,7 +203,20 @@ local function shelves(name: string, width: number, height: number, rows: number
 				local y = (row - 1) * height / rows + 0.5
 				local long = width * (0.6 + 0.3 * look.rand())
 				local color = CityKit.pick(look.rand, GOODS)
-				trim(draw("Goods", 0.3, y, 1, long, y + height / rows - 0.9, 1.4, color, SMOOTH))
+				goods(
+					draw(
+						"Goods",
+						0.3,
+						y,
+						1,
+						long,
+						y + height / rows - 0.7,
+						1.4,
+						color,
+						Enum.Material.Cardboard
+					),
+					"Stock"
+				)
 			end
 		end,
 	}
@@ -298,7 +323,10 @@ local PIECES: { [string]: Piece } = {
 			draw("DisplayTable", 0, 0, 0, 5, 2.4, 2.6, look.accent, BOARDS)
 			for index = 1, 3 do
 				local a = (index - 1) * 1.6 + 0.3
-				trim(draw("Goods", a, 2.4, 0.4, a + 1.2, 3.1, 2.2, GOODS[index], SMOOTH))
+				goods(
+					draw("Goods", a, 2.4, 0.4, a + 1.3, 3.2, 2.2, GOODS[index], Enum.Material.Plaster),
+					"Produce"
+				)
 			end
 		end,
 	},

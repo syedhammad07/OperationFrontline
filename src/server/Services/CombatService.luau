@@ -65,6 +65,8 @@ local LOS_END_MARGIN = 0.5 -- studs short of the hit point, to skip the target's
 local WARN_INTERVAL_SECONDS = 5
 local ARM_CENTRE = Vector3.new(0, 0.8, 0) -- chest height above the root part
 local ARM_REACH = 1.5 -- studs; the usual hit tolerance is added to it
+local LEG_CENTRE = Vector3.new(0, -1.9, 0) -- the knees of someone standing
+local LEG_REACH = 1.4
 
 local combat: { [Player]: PlayerCombat } = {}
 local fireLimiters: { [string]: { RateLimiter.Limiter } } = {}
@@ -278,6 +280,9 @@ local function onHit(player: Player, ...: unknown)
 		-- soldier's sides. An arm can be anywhere within reach of the chest.
 		-- It still only ever scores a limb hit.
 		partOffset, partRadius = ARM_CENTRE, ARM_REACH
+	elseif HitCast.isLeg(part) then
+		-- Likewise the legs (Locomotion): the server never sees them step.
+		partOffset, partRadius = LEG_CENTRE, LEG_REACH
 	end
 	local config = record.config
 	local ok, reason, _, rootAtHit = HitValidator.checkHit({

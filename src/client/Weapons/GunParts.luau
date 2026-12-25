@@ -7,7 +7,45 @@ local GunParts = {}
 
 -- A cylinder's length runs along z. A wedge slopes from its front bottom edge
 -- (-z) up to its back top edge (+z).
-export type Shape = "Block" | "Cylinder" | "Ball" | "Wedge"
+-- The rest are solids cut in Studio (assets/GunShapes.rbxm, made by
+-- scripts/GunShapes.luau) and stretched to fill the piece's size.
+export type Shape =
+	"Block"
+	| "Cylinder"
+	| "Ball"
+	| "Wedge"
+	| "Bevel"
+	| "Soft"
+	| "SoftLong"
+	| "Round"
+	| "Tube"
+	| "Ring"
+	| "Grooved"
+	| "Knurl"
+	| "Fluted"
+	| "Rail4"
+	| "Rail8"
+	| "Rail14"
+	| "SlotGuard"
+	| "HoleTube"
+	| "Forend"
+	| "Grip"
+	| "GripPlate"
+	| "Guard"
+	| "Trigger"
+	| "Magazine"
+	| "CurvedMagazine"
+	| "StockSolid"
+	| "StockSlide"
+	| "StockFrame"
+	| "StockThumb"
+	| "Pad"
+	| "Birdcage"
+	| "Brake"
+	| "Bored"
+	| "Slide"
+	| "Drum"
+	| "Window"
 export type Group = "Gun" | "Magazine" | "Bolt" | "Pump" | "Support" -- what moves together
 export type Role = "body" | "furniture" | "metal"
 export type Piece = {
@@ -75,13 +113,29 @@ export type Builder = {
 	add: (name: string, size: Vector3, at: CFrame, color: Color3, options: Options?) -> (),
 }
 
-GunParts.DARK = Color3.fromRGB(26, 27, 30)
+GunParts.DARK = Color3.fromRGB(42, 43, 46)
 GunParts.STEEL = Color3.fromRGB(150, 153, 158)
-GunParts.RUBBER = Color3.fromRGB(30, 30, 31)
+GunParts.RUBBER = Color3.fromRGB(36, 36, 37)
 GunParts.BRASS = Color3.fromRGB(196, 152, 72)
+GunParts.SHELL = Color3.fromRGB(150, 40, 34)
+GunParts.TAPE = Color3.fromRGB(158, 144, 108)
 GunParts.GLASS = Color3.fromRGB(70, 110, 130)
 GunParts.RETICLE = Color3.fromRGB(255, 60, 50)
-GunParts.BARREL = Color3.fromRGB(52, 54, 58)
+GunParts.BARREL = Color3.fromRGB(66, 67, 70)
+
+-- How wide the hole through a hollow shape is, as a share of its size.
+GunParts.OPENING = { Tube = 0.82, Ring = 0.77, Window = 0.76 } :: { [string]: number }
+local TOOTH_STUDS = 0.085 -- the spacing of a rail's teeth
+local RAIL_HEIGHT = 0.042
+
+local function materialOf(o: Options, color: Color3): string
+	if o.material then
+		return o.material
+	elseif color == GunParts.RUBBER then
+		return "Rubber"
+	end
+	return if o.role == "furniture" then "Plastic" else "Metal"
+end
 
 function GunParts.builder(): Builder
 	local list: { Piece } = {}
@@ -96,7 +150,7 @@ function GunParts.builder(): Builder
 					size = size,
 					cframe = at,
 					color = color,
-					material = o.material or "SmoothPlastic",
+					material = materialOf(o, color),
 					shape = o.shape or "Block",
 					group = o.group or "Gun",
 					role = o.role,
@@ -111,6 +165,21 @@ end
 
 function GunParts.at(x: number, y: number, z: number): CFrame
 	return CFrame.new(x, y, z)
+end
+
+-- An accessory rail standing on `base` (its foot, facing up along the frame's y).
+function GunParts.rail(b: Builder, base: CFrame, width: number, length: number, options: Options?)
+	local teeth = length / TOOTH_STUDS
+	local shape: Shape = if teeth < 6 then "Rail4" elseif teeth < 11 then "Rail8" else "Rail14"
+	local o: Options = if options then table.clone(options) else {}
+	o.shape = shape
+	b.add(
+		"Rail",
+		Vector3.new(width, RAIL_HEIGHT, length),
+		base * CFrame.new(0, RAIL_HEIGHT / 2, 0),
+		GunParts.DARK,
+		o
+	)
 end
 
 -- Lays something whose length runs along z across the gun instead.

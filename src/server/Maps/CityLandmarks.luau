@@ -65,7 +65,7 @@ function CityLandmarks.fir(
 		local high = if index == #tiers then height else low + height * 0.44
 		local foot = base + Vector3.new(0, low, 0)
 		local width = wide * share
-		CityLandmarks.pyramid(parent, "Fir", foot, width, high - low, color, Enum.Material.Grass)
+		CityLandmarks.pyramid(parent, "Fir", foot, width, high - low, color, Enum.Material.LeafyGrass)
 		if with.snow and index > 1 then
 			local top = foot + Vector3.new(0, (high - low) * 0.62, 0)
 			CityLandmarks.pyramid(

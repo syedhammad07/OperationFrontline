@@ -12,6 +12,7 @@ A modern military multiplayer FPS for Roblox.
 - Milestone 5 status (progression and customisation): [docs/M5_STATUS.md](docs/M5_STATUS.md)
 - Milestone 6 status (home screen, settings, maps, look): [docs/M6_STATUS.md](docs/M6_STATUS.md)
 - Milestone 7 status (soldiers, time of day, props): [docs/M7_STATUS.md](docs/M7_STATUS.md)
+- Look, guns, animation and menu overhaul, with before and after pictures: [docs/OVERHAUL_REPORT_2026-12-25.md](docs/OVERHAUL_REPORT_2026-12-25.md)
 - Latest audit (6.5/10): [docs/AUDIT_2026-12-22_v2.md](docs/AUDIT_2026-12-22_v2.md)
 - Known issues: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)
 

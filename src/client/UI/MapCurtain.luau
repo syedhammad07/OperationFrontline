@@ -26,10 +26,10 @@ function MapCurtain.start()
 	cover.GroupTransparency = 1
 	cover.Parent = gui
 	local small = UiKit.text(cover, "Small", UDim2.new(1, 0, 0, 24), UDim2.new(0, 0, 0.5, -42), 16)
-	small.Text = "NEXT MAP"
+	small.Text = "Next map"
 	small.TextColor3 = UiKit.MUTED
 	local name = UiKit.text(cover, "MapName", UDim2.new(1, 0, 0, 52), UDim2.new(0, 0, 0.5, -20), 44)
-	name.Font = UiKit.FONT_BOLD
+	name.Font = UiKit.FONT_DISPLAY
 
 	task.spawn(function()
 		local match = UiKit.matchFolder()
@@ -43,7 +43,7 @@ function MapCurtain.start()
 			local mine = change
 			local map = folder:GetAttribute(ATTRIBUTE)
 			if typeof(map) == "string" then
-				name.Text = UiKit.escape(string.upper(map))
+				name.Text = UiKit.escape(map)
 				gui.Enabled = true
 				TweenService:Create(cover, FADE_IN, { GroupTransparency = 0 }):Play()
 			elseif gui.Enabled then

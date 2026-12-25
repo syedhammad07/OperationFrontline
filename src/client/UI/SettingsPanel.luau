@@ -22,7 +22,7 @@ local PAGES = Settings.PAGES :: { [string]: { string } }
 local ROW_HEIGHT = 34
 local PREVIEW_WEAPON = "KR7"
 
-type Row = { key: string, value: TextLabel }
+type Row = { key: string, value: TextLabel, fill: Frame? }
 
 local page = "Sound"
 local rows: { Row } = {}
@@ -52,6 +52,9 @@ local function refreshValues()
 	local current = SettingsClient.get()
 	for _, row in rows do
 		row.value.Text = UiKit.escape(Settings.display(current, row.key))
+		if row.fill then
+			row.fill.Size = UDim2.fromScale(math.clamp((current :: any)[row.key], 0, 1), 1)
+		end
 	end
 	for _, view in samples do
 		CrosshairView.draw(view, current, {
@@ -61,7 +64,7 @@ local function refreshValues()
 		})
 	end
 	for name, tab in tabs do
-		tab.TextColor3 = if name == page then UiKit.ACCENT else UiKit.MUTED
+		UiKit.setTab(tab, name == page)
 	end
 end
 
@@ -71,10 +74,34 @@ local function change(key: string, direction: number)
 	preview(key)
 end
 
+-- Volumes and the like, which run from nothing to full.
+local function isShare(key: string): boolean
+	local field = Settings.SPEC[key] :: any
+	return field ~= nil and field.kind == "number" and field.min == 0 and field.max == 1
+end
+
+-- A thin bar under the value, filled as far as the setting is turned up.
+local function buildBar(row: Frame): Frame
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.BorderSizePixel = 0
+	track.BackgroundColor3 = Color3.fromRGB(58, 62, 68)
+	track.Position = UDim2.new(0.5, 44, 1, -7)
+	track.Size = UDim2.new(0.5, -96, 0, 3)
+	track.Parent = row
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.BorderSizePixel = 0
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.Parent = track
+	UiKit.accented(fill, "BackgroundColor3")
+	return fill
+end
+
 local function buildRow(key: string, order: number)
 	local frame = Instance.new("Frame")
 	frame.Name = key
-	frame.BackgroundTransparency = if order % 2 == 0 then 0.85 else 1
+	frame.BackgroundTransparency = if order % 2 == 0 then 0.95 else 1
 	frame.BackgroundColor3 = Color3.new(1, 1, 1)
 	frame.BorderSizePixel = 0
 	frame.Size = UDim2.new(1, -8, 0, ROW_HEIGHT)
@@ -92,14 +119,14 @@ local function buildRow(key: string, order: number)
 	UiKit.button(frame, "Less", UDim2.fromOffset(30, 26), UDim2.new(0.5, 0, 0, 4), function()
 		change(key, -1)
 	end).Text =
-		"<"
+		"◀"
 	local value = UiKit.text(frame, "Value", UDim2.new(0.5, -76, 1, 0), UDim2.new(0.5, 34, 0, 0), 16)
 	value.Font = UiKit.FONT_BOLD
 	UiKit.button(frame, "More", UDim2.fromOffset(30, 26), UDim2.new(1, -38, 0, 4), function()
 		change(key, 1)
 	end).Text =
-		">"
-	table.insert(rows, { key = key, value = value })
+		"▶"
+	table.insert(rows, { key = key, value = value, fill = if isShare(key) then buildBar(frame) else nil })
 end
 
 local function showPage(name: string)
@@ -156,7 +183,7 @@ function SettingsPanel.build(parent: Frame)
 				showPage(name)
 			end
 		)
-		tab.Text = string.upper(name)
+		tab.Text = name
 		tabs[name] = tab
 		x += 128
 	end

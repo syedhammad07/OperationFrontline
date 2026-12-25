@@ -525,13 +525,14 @@ local function hall(map: Instance)
 				Enum.Material.Metal
 			)
 			for index = -1, 1 do
-				CityKit.detail(
+				CityKit.shaped(
 					map,
+					"Produce",
 					"Goods",
-					Vector3.new(2.4, 0.7, 1.4),
-					CFrame.new(sx * 12.5, 3.5, z + index * 1.7),
+					Vector3.new(2.4, 0.9, 1.5),
+					CFrame.new(sx * 12.5, 3.6, z + index * 1.7),
 					CityKit.pick(rand, goods),
-					Enum.Material.SmoothPlastic
+					Enum.Material.Plaster
 				)
 			end
 			-- The red lamp over every stall.
@@ -604,7 +605,7 @@ local function roofGarden(map: Instance)
 					Vector3.new(X(spot.X) - 2.2, y + 2.6, spot.Z - 0.8),
 					Vector3.new(X(spot.X) + 2.2, y + 3.8, spot.Z + 0.8),
 					CityKit.LEAVES,
-					Enum.Material.Grass
+					Enum.Material.LeafyGrass
 				)
 			)
 		end
@@ -1378,7 +1379,7 @@ function JadeHarbour.build(map: Model)
 	MapKit.boundary(map, Vector2.new(-HALF_X, -HALF_Z), Vector2.new(HALF_X, WATERFRONT), 100)
 	MapKit.surround(map, Vector2.new(HALF_X, HALF_Z), Color3.fromRGB(60, 66, 70), Enum.Material.Pavement)
 	MapKit.menuShot(map, 1, Vector3.new(-64, 8, -68), Vector3.new(0, 15, -66))
-	MapKit.menuShot(map, 2, Vector3.new(64, 12, 55), Vector3.new(64, 14, 105))
+	MapKit.menuShot(map, 2, Vector3.new(67, 18, 58), Vector3.new(64, 14, 105))
 	MapKit.menuShot(map, 3, Vector3.new(-84, 6, 14), Vector3.new(-20, 9, 18))
 end
 
