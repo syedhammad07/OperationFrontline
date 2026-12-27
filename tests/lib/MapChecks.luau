@@ -8,6 +8,7 @@
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
+local GlassCast = require("../../src/shared/Combat/GlassCast")
 local ObjectiveSpots = require("../../src/shared/Match/ObjectiveSpots")
 local T = require("./TestKit")
 
@@ -96,6 +97,32 @@ local StreetFronts =
 	loadModule("src/server/Maps/StreetFronts.luau", siblings({ CityKit = CityKit, WalkGrid = WalkGrid }))
 
 local MenuGlide = loadModule("src/server/Maps/MenuGlide.luau", {})
+local Finish = loadModule("src/server/Maps/Finish.luau", {})
+local Breakables = loadModule("src/server/Maps/Breakables.luau", {
+	game = {
+		GetService = function()
+			return { Shared = { Combat = { GlassCast = GlassCast } } }
+		end,
+	},
+	require = function(module: any)
+		return module
+	end,
+})
+MapChecks.Finish = Finish
+MapChecks.Breakables = Breakables
+
+local ROUGH = {
+	Brick = true,
+	Plaster = true,
+	Concrete = true,
+	Limestone = true,
+	Sandstone = true,
+	Marble = true,
+	Slate = true,
+	Cobblestone = true,
+	DiamondPlate = true,
+}
+local MIN_BREAKABLES = 25 -- besides windows, on every map
 
 local function loadMap(path: string): any
 	return loadModule(path, {
@@ -296,12 +323,14 @@ function MapChecks.run(from: number, to: number)
 		local mapModule = loadMap(path)
 		T.describe(`Map {mapModule.displayName}`, function()
 			local map = roblox.Instance.new("Model")
-			local dressed, seconds = 0, 0
+			local dressed, seconds, loose = 0, 0, 0
 			local built, problem = pcall(function()
 				mapModule.build(map)
 				local started = os.clock()
 				dressed = StreetFronts.dress(map)
 				seconds = os.clock() - started
+				Finish.smooth(map)
+				loose = Breakables.mark(map)
 				MenuGlide.measure(map)
 			end)
 
@@ -630,6 +659,37 @@ function MapChecks.run(from: number, to: number)
 				if #poor > 0 then
 					error(table.concat(poor, "; "))
 				end
+			end)
+
+			T.it("has smooth walls, and rough stone only underfoot", function()
+				for _, item in map:GetDescendants() do
+					if item:IsA("BasePart") and ROUGH[item.Material.Name] and not Finish.isGround(item) then
+						error(`{item:GetFullName()} is still {item.Material.Name}`)
+					end
+				end
+			end)
+
+			T.it("has loose things to break, none of them cover, none left hanging", function()
+				T.equal(loose >= MIN_BREAKABLES, true)
+				local kinds: { [string]: number } = {}
+				for _, item in map:GetDescendants() do
+					local kind = item:GetAttribute(GlassCast.KIND)
+					if kind then
+						kinds[kind] = (kinds[kind] or 0) + 1
+						T.equal(item.CanCollide, false)
+						T.equal(item.CanQuery, true)
+						local partnered = item.Name == "ChairBack" or item.Name == "PlantLeaves"
+						if partnered and #GlassCast.together(item) ~= 2 then
+							error(`{item:GetFullName()} breaks without its other half`)
+						end
+					end
+				end
+				local list = {}
+				for kind, count in kinds do
+					table.insert(list, `{count} {kind}`)
+				end
+				table.sort(list)
+				print(`        {mapModule.displayName}: breakable {table.concat(list, ", ")}`)
 			end)
 
 			T.it("keeps the part count modest", function()

@@ -11,7 +11,7 @@
 
 local HitCast = {}
 
-HitCast.MAX_PASSES = 8 -- non-solid parts skipped on one cast before giving up
+HitCast.MAX_PASSES = 16 -- non-solid parts skipped on one cast before giving up
 local MIN_REMAINING = 1e-3
 
 -- A direct child of a model that has a Humanoid: head, torso, arm, leg, root.

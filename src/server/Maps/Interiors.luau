@@ -364,7 +364,7 @@ local PIECES: { [string]: Piece } = {
 		out = 1.8,
 		height = 4,
 		draw = function(draw, _look)
-			draw("PlantPot", 0.4, 0, 0.4, 1.4, 1.2, 1.4, CLAY, SMOOTH)
+			trim(draw("PlantPot", 0.4, 0, 0.4, 1.4, 1.2, 1.4, CLAY, SMOOTH))
 			local leaves = draw("PlantLeaves", -0.2, 1, -0.2, 2, 3.2, 2, LEAF, Enum.Material.Grass)
 			leaves.Shape = Enum.PartType.Ball
 			trim(leaves)

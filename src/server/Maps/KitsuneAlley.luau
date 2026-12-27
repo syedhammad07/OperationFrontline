@@ -724,18 +724,8 @@ local function crossing(map: Instance)
 			white
 		)
 		-- Taxis.
-		MapKit.car(
-			map,
-			if sx < 0 then "CarArti" else "CarGordw",
-			Vector3.new(sx * 74, 0.05, AVENUE[1] + 4.2),
-			90
-		)
-		MapKit.car(
-			map,
-			if sx < 0 then "CarGordw" else "CarArti",
-			Vector3.new(sx * 30, 0.05, AVENUE[2] - 4.2),
-			90
-		)
+		MapKit.car(map, Vector3.new(sx * 74, 0.05, AVENUE[1] + 4.2), 90)
+		MapKit.car(map, Vector3.new(sx * 30, 0.05, AVENUE[2] - 4.2), 90)
 	end
 	-- The giant screen over the crossing.
 	CityKit.detail(

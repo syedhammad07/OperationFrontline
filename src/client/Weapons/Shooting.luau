@@ -64,11 +64,19 @@ local function isTeammate(humanoid: Humanoid): boolean
 	return model:GetAttribute("Team") == myTeam.Name
 end
 
+-- The mark and the sound of a bullet. A painted car is smooth to look at but
+-- still metal: such parts say so in their Surface attribute.
+local function showImpact(result: RaycastResult, onCharacter: boolean)
+	local metal = result.Instance:GetAttribute("Surface") == "Metal"
+	local material = if metal then Enum.Material.Metal else result.Material
+	Effects.impact(result.Position, result.Normal, onCharacter, material)
+	AudioController.impact(material, result.Position, onCharacter)
+end
+
 local function onLocalHit(id: number, pellet: number, result: RaycastResult)
 	local part = result.Instance
 	local humanoid = humanoidFor(part)
-	Effects.impact(result.Position, result.Normal, humanoid ~= nil, result.Material)
-	AudioController.impact(result.Material, result.Position, humanoid ~= nil)
+	showImpact(result, humanoid ~= nil)
 	if not humanoid or humanoid.Health <= 0 or isTeammate(humanoid) then
 		return
 	end
@@ -174,9 +182,7 @@ local function onRelay(
 				muzzle = muzzle,
 				ignore = ignore,
 				onHit = function(result: RaycastResult)
-					local onCharacter = humanoidFor(result.Instance) ~= nil
-					Effects.impact(result.Position, result.Normal, onCharacter, result.Material)
-					AudioController.impact(result.Material, result.Position, onCharacter)
+					showImpact(result, humanoidFor(result.Instance) ~= nil)
 				end,
 			})
 		end

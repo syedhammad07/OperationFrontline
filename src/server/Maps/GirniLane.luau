@@ -666,7 +666,7 @@ local function forecourt(h: Half, map: Instance)
 	CityProps.rickshaw(map, at(h, -40, 0.06, -20), if h.sx > 0 then 90 else -90, Color3.fromRGB(30, 30, 30))
 	CityProps.rickshaw(map, at(h, -40, 0.06, -12), if h.sx > 0 then 90 else -90, Color3.fromRGB(30, 30, 30))
 	CityProps.rickshaw(map, at(h, -36, 0.06, 24), if h.sx > 0 then -90 else 90, Color3.fromRGB(30, 30, 30))
-	MapKit.car(map, "CarArti", at(h, -30, 0.06, 26), if h.sx > 0 then 0 else 180)
+	MapKit.car(map, at(h, -30, 0.06, 26), if h.sx > 0 then 0 else 180)
 	CityProps.stall(
 		map,
 		at(h, -44, 0.06, 14),

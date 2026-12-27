@@ -1,0 +1,4 @@
+--!strict
+-- Empty on purpose. A script with this name in StarterPlayerScripts takes the
+-- place of Roblox's own character sounds, which would play a second jump,
+-- landing and footstep over ours (Audio/AudioController).

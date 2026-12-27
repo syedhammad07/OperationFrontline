@@ -801,74 +801,17 @@ end
 
 -- A red city taxi, its roof light lit.
 local function taxi(map: Instance, base: Vector3, yaw: number)
-	local frame = CFrame.new(base) * CFrame.Angles(0, math.rad(yaw), 0)
-	MapKit.part(
-		map,
-		"TaxiBody",
-		Vector3.new(6.2, 2.8, 15),
-		frame * CFrame.new(0, 2.1, 0),
-		Color3.fromRGB(200, 34, 34),
-		Enum.Material.SmoothPlastic
-	)
-	MapKit.part(
-		map,
-		"TaxiCabin",
-		Vector3.new(5.6, 2.2, 7.4),
-		frame * CFrame.new(0, 4.6, 0.6),
-		CityKit.WINDOW_DAY,
-		Enum.Material.Glass
-	)
-	CityKit.detail(
-		map,
-		"TaxiTop",
-		Vector3.new(5.4, 0.3, 6.6),
-		frame * CFrame.new(0, 5.8, 0.6),
-		Color3.fromRGB(230, 232, 232),
-		Enum.Material.SmoothPlastic
-	)
+	MapKit.car(map, base, yaw, Color3.fromRGB(168, 30, 30))
 	glowing(
 		CityKit.detail(
 			map,
 			"TaxiSign",
 			Vector3.new(1.8, 0.7, 0.6),
-			frame * CFrame.new(0, 6.3, 0.6),
+			CFrame.new(base) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.new(0, 5.35, 1),
 			Color3.fromRGB(255, 220, 110),
 			Enum.Material.Glass
 		)
 	)
-	for _, sx in { -1, 1 } do
-		glowing(
-			CityKit.detail(
-				map,
-				"Headlight",
-				Vector3.new(1.2, 0.6, 0.2),
-				frame * CFrame.new(sx * 2.2, 2.3, -7.55),
-				Color3.fromRGB(255, 244, 214),
-				Enum.Material.Glass
-			)
-		)
-		glowing(
-			CityKit.detail(
-				map,
-				"Taillight",
-				Vector3.new(1.2, 0.5, 0.2),
-				frame * CFrame.new(sx * 2.2, 2.5, 7.55),
-				RED,
-				Enum.Material.Glass
-			)
-		)
-		for _, dz in { -4.6, 4.6 } do
-			local wheel = CityKit.detail(
-				map,
-				"Wheel",
-				Vector3.new(0.9, 2.2, 2.2),
-				frame * CFrame.new(sx * 2.8, 1.1, dz),
-				Color3.fromRGB(26, 26, 28),
-				Enum.Material.SmoothPlastic
-			)
-			wheel.Shape = Enum.PartType.Cylinder
-		end
-	end
 end
 
 local function tramRoad(map: Instance)
@@ -880,12 +823,12 @@ local function tramRoad(map: Instance)
 		local near = if sx < 0 then -60 else -72
 		taxi(map, Vector3.new(sx * 58, 0.05, near), 90 * sx)
 		taxi(map, Vector3.new(sx * 94, 0.05, -132 - near), -90 * sx)
-		MapKit.car(
-			map,
-			if i == 1 then "BoxVan" else "CarGordw",
-			Vector3.new(sx * 78, 0.05, near + sx * 0.5),
-			90
-		)
+		local kerbside = Vector3.new(sx * 78, 0.05, near + sx * 0.5)
+		if i == 1 then
+			MapKit.van(map, kerbside, 90)
+		else
+			MapKit.car(map, kerbside, 90)
+		end
 		for _, x in { 108, 84, 48 } do
 			local head = MapKit.lamp(
 				map,
@@ -1265,7 +1208,7 @@ local function promenade(map: Instance)
 			MapKit.lamp(map, Vector3.new(sx * x, 0, 77), Color3.fromRGB(200, 236, 240), 11, 30)
 		end
 		taxi(map, Vector3.new(sx * 90, 0, 60), 90 * sx)
-		MapKit.car(map, "CarArti", Vector3.new(sx * 46, 0, 60), 90)
+		MapKit.car(map, Vector3.new(sx * 46, 0, 60), 90)
 		kitchen(map, Vector3.new(sx * 19, 0, 47.4), sx, 790 + i)
 		MapKit.cover(map, "Crates", Vector3.new(sx * 66, 0, 75), Vector3.new(4, 3.4, 4), MapKit.WOOD, 10)
 	end

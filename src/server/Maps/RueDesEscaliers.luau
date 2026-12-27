@@ -593,8 +593,8 @@ local function street(map: Instance)
 			CityLandmarks.fir(map, Vector3.new(sx * 113, 0.1, sz * 12), 13, FIR, { snow = true })
 		end
 		-- Snowed-in cars along the kerbs, gaps for the stairs.
-		MapKit.car(map, if sx < 0 then "CarArti" else "CarGordw", Vector3.new(sx * 60, 0.1, -kerb + 3.4), 90)
-		MapKit.car(map, if sx < 0 then "CarGordw" else "CarArti", Vector3.new(sx * 72, 0.1, kerb - 3.6), 90)
+		MapKit.car(map, Vector3.new(sx * 60, 0.1, -kerb + 3.4), 90)
+		MapKit.car(map, Vector3.new(sx * 72, 0.1, kerb - 3.6), 90)
 		for _, sz in { -1, 1 } do
 			for _, x in { 112, 70, 24 } do
 				MapKit.lamp(
@@ -661,7 +661,7 @@ local function ends(map: Instance)
 			CityLandmarks.snowBank(map, Vector3.new(sx * 128, 0, sz * 36), 12, 6, 4.4)
 			CityLandmarks.snowBank(map, Vector3.new(sx * 136, 0, sz * 76), 14, 5, 3.4, true)
 			CityLandmarks.snowBank(map, Vector3.new(sx * 120, 0, sz * 76), 8, 4, 2.6, true)
-			MapKit.car(map, if sz < 0 then "CarArti" else "CarGordw", Vector3.new(sx * 134.5, 0, sz * 57), 0)
+			MapKit.car(map, Vector3.new(sx * 134.5, 0, sz * 57), 0)
 			MapKit.lamp(map, Vector3.new(sx * 118, 0, sz * 56), Color3.fromRGB(255, 206, 150), 11, 30)
 		end
 	end

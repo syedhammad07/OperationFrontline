@@ -669,76 +669,6 @@ local function fort(map: Instance)
 	)
 end
 
--- A 1950s car built from parts: long body, cabin, fins and chrome. The paint is
--- mid-toned: anything brighter blooms white when the low dusk sun is on it.
-local function classicCar(map: Instance, base: Vector3, yaw: number, color: Color3)
-	local frame = CFrame.new(base) * CFrame.Angles(0, math.rad(yaw), 0)
-	local chrome = Color3.fromRGB(220, 222, 226)
-	MapKit.part(
-		map,
-		"ClassicCar",
-		Vector3.new(6.6, 3, 17),
-		frame * CFrame.new(0, 2.3, 0),
-		color,
-		Enum.Material.SmoothPlastic
-	)
-	MapKit.part(
-		map,
-		"ClassicCabin",
-		Vector3.new(6, 2.4, 7),
-		frame * CFrame.new(0, 5, 0.5),
-		Color3.fromRGB(172, 170, 162),
-		Enum.Material.SmoothPlastic
-	)
-	CityKit.detail(
-		map,
-		"Windscreen",
-		Vector3.new(5.6, 2, 0.2),
-		frame * CFrame.new(0, 5, -3.1) * CFrame.Angles(math.rad(-25), 0, 0),
-		Color3.fromRGB(60, 80, 96),
-		Enum.Material.Glass
-	)
-	for _, sx in { -1, 1 } do
-		CityKit.detail(
-			map,
-			"Fin",
-			Vector3.new(0.4, 1.2, 4),
-			frame * CFrame.new(sx * 3, 4.2, 6.4),
-			color,
-			Enum.Material.SmoothPlastic
-		)
-		CityKit.detail(
-			map,
-			"Stripe",
-			Vector3.new(0.1, 0.4, 15),
-			frame * CFrame.new(sx * 3.32, 2.6, 0),
-			chrome,
-			Enum.Material.Metal
-		)
-		for _, dz in { -5.4, 5.4 } do
-			local wheel = CityKit.detail(
-				map,
-				"Wheel",
-				Vector3.new(1.2, 2.6, 2.6),
-				frame * CFrame.new(sx * 2.8, 1.3, dz),
-				Color3.fromRGB(26, 26, 28),
-				Enum.Material.SmoothPlastic
-			)
-			wheel.Shape = Enum.PartType.Cylinder
-		end
-	end
-	for _, dz in { -8.6, 8.6 } do
-		CityKit.detail(
-			map,
-			"Bumper",
-			Vector3.new(7, 0.8, 0.6),
-			frame * CFrame.new(0, 1.4, dz),
-			chrome,
-			Enum.Material.Metal
-		)
-	end
-end
-
 local function streets(map: Instance)
 	local colors = {
 		Color3.fromRGB(176, 84, 114),
@@ -749,11 +679,11 @@ local function streets(map: Instance)
 		Color3.fromRGB(88, 148, 90),
 	}
 	for i, sx in { -1, 1 } do
-		-- Classic cars along the Malecón and the arcade street.
-		classicCar(map, Vector3.new(sx * 96, 0.05, 81), 90, colors[i])
-		classicCar(map, Vector3.new(sx * 48, 0.05, 87), -90, colors[i + 2])
-		classicCar(map, Vector3.new(sx * 70, 0.05, (ARCADE[1] + ARCADE[2]) / 2), 90 * sx, colors[i + 4])
-		classicCar(map, Vector3.new(sx * 36, 0.05, BACK_STREET[1] + 3.6), 90, colors[i + 1])
+		-- Old saloons in bright paint along the Malecón and the arcade street.
+		MapKit.car(map, Vector3.new(sx * 96, 0.05, 81), 90, colors[i])
+		MapKit.car(map, Vector3.new(sx * 48, 0.05, 87), -90, colors[i + 2])
+		MapKit.car(map, Vector3.new(sx * 70, 0.05, (ARCADE[1] + ARCADE[2]) / 2), 90 * sx, colors[i + 4])
+		MapKit.car(map, Vector3.new(sx * 36, 0.05, BACK_STREET[1] + 3.6), 90, colors[i + 1])
 		-- Street life on the back street.
 		MapKit.prop(map, "OilBarrel", Vector3.new(sx * 104, 0.05, BACK_STREET[2] - 1.6))
 		MapKit.cover(

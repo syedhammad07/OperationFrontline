@@ -1,7 +1,8 @@
 --!strict
--- Breaking windows. The server breaks panes (GlassService) and marks them; this
--- throws the splinters and plays the crash. The player's own shots break the
--- glass on their screen at once instead of waiting for the server's answer.
+-- Breaking windows, lanterns, pots, boxes and the like. The server breaks them
+-- (GlassService) and marks them; this throws the pieces and plays the crash. The
+-- player's own shots break things on their screen at once instead of waiting for
+-- the server's answer.
 
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
@@ -9,8 +10,10 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local Chunks = require(script.Parent.Chunks)
 local AudioController = require(script.Parent.Parent.Audio.AudioController)
 local Effects = require(script.Parent.Parent.Weapons.Effects)
+local Fragile = require(ReplicatedStorage.Shared.Combat.Fragile)
 local GlassCast = require(ReplicatedStorage.Shared.Combat.GlassCast)
 
 local Glass = {}
@@ -20,6 +23,20 @@ local MAX_DISTANCE = 220 -- studs from the camera; further away it just vanishes
 local SPLINTERS = 26
 local SPLINTER_COLOR = Color3.fromRGB(206, 228, 236)
 
+local SPLINTER_SIZE, SPLINTER_SPEED = 0.28, 7
+
+-- How the pieces of a loose thing fly.
+local PIECES: { [string]: Chunks.Pieces } = {
+	Glass = { count = 8, size = 0.2, speed = 9 },
+	Pottery = { count = 9, size = 0.4, speed = 9 },
+	Wood = { count = 8, size = 0.5, speed = 11 },
+	Cardboard = { count = 8, size = 0.55, speed = 8 },
+	Produce = { count = 10, size = 0.35, speed = 10 },
+}
+
+local fragile = Fragile.filter()
+
+-- A window goes to a cloud of glittering splinters.
 local function splinters(pane: BasePart)
 	local burst = Instance.new("Part")
 	burst.Name = "Splinters"
@@ -31,10 +48,10 @@ local function splinters(pane: BasePart)
 	local emitter = Instance.new("ParticleEmitter")
 	emitter.Color = ColorSequence.new(SPLINTER_COLOR)
 	emitter.LightInfluence = 1
-	emitter.Size = NumberSequence.new(0.28, 0.12)
+	emitter.Size = NumberSequence.new(SPLINTER_SIZE, SPLINTER_SIZE * 0.45)
 	emitter.Transparency = NumberSequence.new(0.1, 0.8)
 	emitter.Lifetime = NumberRange.new(0.5, 0.9)
-	emitter.Speed = NumberRange.new(2, 7)
+	emitter.Speed = NumberRange.new(2, SPLINTER_SPEED)
 	emitter.SpreadAngle = Vector2.new(180, 180)
 	emitter.Rotation = NumberRange.new(0, 360)
 	emitter.RotSpeed = NumberRange.new(-300, 300)
@@ -47,30 +64,50 @@ local function splinters(pane: BasePart)
 	Debris:AddItem(burst, 1)
 end
 
-local function shatter(pane: BasePart)
-	if pane:GetAttribute(SHOWN) then
+local function hide(part: BasePart)
+	part:SetAttribute(SHOWN, true)
+	part.Transparency = 1
+	part.CanQuery = false
+	for _, child in part:GetChildren() do
+		if child:IsA("Light") then
+			child.Enabled = false
+		end
+	end
+end
+
+local function shatter(hit: BasePart)
+	if hit:GetAttribute(SHOWN) then
 		return
 	end
-	pane:SetAttribute(SHOWN, true)
-	pane.Transparency = 1
-	pane.CanQuery = false
 	local camera = Workspace.CurrentCamera
-	if camera and (camera.CFrame.Position - pane.Position).Magnitude < MAX_DISTANCE then
-		splinters(pane)
-		AudioController.glass(pane.Position)
+	local near = camera and (camera.CFrame.Position - hit.Position).Magnitude < MAX_DISTANCE
+	local kind = hit:GetAttribute(GlassCast.KIND)
+	for _, part in GlassCast.together(hit) do
+		if near and type(kind) == "string" then
+			Chunks.throw(part, PIECES[kind] or PIECES.Wood)
+		elseif near then
+			splinters(part)
+		end
+		hide(part)
+	end
+	if not near then
+		return
+	end
+	if type(kind) == "string" then
+		AudioController.breaking(kind, hit.Position)
+	else
+		AudioController.glass(hit.Position)
 	end
 end
 
 -- The player has just fired.
 function Glass.shot(origin: Vector3, directions: { Vector3 }, range: number)
-	local panes = RaycastParams.new()
-	panes.FilterType = Enum.RaycastFilterType.Include
-	panes.FilterDescendantsInstances = CollectionService:GetTagged(GlassCast.TAG)
+	local params = fragile()
 	local solid = RaycastParams.new()
 	solid.FilterDescendantsInstances = { Players.LocalPlayer.Character :: any, Effects.folder() }
 	solid.RespectCanCollide = true
 	for _, direction in directions do
-		GlassCast.along(Workspace, panes, solid, origin, direction * range, shatter)
+		GlassCast.along(Workspace, params, solid, origin, direction * range, shatter)
 	end
 end
 
@@ -88,9 +125,11 @@ local function watch(pane: Instance)
 end
 
 function Glass.start()
-	CollectionService:GetInstanceAddedSignal(GlassCast.TAG):Connect(watch)
-	for _, pane in CollectionService:GetTagged(GlassCast.TAG) do
-		watch(pane)
+	for _, tag in { GlassCast.TAG, GlassCast.LOOSE_TAG } do
+		CollectionService:GetInstanceAddedSignal(tag):Connect(watch)
+		for _, part in CollectionService:GetTagged(tag) do
+			watch(part)
+		end
 	end
 end
 

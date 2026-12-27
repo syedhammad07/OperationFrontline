@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local HitCast = require(ReplicatedStorage.Shared.Combat.HitCast)
 local Settings = require(ReplicatedStorage.Shared.Settings.Settings)
 
 local Outlines = require(script.Parent.Parent.Effects.Outlines)
@@ -152,7 +153,9 @@ local function overEnemy(camera: Camera): boolean
 	local params = RaycastParams.new()
 	local own = Players.LocalPlayer.Character
 	params.FilterDescendantsInstances = if own then { own, camera } else { camera }
-	local hit = Workspace:Raycast(camera.CFrame.Position, camera.CFrame.LookVector * ENEMY_RANGE, params)
+	-- The same ray as a bullet, so a window or a plant does not hide the enemy.
+	local reach = camera.CFrame.LookVector * ENEMY_RANGE
+	local hit = HitCast.cast(Workspace, camera.CFrame.Position, reach, params)
 	local model = hit and hit.Instance:FindFirstAncestorOfClass("Model")
 	while model and not model:FindFirstChildOfClass("Humanoid") do
 		model = model:FindFirstAncestorOfClass("Model") -- a hat or a pouch: look further up

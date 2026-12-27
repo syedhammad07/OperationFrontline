@@ -1,13 +1,34 @@
 --!strict
--- Which window panes a shot goes through before something solid stops it. The
--- server uses it to break them, and the shooter's own screen to show it at
--- once. Panes never collide, so they stop neither bullets nor sight lines.
+-- Which breakable things a shot goes through before something solid stops it:
+-- window panes, and the loose things Maps/Breakables marks. The server uses it
+-- to break them, and the shooter's own screen to show it at once. None of them
+-- collide, so they stop neither bullets nor sight lines.
 
 local GlassCast = {}
 
 GlassCast.TAG = "Pane" -- CollectionService tag on every pane (Maps/Houses)
+GlassCast.LOOSE_TAG = "Breakable" -- on every other thing that breaks (Maps/Breakables)
+GlassCast.KIND = "Kind" -- attribute on a loose thing: what it is made of
+GlassCast.SET = "Set" -- attribute shared by the parts that break together
 GlassCast.BROKEN = "Broken" -- attribute, set by the server
-GlassCast.MAX_PANES = 6 -- by one bullet
+GlassCast.MAX_PANES = 8 -- by one bullet
+
+export type Kind = "Glass" | "Pottery" | "Wood" | "Cardboard" | "Produce"
+
+-- The part and everything that breaks with it.
+function GlassCast.together(part: any): { any }
+	local set = part:GetAttribute(GlassCast.SET)
+	if not set or not part.Parent then
+		return { part }
+	end
+	local parts = {}
+	for _, other in part.Parent:GetChildren() do
+		if other:GetAttribute(GlassCast.SET) == set then
+			table.insert(parts, other)
+		end
+	end
+	return parts
+end
 
 -- Calls `smash` for each pane on the way along `reach` (a direction times its
 -- range). `smash` must take the pane out of `panes`' rays, or the cast stops.

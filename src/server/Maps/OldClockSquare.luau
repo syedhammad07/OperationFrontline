@@ -823,8 +823,8 @@ local function tram(map: Instance)
 			MapKit.lamp(map, Vector3.new(sx * x, 0.3, -81), Color3.fromRGB(255, 200, 130), 11, 30)
 		end
 	end
-	MapKit.car(map, "BoxVan", Vector3.new(-100, 0.05, -90), 90)
-	MapKit.car(map, "CarArti", Vector3.new(100, 0.05, -90), -90)
+	MapKit.van(map, Vector3.new(-100, 0.05, -90), 90)
+	MapKit.car(map, Vector3.new(100, 0.05, -90), -90)
 end
 
 local function lanesLife(map: Instance)

@@ -32,6 +32,8 @@ local OldClockSquare = require(script.Parent.OldClockSquare)
 local PaseoAzul = require(script.Parent.PaseoAzul)
 local RueDesEscaliers = require(script.Parent.RueDesEscaliers)
 local ShahiChowk = require(script.Parent.ShahiChowk)
+local Breakables = require(script.Parent.Breakables)
+local Finish = require(script.Parent.Finish)
 local MenuGlide = require(script.Parent.MenuGlide)
 local StreetFronts = require(script.Parent.StreetFronts)
 local TimeOfDay = require(script.Parent.TimeOfDay)
@@ -361,6 +363,8 @@ function MapService.load(id: string, time: TimeOfDay.Time?): boolean
 			breathe()
 		end
 		StreetFronts.dress(model, breathe) -- the walls the map leaves plain
+		Finish.smooth(model, breathe)
+		Breakables.mark(model, breathe)
 		MenuGlide.measure(model)
 	end)
 	if not ok then

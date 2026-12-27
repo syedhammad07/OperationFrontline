@@ -513,9 +513,157 @@ function MapKit.propCover(
 	end
 end
 
--- A parked car (a prop, or a grey-box block of about the same size).
-function MapKit.car(parent: Instance, name: string, base: Vector3, yaw: number?)
-	MapKit.propCover(parent, name, base, yaw, nil, Vector3.new(7.5, 5, 17), MapKit.METAL)
+local CAR_SIZE = Vector3.new(7.5, 5, 17) -- the grey-box stand-in
+-- Muted, because anything brighter blooms white in low sun.
+local CAR_PAINTS = table.freeze({
+	Color3.fromRGB(112, 40, 36),
+	Color3.fromRGB(48, 76, 104),
+	Color3.fromRGB(140, 140, 134),
+	Color3.fromRGB(54, 58, 62),
+	Color3.fromRGB(62, 88, 70),
+	Color3.fromRGB(150, 122, 74),
+})
+local CAR_GLASS = Color3.fromRGB(30, 38, 46)
+
+-- Lamps and grille in the car's own space, front towards -Z. The mesh had them
+-- only in its texture. A piece off the middle is there on both sides.
+type CarTrim = { name: string, size: Vector3, at: Vector3, color: Color3 }
+local CAR_TRIM: { CarTrim } = {
+	{
+		name = "Grille",
+		size = Vector3.new(5.6, 0.7, 0.3),
+		at = Vector3.new(0, 2.5, -8.27),
+		color = Color3.fromRGB(30, 30, 32),
+	},
+	{
+		name = "Headlamp",
+		size = Vector3.new(1.3, 0.55, 0.3),
+		at = Vector3.new(2, 2.5, -8.3),
+		color = Color3.fromRGB(214, 216, 208),
+	},
+	{
+		name = "Indicator",
+		size = Vector3.new(0.4, 0.55, 0.3),
+		at = Vector3.new(2.85, 2.5, -8.2),
+		color = Color3.fromRGB(196, 112, 38),
+	},
+	{
+		name = "TailLamp",
+		size = Vector3.new(1.5, 0.55, 0.3),
+		at = Vector3.new(2.4, 2.75, 8.42),
+		color = Color3.fromRGB(140, 28, 26),
+	},
+}
+
+-- Takes the photo texture off a mesh, so that its plain colour shows.
+local function strip(part: BasePart)
+	for _, child in part:GetChildren() do
+		if child:IsA("SurfaceAppearance") then
+			child:Destroy()
+		end
+	end
+end
+
+-- The car mesh in smooth paint: its texture was blurry until fully loaded, and
+-- stayed so on weak devices. The wheels keep theirs.
+local function paintCar(car: Model, place: CFrame, paint: Color3)
+	local parts: { BasePart } = {}
+	for _, item in car:GetChildren() do
+		if item:IsA("BasePart") then
+			table.insert(parts, item)
+		end
+	end
+	table.sort(parts, function(a: BasePart, b: BasePart): boolean
+		return a.CFrame.Y < b.CFrame.Y
+	end)
+	local body, glass = parts[2], parts[3] -- wheels, body, windows
+	if not body or not glass then
+		return
+	end
+	strip(body)
+	strip(glass)
+	body.Material = Enum.Material.SmoothPlastic
+	body.Color = paint
+	body.Reflectance = 0.06
+	body:SetAttribute("Surface", "Metal") -- what a bullet hitting it sounds like
+	glass.Material = Enum.Material.Glass
+	glass.Color = CAR_GLASS
+	glass.Transparency = 0.15
+	glass.Reflectance = 0.1
+	for _, trim in CAR_TRIM do
+		for _, side in if trim.at.X == 0 then { 1 } else { -1, 1 } do
+			local at = CFrame.new(trim.at.X * side, trim.at.Y, trim.at.Z)
+			local part =
+				MapKit.part(car, trim.name, trim.size, place * at, trim.color, Enum.Material.SmoothPlastic)
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.CastShadow = false
+		end
+	end
+end
+
+-- A parked car, painted `paint` or a colour picked by where it stands. If props
+-- are not loaded, a grey-box block of about the same size.
+function MapKit.car(parent: Instance, base: Vector3, yaw: number?, paint: Color3?)
+	local car = MapKit.prop(parent, "CarArti", base, yaw)
+	if not car then
+		MapKit.cover(parent, "Car", base, CAR_SIZE, MapKit.METAL, yaw)
+		return
+	end
+	local pick = math.floor(math.abs(base.X * 7 + base.Z * 13)) % #CAR_PAINTS + 1
+	paintCar(car, CFrame.new(base) * CFrame.Angles(0, math.rad(yaw or 0), 0), paint or CAR_PAINTS[pick])
+end
+
+-- A wreck, which keeps its own texture.
+function MapKit.wreck(parent: Instance, base: Vector3, yaw: number?)
+	MapKit.propCover(parent, "WreckedCar", base, yaw, nil, CAR_SIZE, MapKit.METAL)
+end
+
+local VAN_DOOR = Color3.fromRGB(176, 184, 184)
+local VAN_SEAM = Color3.fromRGB(120, 128, 130)
+local VAN_SEAMS = 4
+local VAN_DOOR_THIN = 0.1 -- studs; nothing else on the van is this thin
+
+-- A delivery van. Its texture is clean but for the roller door, a thin part of
+-- its own, which gets plain paint and a few seams instead of its blurry picture.
+function MapKit.van(parent: Instance, base: Vector3, yaw: number?)
+	local van = MapKit.prop(parent, "BoxVan", base, yaw)
+	if not van then
+		MapKit.cover(parent, "Van", base, CAR_SIZE, MapKit.METAL, yaw)
+		return
+	end
+	local door: BasePart? = nil
+	for _, item in van:GetDescendants() do
+		if item:IsA("BasePart") and item.Size.Z < VAN_DOOR_THIN then
+			door = item
+		end
+	end
+	if not door then
+		return
+	end
+	for _, child in door:GetChildren() do
+		child:Destroy()
+	end
+	local width, height = door.Size.X, door.Size.Y
+	door.Transparency = 0
+	door.Color = VAN_DOOR
+	door.Material = Enum.Material.SmoothPlastic
+	for index = 1, VAN_SEAMS do
+		local y = (index / (VAN_SEAMS + 1) - 0.5) * height
+		local seam = MapKit.part(
+			van,
+			"VanSeam",
+			Vector3.new(width, 0.08, 0.14),
+			door.CFrame * CFrame.new(0, y, 0),
+			VAN_SEAM,
+			Enum.Material.SmoothPlastic
+		)
+		seam.CanCollide = false
+		seam.CanQuery = false
+		seam.CanTouch = false
+		seam.CastShadow = false
+	end
 end
 
 -- Invisible boundary walls around the playable area.

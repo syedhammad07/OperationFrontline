@@ -681,7 +681,7 @@ local function streets(map: Instance)
 			goods,
 			rand
 		)
-		MapKit.car(map, if sx < 0 then "CarArti" else "CarGordw", Vector3.new(sx * 80, 0.15, MAIN[1] + 8), 90)
+		MapKit.car(map, Vector3.new(sx * 80, 0.15, MAIN[1] + 8), 90)
 		MapKit.cover(
 			map,
 			"Bales",

@@ -869,10 +869,10 @@ end
 
 local function avenueLife(map: Model)
 	local rand = CityKit.random(51)
-	MapKit.car(map, "BoxVan", Vector3.new(-62, 0, -85), 90)
-	MapKit.car(map, "CarArti", Vector3.new(36, 0, -92), -90)
-	MapKit.car(map, "CarGordw", Vector3.new(-84, 0, -91), 90)
-	MapKit.car(map, "CarArti", Vector3.new(90, 0, -85), 90)
+	MapKit.van(map, Vector3.new(-62, 0, -85), 90)
+	MapKit.car(map, Vector3.new(36, 0, -92), -90)
+	MapKit.car(map, Vector3.new(-84, 0, -91), 90)
+	MapKit.car(map, Vector3.new(90, 0, -85), 90)
 	-- A bus stop on the south pavement.
 	local stop = Vector3.new(4, 0.4, -98)
 	for _, dx in { -4, 4 } do
@@ -942,8 +942,8 @@ end
 
 local function streetLife(map: Model)
 	-- The rua: a parked car and crates of empties outside the bars.
-	MapKit.car(map, "CarGordw", Vector3.new(-50, T1, -57), 90)
-	MapKit.car(map, "CarArti", Vector3.new(56, T1, -57), -90)
+	MapKit.car(map, Vector3.new(-50, T1, -57), 90)
+	MapKit.car(map, Vector3.new(56, T1, -57), -90)
 	for _, spot in
 		{
 			Vector3.new(-100, T1, -50),
@@ -955,8 +955,8 @@ local function streetLife(map: Model)
 		MapKit.cover(map, "Crates", spot, Vector3.new(3, 3, 3), Color3.fromRGB(200, 160, 40), 15)
 	end
 	-- The top street: a car up by the quadra.
-	MapKit.car(map, "CarArti", Vector3.new(-70, T2, 17), 90)
-	MapKit.car(map, "BoxVan", Vector3.new(84, T2, 16), -90)
+	MapKit.car(map, Vector3.new(-70, T2, 17), 90)
+	MapKit.van(map, Vector3.new(84, T2, 16), -90)
 	for _, x in { -96, -50, 50, 96 } do
 		MapKit.lamp(map, Vector3.new(x, T2, TOP_Z1 - 1), Color3.fromRGB(255, 214, 160), 10, 26)
 	end

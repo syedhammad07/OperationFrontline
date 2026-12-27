@@ -3,8 +3,8 @@
 -- actions play flat (2D); everything else plays at its position in the world
 -- (3D, fading with distance). A cap on voices keeps a firefight from
 -- stacking hundreds of sounds. Also runs footsteps (by distance walked and
--- floor material, for the local player and anyone within earshot) and
--- landings. Recordings are loaded before the first match; one that cannot
+-- floor material), jumps, landings and falls, for the local player and anyone
+-- within earshot, in place of Roblox's own (src/quiet). Recordings are loaded before the first match; one that cannot
 -- load is swapped for a bundled sound (SoundBank.backup).
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -18,6 +18,7 @@ local Workspace = game:GetService("Workspace")
 
 local MovementController = require(script.Parent.Parent.Movement.MovementController)
 local SettingsClient = require(script.Parent.Parent.Settings.SettingsClient)
+local AirTime = require(ReplicatedStorage.Shared.Audio.AirTime)
 local SoundBank = require(ReplicatedStorage.Shared.Audio.SoundBank)
 local SettingsModule = require(ReplicatedStorage.Shared.Settings.Settings)
 
@@ -36,13 +37,13 @@ local STEP_SCAN_SECONDS = 0.1
 local ROLL_OFF_MAX = 700
 
 type WeaponLike = SoundBank.WeaponLike
-type Walker = { last: Vector3, travelled: number }
+type Walker = { last: Vector3, travelled: number, floor: string, flight: AirTime.Flight }
 
 local player = Players.LocalPlayer
 local voices = 0
 local failed: { [string]: boolean } = {} -- recordings that could not load
 local walkers: { [Model]: Walker } = {}
-local own = { travelled = 0, lastFallSpeed = 0 }
+local own = { travelled = 0, floor = "Concrete", flight = AirTime.new(), alive = false }
 
 local function listener(): Vector3
 	local camera = Workspace.CurrentCamera
@@ -141,6 +142,11 @@ function AudioController.glass(position: Vector3)
 	playLayer(SoundBank.glass(), position, "effects")
 end
 
+-- Something loose going to pieces: a pot, a crate of fruit, a lantern.
+function AudioController.breaking(kind: string, position: Vector3)
+	playAll(SoundBank.breaking(kind), position, "effects")
+end
+
 function AudioController.whiz(position: Vector3)
 	playLayer(SoundBank.whiz(), position, "effects")
 end
@@ -194,22 +200,48 @@ local function isEnemy(model: Model): boolean
 	return model:GetAttribute("Team") ~= myTeam.Name
 end
 
+-- Plays a jump or a landing, if `flight` has just come to one.
+local function airSounds(
+	flight: AirTime.Flight,
+	floor: string,
+	grounded: boolean,
+	rise: number,
+	position: Vector3?,
+	enemy: boolean
+)
+	local event, fall = AirTime.step(flight, grounded, rise)
+	if event == "Jump" then
+		playAll(SoundBank.jump(floor, enemy), position, "effects")
+	elseif event == "Land" then
+		playAll(SoundBank.land(fall, floor, enemy), position, "effects")
+	end
+end
+
 local function ownFootsteps(dt: number)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not humanoid or not root or not root:IsA("BasePart") or humanoid.Health <= 0 then
+	if not humanoid or not root or not root:IsA("BasePart") then
 		return
 	end
+	if humanoid.Health <= 0 then
+		if own.alive then
+			own.alive = false
+			own.flight = AirTime.new()
+			playAll(SoundBank.fall(own.floor), nil, "effects")
+		end
+		return
+	end
+	own.alive = true
 	local velocity = root.AssemblyLinearVelocity
-	if humanoid.FloorMaterial == Enum.Material.Air then
-		own.lastFallSpeed = math.max(own.lastFallSpeed, -velocity.Y)
+	local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
+	if grounded then
+		own.floor = humanoid.FloorMaterial.Name
+	end
+	airSounds(own.flight, own.floor, grounded, velocity.Y, nil, false)
+	if not grounded then
 		return
 	end
-	if own.lastFallSpeed > 12 then
-		playLayer(SoundBank.land(own.lastFallSpeed), nil, "effects")
-	end
-	own.lastFallSpeed = 0
 	local stance = stepStance()
 	if not stance then
 		return
@@ -240,31 +272,47 @@ local function otherCharacters(): { Model }
 	return list
 end
 
+-- One look at somebody else: a step, a jump or a landing.
+local function othersMove(model: Model, walker: Walker, humanoid: Humanoid, root: BasePart)
+	local position, velocity = root.Position, root.AssemblyLinearVelocity
+	local feet = position - Vector3.new(0, 2.5, 0)
+	local flat = Vector3.new(position.X - walker.last.X, 0, position.Z - walker.last.Z)
+	walker.last = position
+	local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
+	if grounded then
+		walker.floor = humanoid.FloorMaterial.Name
+	end
+	airSounds(walker.flight, walker.floor, grounded, velocity.Y, feet, isEnemy(model))
+	if not grounded then
+		return
+	end
+	walker.travelled += flat.Magnitude
+	local stance: SoundBank.Stance = if velocity.Magnitude > 20 then "Sprint" else "Walk"
+	if walker.travelled >= SoundBank.stride(stance) then
+		walker.travelled = 0
+		playLayer(SoundBank.footstep(walker.floor, stance, isEnemy(model)), feet, "effects")
+	end
+end
+
 local function othersFootsteps()
 	local ear = listener()
 	local seen: { [Model]: boolean } = {}
 	for _, model in otherCharacters() do
 		local humanoid = model:FindFirstChildOfClass("Humanoid")
 		local root = model:FindFirstChild("HumanoidRootPart")
-		if humanoid and root and root:IsA("BasePart") and humanoid.Health > 0 then
+		if humanoid and root and root:IsA("BasePart") then
 			local position = root.Position
-			if (position - ear).Magnitude <= EARSHOT and humanoid.FloorMaterial ~= Enum.Material.Air then
-				seen[model] = true
-				local walker = walkers[model] or { last = position, travelled = 0 }
-				local flat = Vector3.new(position.X - walker.last.X, 0, position.Z - walker.last.Z)
-				walker.travelled += flat.Magnitude
-				walker.last = position
-				local running = root.AssemblyLinearVelocity.Magnitude > 20
-				local stance: SoundBank.Stance = if running then "Sprint" else "Walk"
-				if walker.travelled >= SoundBank.stride(stance) then
-					walker.travelled = 0
-					playLayer(
-						SoundBank.footstep(humanoid.FloorMaterial.Name, stance, isEnemy(model)),
-						position - Vector3.new(0, 2.5, 0),
-						"effects"
-					)
+			local known = walkers[model]
+			if humanoid.Health <= 0 then
+				if known then -- heard alive a moment ago
+					playAll(SoundBank.fall(known.floor), position, "effects")
 				end
+			elseif (position - ear).Magnitude <= EARSHOT then
+				seen[model] = true
+				local walker = known
+					or { last = position, travelled = 0, floor = "Concrete", flight = AirTime.new() }
 				walkers[model] = walker
+				othersMove(model, walker, humanoid, root)
 			end
 		end
 	end

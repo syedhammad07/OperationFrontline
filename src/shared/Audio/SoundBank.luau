@@ -64,6 +64,12 @@ SoundBank.RECORDINGS = table.freeze({
 	Body = recording(9113568548, 241),
 	Whiz = recording(9113634361, 173),
 	Ricochet = recording(9113633916, 354, 0.08),
+	-- Things breaking, and boots coming down
+	Pottery = recording(9117859890, 303, 0.32, 1.3),
+	Splinter = recording(9120801590, 447, nil, 1.2),
+	Bulb = recording(9114593205, 50),
+	Box = recording(9113720176, 278),
+	Stomp = recording(9114523358, 74),
 })
 
 local LOUDNESS = 300 -- the PlaybackLoudness every recording is levelled to
@@ -374,6 +380,24 @@ function SoundBank.glass(): Layer
 	return layer("Glass", SoundBank.SOURCES.glass, 0.7, 1)
 end
 
+export type BreakKind = "Glass" | "Pottery" | "Wood" | "Cardboard" | "Produce"
+
+local BREAKS: { [string]: { Layer } } = {
+	Glass = {
+		real("BreakGlass", R.Bulb, 0.3, 1.1),
+		layer("BreakGlass", SoundBank.SOURCES.glass, 0.35, 1.5),
+	},
+	Pottery = { real("BreakPottery", R.Pottery, 0.55, 1.05) },
+	Wood = { real("BreakWood", R.Splinter, 0.55, 1) },
+	Cardboard = { real("BreakBox", R.Box, 0.5, 1.15) },
+	Produce = { real("BreakSoft", R.Stomp, 0.3, 1.5), real("BreakSoft", R.Dirt, 0.3, 1.3) },
+}
+
+-- Something other than a window going to pieces.
+function SoundBank.breaking(kind: string): { Layer }
+	return BREAKS[kind] or BREAKS.Wood
+end
+
 -- A round passing close to the player's head.
 function SoundBank.whiz(): Layer
 	return real("Whiz", R.Whiz, 0.4, 1.1)
@@ -385,6 +409,14 @@ local BACKUPS: { [string]: { source: string, speed: number } } = {
 	Tail = { source = "blast", speed = 1.8 },
 	ImpactBody = { source = "click", speed = 0.7 },
 	Whiz = { source = "snap", speed = 2 },
+	BreakGlass = { source = "glass", speed = 1.6 },
+	BreakPottery = { source = "glass", speed = 0.8 },
+	BreakWood = { source = "snap", speed = 0.6 },
+	BreakBox = { source = "thud", speed = 0.8 },
+	BreakSoft = { source = "thud", speed = 1.2 },
+	LandFloor = { source = "step", speed = 0.6 },
+	Gear = { source = "step", speed = 1.6 },
+	Drop = { source = "thud", speed = 0.7 },
 }
 function SoundBank.backup(failed: Layer): Layer
 	local choice = BACKUPS[failed.name]
@@ -442,9 +474,55 @@ function SoundBank.stride(stance: Stance): number
 	return if stance == "Sprint" then 7 elseif stance == "Crouch" then 4 else 5
 end
 
-function SoundBank.land(fallSpeed: number): Layer
-	local strength = math.clamp(fallSpeed / 60, 0.2, 1)
-	return layer("Land", SoundBank.SOURCES.land, 0.25 + 0.5 * strength, 1)
+-- What the floor adds when boots push off it or come down on it.
+local LAND_FLOOR: { [Surface]: { from: Recording, volume: number, speed: number } } = {
+	Concrete = { from = R.Stomp, volume = 0.35, speed = 1 },
+	Metal = { from = R.Metal, volume = 0.3, speed = 0.7 },
+	Wood = { from = R.Wood, volume = 0.45, speed = 0.65 },
+	Glass = { from = R.Stomp, volume = 0.3, speed = 1.3 },
+	Dirt = { from = R.Dirt, volume = 0.45, speed = 0.8 },
+	Grass = { from = R.Dirt, volume = 0.35, speed = 0.7 },
+}
+
+local JUMP_STEP = 0.5
+local JUMP_GEAR = 0.22
+local HEAVY_FALL = 60 -- studs per second: as loud as a landing gets
+
+local function boost(enemy: boolean): number
+	return if enemy then SoundBank.ENEMY_STEP_BOOST else 1
+end
+
+-- Pushing off: the boots on that floor, and the kit shifting.
+function SoundBank.jump(materialName: string, enemy: boolean): { Layer }
+	local surface = SoundBank.surface(materialName)
+	local source = if surface == "Water" then SoundBank.SOURCES.water else SoundBank.SOURCES.step
+	return {
+		layer("JumpStep", source, JUMP_STEP * boost(enemy), SURFACE_STEP_SPEED[surface] * 0.85),
+		real("Gear", R.Cloth, JUMP_GEAR * boost(enemy), 1.25),
+	}
+end
+
+-- Coming down at `fallSpeed`: a thump, the floor itself, and the kit.
+function SoundBank.land(fallSpeed: number, materialName: string, enemy: boolean): { Layer }
+	local strength = math.clamp(fallSpeed / HEAVY_FALL, 0.2, 1)
+	local loud = (0.4 + 0.6 * strength) * boost(enemy)
+	local layers = { layer("Land", SoundBank.SOURCES.land, 0.6 * loud, 1.1 - 0.2 * strength) }
+	local surface = SoundBank.surface(materialName)
+	if surface == "Water" then
+		table.insert(layers, layer("LandWater", SoundBank.SOURCES.water, 0.5 * loud, 1))
+	else
+		local floor = LAND_FLOOR[surface]
+		table.insert(layers, real("LandFloor", floor.from, floor.volume * loud, floor.speed))
+	end
+	table.insert(layers, real("Gear", R.Cloth, 0.25 * loud, 0.95))
+	return layers
+end
+
+-- A soldier dropping to the ground.
+function SoundBank.fall(materialName: string): { Layer }
+	local layers = SoundBank.land(HEAVY_FALL, materialName, false)
+	table.insert(layers, real("Drop", R.Body, 0.3, 0.7))
+	return layers
 end
 
 -- A hit marker (body or head, from the chosen hit sound) or a kill confirm

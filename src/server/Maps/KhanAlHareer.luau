@@ -786,8 +786,8 @@ local function plaza(map: Model)
 		{ Color3.fromRGB(200, 60, 50), Color3.fromRGB(230, 220, 190) },
 		rand
 	)
-	MapKit.car(map, "BoxVan", Vector3.new(-96, 0.1, -88), 90)
-	MapKit.car(map, "CarGordw", Vector3.new(100, 0.1, -86), -90)
+	MapKit.van(map, Vector3.new(-96, 0.1, -88), 90)
+	MapKit.car(map, Vector3.new(100, 0.1, -86), -90)
 	MapKit.prop(map, "Pallet", Vector3.new(-24, 0.1, -94))
 	MapKit.prop(map, "OilBarrel", Vector3.new(24, 0.1, -95))
 	MapKit.cover(
@@ -882,7 +882,7 @@ local function middleStreet(map: Model)
 	-- A second fountain kiosk at the khan's portal closes the middle street.
 	MapKit.box(map, "Sebil", Vector3.new(-5, 0, -8), Vector3.new(5, 8, 3), STONE, Enum.Material.Limestone)
 	CityProps.dome(map, Vector3.new(0, 8, -2.5), 7, Color3.fromRGB(196, 180, 148))
-	MapKit.car(map, "CarGordw", Vector3.new(-60, 0.06, 3), 90)
+	MapKit.car(map, Vector3.new(-60, 0.06, 3), 90)
 	MapKit.prop(map, "Pallet", Vector3.new(64, 0.06, 4))
 	MapKit.cover(
 		map,

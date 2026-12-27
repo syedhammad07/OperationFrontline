@@ -422,10 +422,10 @@ local function garage(map: Instance, sx: number)
 		)
 	end
 	-- Parked cars on the decks.
-	MapKit.car(map, "CarGordw", Vector3.new(X(-78), LEVEL, -38), 90)
-	MapKit.car(map, "CarArti", Vector3.new(X(-70), LEVEL, -20), 180)
-	MapKit.car(map, "WreckedCar", Vector3.new(X(-76), 2 * LEVEL, -36), 20 * sx)
-	MapKit.car(map, "CarArti", Vector3.new(X(-78), 0, -38), -90)
+	MapKit.car(map, Vector3.new(X(-78), LEVEL, -38), 90)
+	MapKit.car(map, Vector3.new(X(-70), LEVEL, -20), 180)
+	MapKit.wreck(map, Vector3.new(X(-76), 2 * LEVEL, -36), 20 * sx)
+	MapKit.car(map, Vector3.new(X(-78), 0, -38), -90)
 	CityKit.sign(
 		map,
 		CFrame.lookAt(
@@ -700,8 +700,8 @@ local function underEl(map: Instance)
 			true
 		)
 	end
-	MapKit.car(map, "BoxVan", Vector3.new(-9, 0.06, -80), 0)
-	MapKit.car(map, "CarGordw", Vector3.new(9, 0.06, 80), 180)
+	MapKit.van(map, Vector3.new(-9, 0.06, -80), 0)
+	MapKit.car(map, Vector3.new(9, 0.06, 80), 180)
 	MapKit.prop(map, "ConcreteBarrier", Vector3.new(-9, 0.06, 26), 0)
 	MapKit.prop(map, "ConcreteBarrier", Vector3.new(9, 0.06, -26), 0)
 end
@@ -732,8 +732,8 @@ local function streets(map: Instance)
 			if sx < 0 then 61 else 62
 		)
 		-- Parked cars and street lights.
-		MapKit.car(map, "CarArti", Vector3.new(sx * 92, 0.05, MAIN[1] + 6), 90)
-		MapKit.car(map, "CarGordw", Vector3.new(sx * 40, 0.05, NORTH[2] - 6), -90)
+		MapKit.car(map, Vector3.new(sx * 92, 0.05, MAIN[1] + 6), 90)
+		MapKit.car(map, Vector3.new(sx * 40, 0.05, NORTH[2] - 6), -90)
 		MapKit.prop(map, "Cone", Vector3.new(sx * 70, 0.05, MAIN[2] - 2), 0)
 		MapKit.prop(map, "OilBarrel", Vector3.new(sx * 76, 0.05, (GANGWAY[1] + GANGWAY[2]) / 2 + 30), 0)
 		for _, x in { 104, 64, 28 } do

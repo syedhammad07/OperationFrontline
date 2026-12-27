@@ -173,7 +173,69 @@ T.describe("Surfaces and movement", function()
 	end)
 
 	T.it("lands harder from a longer fall", function()
-		T.equal(SoundBank.land(60).volume > SoundBank.land(10).volume, true)
+		local hard = totalVolume(SoundBank.land(60, "Concrete", false))
+		T.equal(hard > totalVolume(SoundBank.land(15, "Concrete", false)), true)
+	end)
+
+	T.it("jumps and lands differently on every kind of floor", function()
+		local jumps: { [string]: string } = {}
+		local lands: { [string]: string } = {}
+		for _, name in { "Plaster", "Metal", "Wood", "Glass", "Sand", "Grass", "Water" } do
+			local jump = SoundBank.jump(name, false)[1]
+			local floor = SoundBank.land(40, name, false)[2]
+			local jumpKey, landKey = `{jump.source}:{jump.speed}`, `{floor.source}:{floor.speed}`
+			T.equal(jumps[jumpKey], nil)
+			T.equal(lands[landKey], nil)
+			jumps[jumpKey], lands[landKey] = name, name
+		end
+	end)
+
+	T.it("makes an enemy's jump and landing louder than a team-mate's", function()
+		T.equal(totalVolume(SoundBank.jump("Wood", true)) > totalVolume(SoundBank.jump("Wood", false)), true)
+		T.equal(
+			totalVolume(SoundBank.land(40, "Wood", true)) > totalVolume(SoundBank.land(40, "Wood", false)),
+			true
+		)
+	end)
+end)
+
+T.describe("A soldier falling", function()
+	T.it("is heavier than any landing", function()
+		local fall = totalVolume(SoundBank.fall("Concrete"))
+		T.equal(fall > totalVolume(SoundBank.land(60, "Concrete", false)), true)
+	end)
+end)
+
+T.describe("Things breaking", function()
+	local KINDS = { "Glass", "Pottery", "Wood", "Cardboard", "Produce" }
+
+	T.it("gives each kind its own sound, none of them the window's", function()
+		local seen: { [string]: string } = {}
+		for _, kind in KINDS do
+			local source = SoundBank.breaking(kind)[1].source
+			T.equal(seen[source], nil)
+			T.equal(source == SoundBank.glass().source, false)
+			seen[source] = kind
+		end
+	end)
+
+	T.it("still makes a noise for a kind it does not know", function()
+		T.equal(#SoundBank.breaking("Jelly") > 0, true)
+	end)
+
+	T.it("has a bundled stand-in for every break, jump and landing", function()
+		local click = SoundBank.SOURCES.click
+		local groups = { SoundBank.land(40, "Wood", false), SoundBank.jump("Wood", false) }
+		for _, kind in KINDS do
+			table.insert(groups, SoundBank.breaking(kind))
+		end
+		for _, group in groups do
+			for _, layer in group do
+				if string.sub(layer.source, 1, 13) == "rbxassetid://" then
+					T.equal(SoundBank.backup(layer).source ~= click, true)
+				end
+			end
+		end
 	end)
 end)
 

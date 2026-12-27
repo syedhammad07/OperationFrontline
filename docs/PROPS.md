@@ -33,6 +33,10 @@ Thanks to the creators:
 | Cone | [Traffic Cone](https://create.roblox.com/store/asset/23153487) | Roblox |
 | RoadClosed | [Road Closed Sign](https://create.roblox.com/store/asset/250378973) | NewYorkStateRoadgeek |
 
+`MapKit.car` places CarArti with its own texture taken off and smooth paint
+instead, and `MapKit.van` does the same to the BoxVan's roller door. CarGordw is
+in the file but no map places it.
+
 The meshes and textures stay hosted by Roblox under the creators' accounts:
 the file holds references to them, not copies. If a creator takes an item
 down, that prop's mesh stops loading in the game.

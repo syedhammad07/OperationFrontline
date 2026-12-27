@@ -1,37 +1,46 @@
 --!strict
--- Window panes that break (Maps/Houses). Every shot the server has accepted, by
--- a player or a bot, breaks each pane it goes through; so does a soldier jumping
--- through one. A broken pane stays broken until the map is next built. The
--- Broken attribute tells the clients, who draw the splinters (Effects/Glass).
+-- Things that break: window panes (Maps/Houses) and the loose things on a map
+-- (Maps/Breakables). Every shot the server has accepted, by a player or a bot,
+-- breaks each one it goes through; a soldier jumping through a window breaks
+-- that too. What is broken stays broken until the map is next built. The Broken
+-- attribute tells the clients, who draw the pieces (Effects/Glass).
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local Fragile = require(ReplicatedStorage.Shared.Combat.Fragile)
 local GlassCast = require(ReplicatedStorage.Shared.Combat.GlassCast)
 
 local TargetRegistry = require(script.Parent.TargetRegistry)
 
 local GlassService = {}
 
-local function smash(pane: BasePart)
-	pane:SetAttribute(GlassCast.BROKEN, true)
-	pane.Transparency = 1
-	pane.CanQuery = false
-	pane.CanTouch = false
+local fragile = Fragile.filter()
+
+local function smash(hit: BasePart)
+	for _, part in GlassCast.together(hit) do
+		part:SetAttribute(GlassCast.BROKEN, true)
+		part.Transparency = 1
+		part.CanQuery = false
+		part.CanTouch = false
+		for _, child in part:GetChildren() do
+			if child:IsA("Light") then
+				child:Destroy() -- so that dusk cannot switch it on again
+			end
+		end
+	end
 end
 
--- Breaks the panes in the way of one accepted shot.
+-- Breaks what is in the way of one accepted shot.
 function GlassService.shot(origin: Vector3, directions: { Vector3 }, range: number)
-	local panes = RaycastParams.new()
-	panes.FilterType = Enum.RaycastFilterType.Include
-	panes.FilterDescendantsInstances = CollectionService:GetTagged(GlassCast.TAG)
 	local solid = RaycastParams.new()
 	solid.FilterType = Enum.RaycastFilterType.Exclude
 	solid.FilterDescendantsInstances = TargetRegistry.models()
 	solid.RespectCanCollide = true
+	local params = fragile()
 	for _, direction in directions do
-		GlassCast.along(Workspace, panes, solid, origin, direction * range, smash)
+		GlassCast.along(Workspace, params, solid, origin, direction * range, smash)
 	end
 end
 

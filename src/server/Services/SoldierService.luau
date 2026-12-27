@@ -4,14 +4,16 @@
 --     hair, facial hair and expression, the uniform's colours, the head in
 --     the skin tone, and the same body and scales for everyone;
 --   * harden: hair and beards never collide or take a bullet, so a shot
---     through them reaches the Head;
+--     through them reaches the Head; flying debris passes through the body;
 --   * model: a ready-built soldier (bots), from a small cache of templates;
 --   * showPreview: the model a player sees in Customise, parented to
 --     ReplicatedStorage.SoldierPreviews under the player's UserId.
 
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CollisionGroups = require(ReplicatedStorage.Shared.Combat.CollisionGroups)
 local Soldier = require(ReplicatedStorage.Shared.Cosmetics.Soldier)
 
 local SoldierBuild = require(script.Parent.SoldierBuild)
@@ -23,6 +25,11 @@ export type Colours = { shirt: Color3, pants: Color3 }
 
 local PREVIEW_FOLDER = "SoldierPreviews"
 local CACHE_LIMIT = 24
+
+PhysicsService:RegisterCollisionGroup(CollisionGroups.SOLDIERS)
+PhysicsService:RegisterCollisionGroup(CollisionGroups.DEBRIS)
+PhysicsService:CollisionGroupSetCollidable(CollisionGroups.SOLDIERS, CollisionGroups.DEBRIS, false)
+PhysicsService:CollisionGroupSetCollidable(CollisionGroups.DEBRIS, CollisionGroups.DEBRIS, false)
 
 local templates: { [string]: Model } = {}
 local templateCount = 0
@@ -57,7 +64,11 @@ function SoldierService.describe(look: Soldier.Look, colours: Colours): Humanoid
 end
 
 local function hardenPart(instance: Instance)
-	if instance:IsA("BasePart") and instance.Parent and instance.Parent:IsA("Accessory") then
+	if not instance:IsA("BasePart") then
+		return
+	end
+	instance.CollisionGroup = CollisionGroups.SOLDIERS
+	if instance.Parent and instance.Parent:IsA("Accessory") then
 		instance.CanQuery = false
 		instance.CanTouch = false
 		instance.CanCollide = false

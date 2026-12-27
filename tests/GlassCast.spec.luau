@@ -84,4 +84,27 @@ T.describe("GlassCast.along", function()
 	end)
 end)
 
+T.describe("GlassCast.together", function()
+	local function shelf()
+		local parent = roblox.Instance.new("Model")
+		local parts = {}
+		for index, set in { 1, 1, 2, 0 } do
+			local part = roblox.Instance.new("Part")
+			if set > 0 then
+				part:SetAttribute(GlassCast.SET, set)
+			end
+			part.Parent = parent
+			parts[index] = part
+		end
+		return parts
+	end
+	T.it("takes a chair's back with its seat, and no other chair", function()
+		T.equal(#GlassCast.together(shelf()[1]), 2)
+		T.equal(#GlassCast.together(shelf()[3]), 1)
+	end)
+	T.it("takes a thing on its own alone", function()
+		T.equal(#GlassCast.together(shelf()[4]), 1)
+	end)
+end)
+
 return T.finish()
