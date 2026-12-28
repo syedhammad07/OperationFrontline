@@ -22,6 +22,7 @@ local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
 local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
+local Vehicles = require(script.Parent.Vehicles)
 
 local ShahiChowk = {}
 
@@ -975,8 +976,8 @@ local function wallRoad(map: Model)
 	CityProps.rickshaw(map, Vector3.new(-42, 0, -79), -95, Color3.fromRGB(220, 170, 40))
 	CityProps.rickshaw(map, Vector3.new(56, 0, -89), 95, Color3.fromRGB(30, 90, 160))
 	CityProps.rickshaw(map, Vector3.new(96, 0, -79), -85, Color3.fromRGB(40, 120, 70))
-	MapKit.van(map, Vector3.new(32, 0, -84), 90)
-	MapKit.car(map, Vector3.new(-104, 0, -86), 90)
+	Vehicles.van(map, Vector3.new(32, 0, -84), 90)
+	Vehicles.car(map, Vector3.new(-104, 0, -86), 90)
 	for _, x in { -100, -64, -34, 36, 66, 104 } do
 		CityProps.tree(map, Vector3.new(x, 0, ROAD_Z0 + 2.5), 9, 11, rand)
 	end

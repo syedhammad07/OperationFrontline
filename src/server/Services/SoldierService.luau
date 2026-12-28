@@ -15,13 +15,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CollisionGroups = require(ReplicatedStorage.Shared.Combat.CollisionGroups)
 local Soldier = require(ReplicatedStorage.Shared.Cosmetics.Soldier)
+local SoldierGear = require(ReplicatedStorage.Shared.Cosmetics.SoldierGear)
+local SoldierKit = require(ReplicatedStorage.Shared.Cosmetics.SoldierKit)
 
 local SoldierBuild = require(script.Parent.SoldierBuild)
-local SoldierGear = require(script.Parent.SoldierGear)
 
 local SoldierService = {}
 
-export type Colours = { shirt: Color3, pants: Color3 }
+type Kit = SoldierKit.Kit
 
 local PREVIEW_FOLDER = "SoldierPreviews"
 local CACHE_LIMIT = 24
@@ -39,19 +40,24 @@ local function rgb(triple: { number }): Color3
 	return Color3.fromRGB(triple[1], triple[2], triple[3])
 end
 
-function SoldierService.describe(look: Soldier.Look, colours: Colours): HumanoidDescription
+function SoldierService.describe(look: Soldier.Look, kit: Kit): HumanoidDescription
 	local assets = Soldier.assets(look)
 	local description = Instance.new("HumanoidDescription")
 	description.Head = assets.head
 	description.MoodAnimation = assets.mood or 0
-	description.HairAccessory = if assets.hair then tostring(assets.hair) else ""
-	description.FaceAccessory = if assets.facialHair then tostring(assets.facialHair) else ""
+	-- Under a hat or a mask, hair and beards would stick through.
+	description.HairAccessory = if assets.hair and not SoldierKit.hidesHair(kit)
+		then tostring(assets.hair)
+		else ""
+	description.FaceAccessory = if assets.facialHair and not SoldierKit.hidesBeard(kit)
+		then tostring(assets.facialHair)
+		else ""
 	description.HeadColor = rgb(Soldier.skinRgb(look))
-	description.TorsoColor = colours.shirt
-	description.LeftArmColor = colours.shirt
-	description.RightArmColor = colours.shirt
-	description.LeftLegColor = colours.pants
-	description.RightLegColor = colours.pants
+	description.TorsoColor = kit.shirt
+	description.LeftArmColor = kit.shirt
+	description.RightArmColor = kit.shirt
+	description.LeftLegColor = kit.pants
+	description.RightLegColor = kit.pants
 	-- One body for everyone: hitboxes differ only by the head mesh, and every
 	-- face was measured at the same size.
 	description.HeightScale = 1
@@ -83,18 +89,18 @@ function SoldierService.harden(character: Model)
 	character.DescendantAdded:Connect(hardenPart)
 end
 
-local function template(look: Soldier.Look, colours: Colours): Model
-	local key = `{Soldier.key(look)}|{colours.shirt:ToHex()}|{colours.pants:ToHex()}`
+local function template(look: Soldier.Look, kit: Kit): Model
+	local key = `{Soldier.key(look)}|{SoldierKit.key(kit)}`
 	local cached = templates[key]
 	if cached then
 		return cached
 	end
 	local built = Players:CreateHumanoidModelFromDescriptionAsync(
-		SoldierService.describe(look, colours),
+		SoldierService.describe(look, kit),
 		Enum.HumanoidRigType.R15
 	)
 	SoldierBuild.apply(built)
-	SoldierGear.fit(built, colours.shirt)
+	SoldierGear.fit(built, kit)
 	if templateCount >= CACHE_LIMIT then
 		for oldKey, old in templates do
 			old:Destroy()
@@ -109,8 +115,8 @@ local function template(look: Soldier.Look, colours: Colours): Model
 end
 
 -- A new soldier model (yields the first time a look is built).
-function SoldierService.model(look: Soldier.Look, colours: Colours): Model
-	local clone = template(look, colours):Clone()
+function SoldierService.model(look: Soldier.Look, kit: Kit): Model
+	local clone = template(look, kit):Clone()
 	SoldierService.harden(clone)
 	return clone
 end
@@ -144,11 +150,11 @@ local function previewFolder(): Folder
 end
 
 -- Rebuilds the player's preview model. Only the newest request lands.
-function SoldierService.showPreview(player: Player, look: Soldier.Look, colours: Colours)
+function SoldierService.showPreview(player: Player, look: Soldier.Look, kit: Kit)
 	local mine = (previewGeneration[player] or 0) + 1
 	previewGeneration[player] = mine
 	task.spawn(function()
-		local ok, result = pcall(SoldierService.model, look, colours)
+		local ok, result = pcall(SoldierService.model, look, kit)
 		if not ok then
 			warn(`[SoldierService] preview for {player.Name} failed: {result}`)
 			return

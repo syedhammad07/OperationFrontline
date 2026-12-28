@@ -18,6 +18,8 @@ local AudioController = require(Client.Audio.AudioController)
 local CameraController = require(Client.Camera.CameraController)
 local Locomotion = require(Client.Effects.Locomotion)
 local DamageArrows = require(Client.UI.DamageArrows)
+local Doors = require(Client.Effects.Doors)
+local Reach = require(Client.Effects.Reach)
 local Glass = require(Client.Effects.Glass)
 local HomeScreen = require(Client.UI.HomeScreen)
 local Hud = require(Client.UI.Hud)
@@ -29,6 +31,7 @@ local Lobby = require(Client.UI.Lobby)
 local MapCurtain = require(Client.UI.MapCurtain)
 local MapVote = require(Client.UI.MapVote)
 local MatchHud = require(Client.UI.MatchHud)
+local MeleeController = require(Client.Melee.MeleeController)
 local MovementController = require(Client.Movement.MovementController)
 local MusicPlayer = require(Client.Audio.MusicPlayer)
 local ObjectiveHud = require(Client.UI.ObjectiveHud)
@@ -43,6 +46,7 @@ local Settings = require(game:GetService("ReplicatedStorage").Shared.Settings.Se
 local SettingsClient = require(Client.Settings.SettingsClient)
 local TeamTags = require(Client.Effects.TeamTags)
 local ThirdPerson = require(Client.Camera.ThirdPerson)
+local PromptHud = require(Client.UI.PromptHud)
 local Tips = require(Client.UI.Tips)
 local TouchControls = require(Client.UI.TouchControls)
 local UiKit = require(Client.UI.UiKit)
@@ -66,11 +70,11 @@ SettingsClient.onChanged(function(settings)
 end)
 -- Equipped weapon skins (docs/M5_DESIGN.md) go on the first-person models.
 ProfileClient.onChanged(function(profile)
-	local byWeapon: { [string]: ViewModel.SkinColors } = {}
+	local byWeapon: { [string]: ViewModel.Skin } = {}
 	for weaponId, skinId in profile.equipped.skins do
 		local skin = Catalog.get("Skin", skinId)
 		if skin then
-			byWeapon[weaponId] = skin.colors :: any
+			byWeapon[weaponId] = skin
 		end
 	end
 	ViewModel.setSkins(byWeapon)
@@ -89,6 +93,7 @@ Projectiles.start()
 AudioController.start()
 WeaponController.start()
 WorldGuns.start()
+MeleeController.start()
 Locomotion.start()
 ReplayLog.start()
 -- Match screens (they switch themselves off on the test range).
@@ -105,23 +110,31 @@ Outlines.start()
 TeamTags.start()
 KillEffects.start()
 Glass.start()
+Doors.start()
+Reach.start()
 KilledBy.start()
 XpPops.start()
 Killcam.start()
 MusicPlayer.start()
 HomeScreen.start()
 TouchControls.start()
+PromptHud.start()
 Tips.start()
 
 RunService.PreSimulation:Connect(function(dt: number)
 	local frame = InputController.poll()
-	if HomeScreen.blocksInput() or UiKit.menuOpen() then
+	local menu = HomeScreen.blocksInput() or UiKit.menuOpen()
+	MeleeController.setPrompts(not menu and Lobby.state() == "Playing")
+	if menu then
 		-- A menu is up: clicks and keys are for the menu, not the gun.
 		frame = table.clone(frame)
 		frame.fireHeld, frame.firePressed, frame.aimHeld = false, false, false
 		frame.reloadPressed, frame.fireModePressed, frame.jumpPressed = false, false, false
+		frame.meleePressed, frame.dropPressed = false, false
 		frame.slotRequest = nil
 	end
+	frame = MeleeController.update(frame)
+	WeaponController.setStowed(MeleeController.isOut())
 	WeaponController.update(frame, dt)
 	MovementController.update(frame, WeaponController.handling(), WeaponController.isAiming(), dt)
 end)
@@ -152,7 +165,7 @@ RunService:BindToRenderStep("OF_MenuCursor", Enum.RenderPriority.Camera.Value + 
 end)
 
 RunService:BindToRenderStep("OF_Hud", Enum.RenderPriority.Last.Value, function()
-	Hud.update(WeaponController.hudState())
+	Hud.update(WeaponController.hudState(), MeleeController.hud())
 	TouchControls.update()
 end)
 

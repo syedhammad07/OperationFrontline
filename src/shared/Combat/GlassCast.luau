@@ -8,6 +8,7 @@ local GlassCast = {}
 
 GlassCast.TAG = "Pane" -- CollectionService tag on every pane (Maps/Houses)
 GlassCast.LOOSE_TAG = "Breakable" -- on every other thing that breaks (Maps/Breakables)
+GlassCast.SOLID_TAG = "BreakableSolid" -- on what also stops bullets (BreakService)
 GlassCast.KIND = "Kind" -- attribute on a loose thing: what it is made of
 GlassCast.SET = "Set" -- attribute shared by the parts that break together
 GlassCast.BROKEN = "Broken" -- attribute, set by the server

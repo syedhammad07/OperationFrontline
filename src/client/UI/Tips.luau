@@ -46,6 +46,11 @@ local TIPS: { Tip } = {
 		touch = "Tap <b>CROUCH</b> while running to slide",
 	},
 	{
+		keyboard = "<b>E</b> picks up a knife, stick or bottle, <b>F</b> swaps it with your gun",
+		gamepad = "<b>D-PAD DOWN</b> picks up a knife, stick or bottle, <b>LEFT</b> swaps it with your gun",
+		touch = "Stand by a knife, stick or bottle and tap <b>Pick up</b>, <b>ITEM</b> swaps it with your gun",
+	},
+	{
 		keyboard = "<b>B</b> change guns, <b>TAB</b> scores, <b>M</b> menu",
 		gamepad = "Hurt? Get behind something: health comes back after 5 seconds",
 		touch = "<b>LOADOUT</b>, top left, changes your guns",

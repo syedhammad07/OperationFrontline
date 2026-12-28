@@ -13,11 +13,11 @@ local GunModel = require(script.Parent.Parent.Weapons.GunModel)
 
 local GunPreview = {}
 
-export type Colors = GunModel.SkinColors
+export type Skin = GunModel.Skin
 type Bounds = { low: Vector3, high: Vector3 }
 export type Live = {
 	frame: ViewportFrame,
-	show: (id: string, attachments: { string }, colors: Colors?) -> (),
+	show: (id: string, attachments: { string }, skin: Skin?) -> (),
 	focus: (slot: string?) -> (),
 	start: () -> (),
 	stop: () -> (),
@@ -79,8 +79,8 @@ local function boundsOf(list: { GunModel.Built }): Bounds
 	return { low = low, high = high }
 end
 
-local function fill(frame: ViewportFrame, list: { GunModel.Built }, colors: Colors?): Model
-	GunModel.paint(list, colors)
+local function fill(frame: ViewportFrame, list: { GunModel.Built }, skin: Skin?): Model
+	GunModel.paint(list, skin)
 	local model = Instance.new("Model")
 	model.Name = "Gun"
 	for _, built in list do
@@ -143,12 +143,12 @@ function GunPreview.slot(parent: Instance, name: string, size: UDim2, position: 
 end
 
 -- Draws a picture of these parts into an empty frame, once.
-function GunPreview.still(frame: ViewportFrame, list: { GunModel.Built }, aspect: number, colors: Colors?)
+function GunPreview.still(frame: ViewportFrame, list: { GunModel.Built }, aspect: number, skin: Skin?)
 	if #list == 0 then
 		return
 	end
 	local bounds = boundsOf(list)
-	fill(frame, list, colors)
+	fill(frame, list, skin)
 	aim(frame, bounds.low:Lerp(bounds.high, 0.5), CARD_YAW, CARD_PITCH, distanceFor(bounds, aspect, 1.1))
 end
 
@@ -199,7 +199,7 @@ function GunPreview.live(parent: Instance, name: string, size: UDim2, position: 
 
 	local live: Live = {
 		frame = frame,
-		show = function(id, attachments, colors)
+		show = function(id, attachments, skin)
 			local fitted = {}
 			for _, attachment in attachments do
 				fitted[attachment] = true
@@ -207,7 +207,7 @@ function GunPreview.live(parent: Instance, name: string, size: UDim2, position: 
 			GunPreview.empty(frame)
 			local list = GunModel.display(id, fitted, true)
 			bounds = boundsOf(list)
-			fill(frame, list, colors)
+			fill(frame, list, skin)
 			if id ~= shownId then
 				shownId = id
 				clock, turning, wheel = 0, true, 1

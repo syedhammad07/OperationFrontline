@@ -74,7 +74,7 @@ local HOW_TO_PLAY = table.concat({
 	"<b>Tips</b>",
 	"Enemies have a red outline. Health comes back 5 seconds after you were",
 	"last hit. Kills raise the gun's level, which unlocks its attachments;",
-	"your own level unlocks a new gun every level up to 19.",
+	"your own level unlocks two new guns a level, up to level 30.",
 	"After a death you see it from your killer's side (Space skips it), then the",
 	"lobby: change guns if you like and press Deploy or Space to go back in.",
 }, "\n")
@@ -575,6 +575,7 @@ local function onDevCommand()
 		SettingsPanel.devStep(a, tonumber(b) or 1)
 	elseif verb == "Tab" and a then
 		CustomisePanel.showTab(a)
+		SoldierPanel.showTab(if a == "Outfit" or a == "Headgear" then a else "Face")
 	elseif verb == "Page" and a then
 		showPage("Settings")
 		SettingsPanel.showPage(a)

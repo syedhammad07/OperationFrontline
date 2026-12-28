@@ -129,6 +129,14 @@ local function withMagazine(parts: { PartSpec }, fitted: Fitted): { PartSpec }
 			)
 		elseif item.name == "TopMagazine" and fitted.ExtendedMag then
 			return resized(item, s + Vector3.new(0, 0, 0.22), item.offset + Vector3.new(0, 0, 0.11))
+		elseif item.name == "DrumMagazine" and fitted.ExtendedMag then -- a deeper drum
+			return resized(item, Vector3.new(s.X * 1.3, s.Y, s.Z), item.offset)
+		elseif item.name == "PanMagazine" and fitted.ExtendedMag then -- a second layer of rounds
+			return resized(item, s + Vector3.new(0.05, 0.02, 0.05), item.offset + Vector3.new(0, 0.01, 0))
+		elseif item.name == "SideMagazine" and fitted.ExtendedMag then
+			return resized(item, s + Vector3.new(0.2, 0, 0), item.offset - Vector3.new(0.1, 0, 0))
+		elseif item.name == "HelicalMagazine" and fitted.ExtendedMag then
+			return resized(item, s + Vector3.new(0.03, 0.03, 0.04), item.offset - Vector3.new(0, 0.015, 0))
 		elseif item.name == "Tube" and fitted.ExtendedMag then
 			return reach(item, 0.2)
 		end

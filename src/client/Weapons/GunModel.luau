@@ -6,6 +6,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Attachments = require(ReplicatedStorage.Shared.Weapons.Attachments)
+local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
+local SkinPaint = require(ReplicatedStorage.Shared.Cosmetics.SkinPaint)
 local GunDetail = require(script.Parent.GunDetail)
 local PlaceholderModels = require(script.Parent.PlaceholderModels)
 
@@ -14,13 +16,14 @@ local GunModel = {}
 local Shapes = ReplicatedStorage:WaitForChild("GunShapes")
 local PLAIN: { [string]: Enum.PartType } = { Ball = Enum.PartType.Ball, Wedge = Enum.PartType.Wedge }
 
-export type SkinColors = { [string]: { number } } -- body / furniture / metal → RGB
+export type Skin = Catalog.Item
 export type Built = {
 	part: BasePart,
 	group: GunDetail.Group,
 	rest: CFrame, -- relative to the gun's own origin
 	role: GunDetail.Role?,
-	color: Color3,
+	color: Color3, -- the gun's own, for when the skin comes off
+	material: Enum.Material,
 }
 
 -- The attachments named in a player's AttActive_<gun> text.
@@ -74,12 +77,21 @@ local function assemble(pieces: { GunDetail.Piece }, arms: boolean, fine: boolea
 			continue
 		end
 		local part, rest = makePart(piece)
-		table.insert(
-			list,
-			{ part = part, group = piece.group, rest = rest, role = piece.role, color = piece.color }
-		)
+		table.insert(list, {
+			part = part,
+			group = piece.group,
+			rest = rest,
+			role = piece.role,
+			color = piece.color,
+			material = part.Material,
+		})
 	end
 	return list
+end
+
+-- Parts for pieces drawn by something other than a gun (MeleeView's hand).
+function GunModel.fromPieces(pieces: { GunDetail.Piece }): { Built }
+	return assemble(pieces, true, true)
 end
 
 -- The parts, unparented, positioned around the gun's own origin.
@@ -102,11 +114,27 @@ function GunModel.attachment(id: string, attachment: string): { Built }
 	return assemble(GunDetail.added(id, spec, attachment), false, true)
 end
 
--- Paints a built gun with its skin, or back to its plain colours.
-function GunModel.paint(list: { Built }, colors: SkinColors?)
+-- Paints a built gun with its skin, or back to its plain look.
+function GunModel.paint(list: { Built }, skin: Skin?)
+	local front: number, back: number = math.huge, -math.huge
 	for _, built in list do
-		local rgb = colors and built.role and colors[built.role]
-		built.part.Color = if rgb then Color3.fromRGB(rgb[1], rgb[2], rgb[3]) else built.color
+		if built.role then
+			front = math.min(front, built.rest.Z)
+			back = math.max(back, built.rest.Z)
+		end
+	end
+	local length = math.max(back - front, 0.01)
+	for _, built in list do
+		local color = built.color
+		local material = built.material
+		if skin and built.role then
+			local along = (built.rest.Z - front) / length
+			local rgb = SkinPaint.color(skin, built.role, built.part.Name, along)
+			color = if rgb then Color3.fromRGB(rgb[1], rgb[2], rgb[3]) else color
+			local named = SkinPaint.material(skin, built.role)
+			material = if named then (Enum.Material :: any)[named] else material
+		end
+		built.part.Color, built.part.Material = color, material
 	end
 end
 

@@ -26,8 +26,8 @@ local function validConfig(): WeaponConfig.Config
 end
 
 T.describe("Registry", function()
-	T.it("loads the full twenty-weapon roster (12 at launch, 8 added in M5)", function()
-		T.equal(#Registry.all(), 20)
+	T.it("loads the full sixty-weapon roster (12 at launch, 8 in M5, 40 in M9)", function()
+		T.equal(#Registry.all(), 60)
 		T.equal((Registry.get("WardenM5") :: WeaponConfig.Config).slot, "Primary")
 		T.equal((Registry.get("P9Service") :: WeaponConfig.Config).slot, "Secondary")
 	end)
@@ -350,6 +350,68 @@ T.describe("Balance limits (AUDIT_2026-12-22, B-09 to B-11)", function()
 		local warden = Registry.get("WardenM5") :: WeaponConfig.Config
 		T.equal(TimeToKill.at(kite, 30, "Torso").seconds > TimeToKill.at(warden, 30, "Torso").seconds, true)
 		T.equal(TimeToKill.at(kite, 220, "Torso").seconds < TimeToKill.at(warden, 220, "Torso").seconds, true)
+	end)
+end)
+
+-- What a player weighs up when choosing between two guns of a class. Higher is
+-- better for every number here.
+local function merits(config: WeaponConfig.Config): { number }
+	local home = { 10, 60, 150, 300 }
+	local list = {}
+	for _, range in home do
+		table.insert(list, -TimeToKill.at(config, range, "Torso").seconds)
+		table.insert(list, -TimeToKill.at(config, range, "Torso").shots)
+	end
+	for _, value in
+		{
+			config.damage.maxDamage * config.pellets,
+			config.fireRateRpm,
+			config.magazineSize,
+			-(config.reloadPerRoundSeconds or 0) * config.magazineSize - config.reloadTacticalSeconds,
+			-config.adsSeconds,
+			-config.sprintToFireSeconds,
+			config.moveSpeedMultiplier,
+			config.muzzleVelocity,
+			-config.recoil.verticalDegrees,
+			-config.spread.hipDegrees,
+			-(config.pelletSpreadDegrees or 0),
+		}
+	do
+		table.insert(list, value)
+	end
+	return list
+end
+
+T.describe("M9 roster (docs/M9_ARSENAL.md)", function()
+	T.it("gives no gun a better version of itself in its class", function()
+		for _, a in Registry.all() do
+			for _, b in Registry.all() do
+				if a.id == b.id or a.class ~= b.class then
+					continue
+				end
+				local better = true
+				local mine, theirs = merits(a), merits(b)
+				for index, value in mine do
+					better = better and theirs[index] >= value
+				end
+				if better then
+					error(`{b.id} is at least as good as {a.id} at everything`)
+				end
+			end
+		end
+	end)
+
+	T.it("lets every new bolt sniper kill with one chest shot at 250 studs", function()
+		for _, id in { "Heron308", "Whisper300", "Talon7", "Halyard416", "Scythe50" } do
+			T.equal(TimeToKill.at(Registry.get(id) :: any, 250, "Torso").shots, 1)
+		end
+	end)
+
+	T.it("kills with one burst up close only when the whole burst lands", function()
+		for _, id in { "Sabre3", "Duet2", "Volley5", "Cadence4", "RapierBR" } do
+			local config = Registry.get(id) :: WeaponConfig.Config
+			T.equal(TimeToKill.at(config, 30, "Torso").shots >= (config.burstCount :: number), true)
+		end
 	end)
 end)
 

@@ -1,79 +1,54 @@
 --!strict
 -- Every cosmetic (docs/M5_DESIGN.md, Cosmetics; docs/M6_DESIGN.md,
--- Customisation): weapon skins, character outfits, calling cards, titles,
--- kill effects and gun charms. Cosmetics never change play. Colours are plain RGB triples so this
--- file loads in the Lune tests; the client and server turn them into Color3.
+-- Customisation; docs/M9_ARSENAL.md): weapon skins, outfits, headgear, calling
+-- cards, titles, kill effects and gun charms. Cosmetics never change play. The
+-- skins are listed in SkinItems and what a soldier wears in WearItems. Colours
+-- are plain RGB triples so this file loads in the Lune tests; the client and
+-- server turn them into Color3.
 --
 -- Ownership keys (stored in the profile):
 --   "Skin:<id>"            a skin for every gun (level rewards, crates)
 --   "Skin:<id>@<weaponId>" a skin for one gun (camo challenges)
---   "Outfit:<id>"          a character outfit
+--   "Outfit:<id>"          a character outfit; "Headgear:<id>" a hat, helmet or mask
 --   "Card:<id>", "Title:<id>", "KillEffect:<id>", "Charm:<id>"
+
+local CatalogTypes = require("./CatalogTypes")
+local Headgear = require("./Headgear")
+local SkinItems = require("./SkinItems")
+local WearItems = require("./WearItems")
 
 local Catalog = {}
 
-export type Kind = "Skin" | "Outfit" | "Card" | "Title" | "KillEffect" | "Charm"
-export type Rarity = "Common" | "Rare" | "Epic" | "Legendary"
-export type Source = "Default" | "Challenge" | "Level" | "Crate"
-export type RGB = { number }
-
-export type Item = {
-	id: string,
-	kind: Kind,
-	displayName: string,
-	rarity: Rarity,
-	source: Source,
-	-- Skins: body, furniture, metal. Outfits: shirt, pants. Cards: a, b
-	-- (the two banner colours). Titles: text. Kill effects: main, glow.
-	-- Charms: main.
-	colors: { [string]: RGB },
-	-- Cards: the banner pattern; kill effects: the burst; charms: the shape.
-	style: string?,
-	-- Cards: the motto; titles: the words shown under the name.
-	text: string?,
-}
+export type Kind = CatalogTypes.Kind
+export type Rarity = CatalogTypes.Rarity
+export type Source = CatalogTypes.Source
+export type RGB = CatalogTypes.RGB
+export type Finish = CatalogTypes.Finish
+export type Item = CatalogTypes.Item
 
 Catalog.RARITIES = table.freeze({ "Common", "Rare", "Epic", "Legendary" }) :: { Rarity }
-Catalog.KINDS = table.freeze({ "Skin", "Outfit", "Card", "Title", "KillEffect", "Charm" }) :: { Kind }
+Catalog.KINDS = table.freeze({
+	"Skin",
+	"Outfit",
+	"Headgear",
+	"Card",
+	"Title",
+	"KillEffect",
+	"Charm",
+}) :: { Kind }
 Catalog.DEFAULT_OUTFIT = "Recruit"
 Catalog.DEFAULT_CARD = "Recruit"
 Catalog.DEFAULT_TITLE = "Recruit"
 -- Kinds you can take off (an empty id): the rest always have one equipped.
-Catalog.OPTIONAL_KINDS = table.freeze({ KillEffect = true, Charm = true }) :: { [string]: boolean }
+Catalog.OPTIONAL_KINDS =
+	table.freeze({ KillEffect = true, Charm = true, Headgear = true }) :: { [string]: boolean }
 Catalog.CARD_PATTERNS = table.freeze({ "Solid", "Stripes", "Chevron", "Diagonal", "Grid", "Split" })
 Catalog.EFFECT_STYLES =
 	table.freeze({ "Sparks", "Embers", "Confetti", "Frost", "Void", "Lightning", "Smoke", "Gold" })
+Catalog.RIGS = table.freeze({ "Standard", "Light", "Heavy" })
+Catalog.HEADGEAR_STYLES = Headgear.STYLES
+Catalog.SKIN_PATTERNS = table.freeze({ "Solid", "Camo", "Fade" })
 Catalog.CHARM_SHAPES = table.freeze({ "Tag", "Cube", "Coin", "Ball", "Gem", "Ring" })
-
-local function skin(
-	id: string,
-	name: string,
-	rarity: Rarity,
-	source: Source,
-	body: RGB,
-	furniture: RGB,
-	metal: RGB
-): Item
-	return {
-		id = id,
-		kind = "Skin",
-		displayName = name,
-		rarity = rarity,
-		source = source,
-		colors = { body = body, furniture = furniture, metal = metal },
-	}
-end
-
-local function outfit(id: string, name: string, rarity: Rarity, source: Source, shirt: RGB, pants: RGB): Item
-	return {
-		id = id,
-		kind = "Outfit",
-		displayName = name,
-		rarity = rarity,
-		source = source,
-		colors = { shirt = shirt, pants = pants },
-	}
-end
 
 local function card(
 	id: string,
@@ -142,71 +117,6 @@ local function charm(id: string, name: string, rarity: Rarity, source: Source, s
 end
 
 local ITEMS: { Item } = {
-	-- Camo challenge skins: earned per gun (Shared/Progression/Challenges).
-	skin("Ash", "Ash", "Common", "Challenge", { 120, 118, 112 }, { 88, 86, 82 }, { 60, 60, 62 }),
-	skin("OliveDrab", "Olive Drab", "Common", "Challenge", { 92, 98, 64 }, { 70, 74, 50 }, { 48, 50, 44 }),
-	skin("Tidewater", "Tidewater", "Rare", "Challenge", { 52, 92, 110 }, { 34, 64, 80 }, { 40, 48, 56 }),
-	skin("Copperline", "Copperline", "Rare", "Challenge", { 150, 92, 56 }, { 92, 58, 40 }, { 110, 70, 44 }),
-	skin("NightOps", "Night Ops", "Epic", "Challenge", { 28, 30, 36 }, { 20, 22, 26 }, { 54, 60, 70 }),
-	skin(
-		"GoldStandard",
-		"Gold Standard",
-		"Legendary",
-		"Challenge",
-		{ 212, 170, 70 },
-		{ 60, 44, 30 },
-		{ 230, 190, 90 }
-	),
-	-- Level reward skins (every gun).
-	skin("DesertHaze", "Desert Haze", "Rare", "Level", { 196, 170, 124 }, { 150, 124, 90 }, { 80, 74, 66 }),
-	skin("Arctic", "Arctic", "Rare", "Level", { 226, 230, 234 }, { 190, 196, 202 }, { 120, 126, 132 }),
-	skin("Jungle", "Jungle", "Rare", "Level", { 56, 84, 48 }, { 40, 56, 32 }, { 50, 54, 46 }),
-	skin("Crimson", "Crimson", "Epic", "Level", { 140, 28, 34 }, { 70, 20, 24 }, { 48, 44, 46 }),
-	skin("Cobalt", "Cobalt", "Epic", "Level", { 40, 70, 160 }, { 28, 44, 96 }, { 70, 80, 100 }),
-	skin("Carbon", "Carbon", "Epic", "Level", { 44, 44, 46 }, { 32, 32, 34 }, { 90, 92, 96 }),
-	skin("Ember", "Ember", "Legendary", "Level", { 200, 84, 30 }, { 60, 30, 24 }, { 120, 60, 30 }),
-	skin("Aurora", "Aurora", "Legendary", "Level", { 70, 190, 160 }, { 90, 70, 170 }, { 60, 80, 100 }),
-	skin("Laurel", "Laurel", "Legendary", "Level", { 236, 214, 150 }, { 120, 90, 50 }, { 250, 220, 130 }),
-	-- Crate skins (every gun).
-	skin("Slate", "Slate", "Common", "Crate", { 90, 96, 104 }, { 70, 74, 80 }, { 50, 52, 56 }),
-	skin("Sandstone", "Sandstone", "Common", "Crate", { 176, 150, 110 }, { 140, 116, 84 }, { 70, 66, 60 }),
-	skin("Moss", "Moss", "Common", "Crate", { 80, 96, 60 }, { 60, 70, 44 }, { 56, 58, 50 }),
-	skin("Tigerline", "Tigerline", "Rare", "Crate", { 196, 120, 40 }, { 40, 34, 28 }, { 60, 56, 50 }),
-	skin("Rust", "Rust", "Rare", "Crate", { 130, 70, 44 }, { 90, 52, 36 }, { 100, 64, 44 }),
-	skin("Glacier", "Glacier", "Rare", "Crate", { 150, 200, 220 }, { 110, 150, 170 }, { 90, 110, 120 }),
-	skin("Venom", "Venom", "Epic", "Crate", { 110, 200, 60 }, { 30, 40, 28 }, { 50, 70, 40 }),
-	skin("Royal", "Royal", "Epic", "Crate", { 80, 40, 130 }, { 200, 170, 80 }, { 60, 50, 80 }),
-	skin(
-		"Obsidian",
-		"Obsidian Gold",
-		"Legendary",
-		"Crate",
-		{ 18, 18, 20 },
-		{ 200, 160, 60 },
-		{ 220, 180, 80 }
-	),
-	-- Outfits: the default, career challenges, level rewards and crates.
-	outfit("Recruit", "Recruit", "Common", "Default", { 96, 104, 84 }, { 72, 76, 64 }),
-	outfit("Field", "Field", "Common", "Challenge", { 110, 104, 76 }, { 80, 74, 56 }),
-	outfit("MarksmanKit", "Marksman", "Rare", "Challenge", { 70, 80, 64 }, { 60, 52, 44 }),
-	outfit("Veteran", "Veteran", "Rare", "Challenge", { 84, 70, 56 }, { 50, 50, 54 }),
-	outfit("Sharpshooter", "Sharpshooter", "Epic", "Challenge", { 40, 54, 70 }, { 34, 36, 40 }),
-	outfit("Elite", "Elite", "Legendary", "Challenge", { 30, 30, 34 }, { 22, 22, 26 }),
-	outfit("Urban", "Urban", "Common", "Level", { 120, 124, 130 }, { 70, 72, 78 }),
-	outfit("Woodland", "Woodland", "Common", "Level", { 70, 90, 56 }, { 60, 70, 46 }),
-	outfit("Desert", "Desert", "Rare", "Level", { 190, 164, 120 }, { 150, 126, 92 }),
-	outfit("Officer", "Officer", "Epic", "Level", { 60, 70, 60 }, { 40, 44, 40 }),
-	outfit("Night", "Night", "Rare", "Level", { 30, 34, 44 }, { 24, 26, 32 }),
-	outfit("Snowfield", "Snowfield", "Rare", "Level", { 220, 224, 228 }, { 180, 186, 192 }),
-	outfit("Shadow", "Shadow", "Epic", "Level", { 20, 20, 24 }, { 40, 40, 46 }),
-	outfit("Vanguard", "Vanguard", "Epic", "Level", { 110, 40, 36 }, { 50, 46, 44 }),
-	outfit("Commander", "Commander", "Legendary", "Level", { 50, 56, 72 }, { 30, 32, 40 }),
-	outfit("Drab", "Drab", "Common", "Crate", { 100, 96, 86 }, { 80, 76, 68 }),
-	outfit("Charcoal", "Charcoal", "Common", "Crate", { 56, 56, 58 }, { 44, 44, 46 }),
-	outfit("Coastal", "Coastal", "Rare", "Crate", { 70, 110, 130 }, { 190, 180, 150 }),
-	outfit("Highland", "Highland", "Rare", "Crate", { 90, 70, 50 }, { 60, 70, 56 }),
-	outfit("Nightwatch", "Nightwatch", "Epic", "Crate", { 36, 40, 60 }, { 26, 28, 40 }),
-	outfit("Sovereign", "Sovereign", "Legendary", "Crate", { 120, 20, 30 }, { 200, 170, 80 }),
 	-- Calling cards.
 	card(
 		"Recruit",
@@ -337,6 +247,12 @@ local ITEMS: { Item } = {
 	charm("Crown", "Gold Ring", "Legendary", "Crate", "Ring", { 255, 200, 60 }),
 }
 
+for _, list in { SkinItems, WearItems } do
+	for _, item in list do
+		table.insert(ITEMS, item)
+	end
+end
+
 local byKey: { [string]: Item } = {}
 for _, item in ITEMS do
 	local key = `{item.kind}:{item.id}`
@@ -347,6 +263,15 @@ for _, item in ITEMS do
 		table.freeze(rgb)
 	end
 	table.freeze(item.colors)
+	local finish = item.finish
+	if finish then
+		for _, tone in finish.tones or {} do
+			table.freeze(tone)
+		end
+		table.freeze(finish.tones or {})
+		table.freeze(finish.materials or {})
+		table.freeze(finish)
+	end
 	table.freeze(item)
 end
 table.freeze(ITEMS)

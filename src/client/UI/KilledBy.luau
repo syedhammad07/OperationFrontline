@@ -6,6 +6,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Melee = require(ReplicatedStorage.Shared.Combat.Melee)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 
@@ -53,7 +54,7 @@ local function onKillFeed(
 	local weapon = if typeof(weaponId) == "string" then Registry.get(weaponId) else nil
 	detail.Text = string.format(
 		"%s%s",
-		UiKit.escape(if weapon then weapon.displayName else "Unknown"),
+		UiKit.escape(if weapon then weapon.displayName else Melee.nameOf(weaponId) or "Unknown"),
 		if headshot == true then ", <b>headshot</b>" else ""
 	)
 	last = `Killed by <b>{UiKit.escape(killerName)}</b> with {detail.Text}`

@@ -17,6 +17,9 @@ local KINDS: { [string]: GlassCast.Kind } = {
 	Bulb = "Glass",
 	TaxiSign = "Glass",
 	Screen = "Glass",
+	Bottle = "Glass",
+	Target = "Wood",
+	TargetHead = "Wood",
 	PlantPot = "Pottery",
 	PlantLeaves = "Pottery",
 	Box = "Cardboard",
@@ -28,7 +31,8 @@ local KINDS: { [string]: GlassCast.Kind } = {
 }
 
 -- These would hang in the air without the thing they belong to.
-local PARTNERS: { [string]: string } = { ChairBack = "ChairSeat", PlantLeaves = "PlantPot" }
+local PARTNERS: { [string]: string } =
+	{ ChairBack = "ChairSeat", PlantLeaves = "PlantPot", TargetHead = "Target" }
 local PARTNER_REACH = 3 -- studs
 local MAX_SIZE = 6 -- studs; a church lantern of the same name is a building
 
@@ -69,8 +73,81 @@ local function pair(parts: { BasePart })
 	end
 end
 
--- Returns how many things were marked.
-function Breakables.mark(map: Instance, breathe: (() -> ())?): number
+-- Wooden things that are cover: they stop bullets until they have taken enough
+-- damage (Services/BreakService). Nothing may depend on one: the map tests
+-- check the spawns with all of them gone.
+Breakables.SOLIDS = table.freeze({ Crate = 150, Crates = 150, Wardrobe = 170 }) :: { [string]: number }
+local MAX_SOLID = 7.5 -- studs
+local TRIM: { [string]: { string } } = { Wardrobe = { "WardrobeDoor" } }
+local TRIM_REACH = 3
+
+function Breakables.isSolid(part: BasePart): boolean
+	local size = part.Size
+	return part.CanCollide
+		and Breakables.SOLIDS[part.Name] ~= nil
+		and math.max(size.X, size.Y, size.Z) <= MAX_SOLID
+		and part.Material.Name ~= "Metal"
+end
+
+-- Whether `upper` stands on `lower`.
+local function standsOn(upper: BasePart, lower: BasePart): boolean
+	local a, b = upper.CFrame.Position, lower.CFrame.Position
+	local reach = (math.max(lower.Size.X, lower.Size.Z) + math.max(upper.Size.X, upper.Size.Z)) / 2
+	return math.abs(a.X - b.X) < reach
+		and math.abs(a.Z - b.Z) < reach
+		and math.abs((a.Y - upper.Size.Y / 2) - (b.Y + lower.Size.Y / 2)) < 0.3
+end
+
+-- What goes with a solid thing when it breaks: its battens or doors, and any
+-- crate on top of it.
+local function gather(solid: BasePart, all: { BasePart }, set: string)
+	if solid:GetAttribute(GlassCast.SET) then
+		return -- already part of a stack
+	end
+	solid:SetAttribute(GlassCast.SET, set)
+	local parent = solid.Parent
+	if not parent then
+		return
+	end
+	local whole = parent.Name == "WoodCrate"
+	local trim = TRIM[solid.Name] or {}
+	for _, other in parent:GetChildren() do
+		if other ~= solid and other:IsA("BasePart") then
+			local near = (other.CFrame.Position - solid.CFrame.Position).Magnitude < TRIM_REACH
+			if whole or (near and table.find(trim, other.Name) ~= nil) then
+				other:SetAttribute(GlassCast.SET, set)
+			end
+		end
+	end
+	for _, other in all do
+		if other ~= solid and other.Parent == parent and standsOn(other, solid) then
+			other:SetAttribute(GlassCast.SET, set)
+		end
+	end
+end
+
+local function markSolids(map: Instance): number
+	local solids: { BasePart } = {}
+	for _, item in map:GetDescendants() do
+		if item:IsA("BasePart") and Breakables.isSolid(item) then
+			item:SetAttribute(GlassCast.KIND, "Wood")
+			item:SetAttribute("Health", Breakables.SOLIDS[item.Name])
+			item:AddTag(GlassCast.SOLID_TAG)
+			table.insert(solids, item)
+		end
+	end
+	-- From the ground up, so a stack belongs to its lowest crate.
+	table.sort(solids, function(a: BasePart, b: BasePart): boolean
+		return a.CFrame.Position.Y < b.CFrame.Position.Y
+	end)
+	for index, solid in solids do
+		gather(solid, solids, `solid{index}`)
+	end
+	return #solids
+end
+
+-- Returns how many loose things and how many solid ones were marked.
+function Breakables.mark(map: Instance, breathe: (() -> ())?): (number, number)
 	local parts: { BasePart } = {}
 	for _, item in map:GetDescendants() do
 		if item:IsA("BasePart") and not item.CanCollide then
@@ -88,7 +165,7 @@ function Breakables.mark(map: Instance, breathe: (() -> ())?): number
 		breathe()
 	end
 	pair(parts)
-	return #parts
+	return #parts, markSolids(map)
 end
 
 return Breakables

@@ -96,6 +96,7 @@ local BLIND = Color3.fromRGB(96, 102, 104)
 local RAIL_SECTION = 8 -- studs
 local PANE_SHINE = 0.12 -- glass picks up some of the sky by day
 local CARTON = Color3.fromRGB(172, 140, 104)
+local PIPE_WIDTH, PIPE_INSET, PIPE_TALLEST = 0.36, 0.3, 44 -- studs
 local SHOP_HEIGHT = 8 -- ground-floor shop openings
 local SIGN_PIXELS = 40 -- per stud: crisp text at street distance
 
@@ -208,6 +209,19 @@ function CityKit.windowShape(width: number, height: number): MapKit.Shape
 		return "WindowWide"
 	end
 	return "WindowGrid"
+end
+
+-- A shut front door: the panelled frame, and the leaf that fills its panels.
+function CityKit.door(parent: Instance, name: string, size: Vector2, at: CFrame, color: Color3)
+	shaped(parent, "Door", name, Vector3.new(size.X, size.Y, 0.4), at, color, Enum.Material.Wood)
+	detail(
+		parent,
+		`{name}Leaf`,
+		Vector3.new(size.X - 0.2, size.Y - 0.2, 0.24),
+		at,
+		color:Lerp(Color3.new(), 0.18),
+		Enum.Material.Wood
+	)
 end
 
 -- A pane with a frame and glazing bars standing in front of it.
@@ -657,6 +671,21 @@ local function shopBay(parent: Instance, f: FaceFrame, at: number, width: number
 	end
 end
 
+-- A downpipe at the end of a front, from the roof to the pavement.
+local function drainpipe(parent: Instance, f: FaceFrame, spec: BlockSpec)
+	local height = math.min(spec.floors * spec.style.floorHeight, PIPE_TALLEST)
+	local pipe = CityKit.column(
+		parent,
+		"Drainpipe",
+		onFace(f, PIPE_INSET, 0, PIPE_WIDTH / 2 + 0.05).Position,
+		height,
+		PIPE_WIDTH,
+		spec.color:Lerp(CityKit.WIRE, 0.55),
+		Enum.Material.Metal
+	)
+	CityKit.decor(pipe)
+end
+
 -- Windows, balconies, bands and shop fronts on one face of a block.
 local function dressFace(parent: Instance, spec: BlockSpec, face: Face, rand: Random, main: boolean)
 	local f = faceFrame(spec, face)
@@ -682,15 +711,14 @@ local function dressFace(parent: Instance, spec: BlockSpec, face: Face, rand: Ra
 		end
 	elseif main and not spec.upstairs then
 		local doorAt = rand(2, math.max(2, math.floor(f.length) - 2))
-		shaped(
-			parent,
-			"Door",
-			"Door",
-			Vector3.new(3.4, 7, 0.4),
-			onFace(f, doorAt, 3.5, 0.18),
-			pick(rand, style.shutters or { MapKit.WOOD }),
-			Enum.Material.Wood
-		)
+		local color = pick(rand, style.shutters or { MapKit.WOOD })
+		CityKit.door(parent, "Door", Vector2.new(3.4, 7), onFace(f, doorAt, 3.5, 0.18), color)
+	end
+	if f.length < style.windowWidth + 1.2 then
+		return -- a sliver between two houses: a window would hang over its edges
+	end
+	if main then
+		drainpipe(parent, f, spec)
 	end
 	local count = math.max(1, math.floor((f.length - 2) / style.windowSpacing))
 	local spacing = f.length / count

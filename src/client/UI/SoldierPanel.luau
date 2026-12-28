@@ -3,7 +3,8 @@
 -- soldier you play as: man or woman, face, skin tone, hair, facial hair and
 -- expression, all free. Arrows step through each list; the server saves the
 -- look and builds a 3D preview (ReplicatedStorage.SoldierPreviews/<UserId>),
--- shown here turning slowly with its expression playing.
+-- shown here turning slowly with its expression playing. Two more tabs hold the
+-- outfits and headgear (WardrobeGrid), tried on the same soldier.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,11 +12,17 @@ local RunService = game:GetService("RunService")
 
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Soldier = require(ReplicatedStorage.Shared.Cosmetics.Soldier)
+local SoldierGear = require(ReplicatedStorage.Shared.Cosmetics.SoldierGear)
+local SoldierKit = require(ReplicatedStorage.Shared.Cosmetics.SoldierKit)
 
 local ProfileClient = require(script.Parent.Parent.Progression.ProfileClient)
 local UiKit = require(script.Parent.UiKit)
+local WardrobeGrid = require(script.Parent.WardrobeGrid)
 
 local SoldierPanel = {}
+
+-- Opens one of TABS; set when the page is built.
+SoldierPanel.showTab = function(_name: string) end
 
 type Row = { slot: Soldier.Slot, label: string }
 type RowView = { name: TextLabel, image: ImageLabel, swatch: Frame, left: TextButton, right: TextButton }
@@ -28,7 +35,11 @@ local ROWS: { Row } = {
 	{ slot = "facialHair", label = "Facial hair" },
 	{ slot = "expression", label = "Expression" },
 }
-local ROW_HEIGHT = 58
+local ROW_HEIGHT = 52
+local TABS = { "Face", "Outfit", "Headgear" }
+local TAB_NAMES: { [string]: string } = { Face = "Face", Outfit = "Outfits", Headgear = "Headgear" }
+local TAB_HEIGHT = 40
+local STATUS_HEIGHT = 44
 local SEND_DELAY = 0.35 -- seconds after the last click before the look is sent
 local SWAY_SPEED = 0.6 -- radians per second
 local SWAY = math.rad(50) -- how far the soldier turns either way from facing you
@@ -114,6 +125,26 @@ local function step(slot: Soldier.Slot, direction: number)
 	changed(Soldier.sanitize(raw))
 end
 
+-- Dresses the soldier on show here and now, without asking the server: for
+-- trying on clothes the player may not own.
+local function wear(model: Model, worn: WardrobeGrid.Worn)
+	local kit = SoldierKit.of(worn.outfit, worn.headgear)
+	SoldierGear.fit(model, kit, true)
+	local colors = model:FindFirstChildOfClass("BodyColors")
+	if colors then
+		colors.TorsoColor3, colors.LeftArmColor3, colors.RightArmColor3 = kit.shirt, kit.shirt, kit.shirt
+		colors.LeftLegColor3, colors.RightLegColor3 = kit.pants, kit.pants
+	end
+	for _, accessory in model:GetChildren() do
+		local handle = if accessory:IsA("Accessory") then accessory:FindFirstChild("Handle") else nil
+		if handle and handle:IsA("BasePart") then
+			local hair = (accessory :: Accessory).AccessoryType == Enum.AccessoryType.Hair
+			local hidden = if hair then SoldierKit.hidesHair(kit) else SoldierKit.hidesBeard(kit)
+			handle.Transparency = if hidden then 1 else 0
+		end
+	end
+end
+
 local function showModel(source: Model)
 	if shown then
 		shown:Destroy()
@@ -121,6 +152,9 @@ local function showModel(source: Model)
 	local model = source:Clone()
 	model.Parent = world
 	shown = model
+	if WardrobeGrid.isTrying() then
+		wear(model, WardrobeGrid.shown())
+	end
 	-- Play the expression: the mood animation sits under the disabled Animate script.
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	local animate = model:FindFirstChild("Animate")
@@ -252,6 +286,31 @@ local function buildPreview(parent: Frame): Camera
 	return camera
 end
 
+local function buildTabs(parent: Frame, pages: { [string]: GuiObject })
+	local buttons: { [string]: TextButton } = {}
+	local function choose(wanted: string)
+		for name, page in pages do
+			page.Visible = name == wanted
+			UiKit.setTab(buttons[name], name == wanted)
+		end
+	end
+	for index, name in TABS do
+		local button = UiKit.button(
+			parent,
+			`Tab{name}`,
+			UDim2.fromOffset(120, 30),
+			UDim2.fromOffset((index - 1) * 126, 0),
+			function()
+				choose(name)
+			end
+		)
+		button.Text = TAB_NAMES[name]
+		buttons[name] = button
+	end
+	SoldierPanel.showTab = choose
+	choose(TABS[1])
+end
+
 local function syncFromProfile()
 	if not pendingSince then
 		draft = ProfileClient.get().equipped.soldier
@@ -268,14 +327,25 @@ function SoldierPanel.build(parent: Frame)
 	rows.Position = UDim2.fromOffset(284, 0)
 	rows.Size = UDim2.new(1, -284, 1, 0)
 	rows.Parent = parent
+	local face = Instance.new("Frame")
+	face.Name = "Face"
+	face.BackgroundTransparency = 1
+	face.Position = UDim2.fromOffset(0, TAB_HEIGHT)
+	face.Size = UDim2.new(1, 0, 1, -TAB_HEIGHT - STATUS_HEIGHT)
+	face.Parent = rows
 	for index, row in ROWS do
-		buildRow(rows, row, index)
+		buildRow(face, row, index)
 	end
+	buildTabs(rows, {
+		Face = face,
+		Outfit = WardrobeGrid.build(rows, "Outfit", TAB_HEIGHT, STATUS_HEIGHT),
+		Headgear = WardrobeGrid.build(rows, "Headgear", TAB_HEIGHT, STATUS_HEIGHT),
+	})
 	local random = UiKit.button(
-		rows,
+		face,
 		"Randomise",
-		UDim2.fromOffset(160, 40),
-		UDim2.fromOffset(130, #ROWS * ROW_HEIGHT + 6),
+		UDim2.fromOffset(160, 36),
+		UDim2.fromOffset(130, #ROWS * ROW_HEIGHT),
 		function()
 			changed(Soldier.random(Random.new()))
 		end
@@ -284,14 +354,22 @@ function SoldierPanel.build(parent: Frame)
 	statusLabel = UiKit.text(
 		rows,
 		"Status",
-		UDim2.new(1, 0, 0, 40),
-		UDim2.fromOffset(0, #ROWS * ROW_HEIGHT + 52),
+		UDim2.new(1, 0, 0, STATUS_HEIGHT - 4),
+		UDim2.new(0, 0, 1, -STATUS_HEIGHT + 4),
 		14,
 		Enum.TextXAlignment.Left
 	)
 	statusLabel.TextWrapped = true
 	statusLabel.TextColor3 = UiKit.MUTED
-	statusLabel.Text = "Every option is free. Your soldier is what everyone sees in a match."
+	statusLabel.Text =
+		"Every face, hair and expression is free. This soldier is what everyone sees in a match."
+	WardrobeGrid.connect(function(worn)
+		if shown then
+			wear(shown, worn)
+		end
+	end, function(text)
+		statusLabel.Text = text
+	end)
 	remote.OnClientEvent:Connect(function(ok: unknown, message: unknown)
 		if pendingSince then
 			return -- a newer change is on its way
@@ -304,6 +382,7 @@ function SoldierPanel.build(parent: Frame)
 	parent:GetPropertyChangedSignal("Visible"):Connect(function()
 		if parent.Visible then
 			syncFromProfile()
+			WardrobeGrid.stopTrying()
 			remote:FireServer(draft) -- an unchanged look still rebuilds the preview
 		end
 	end)

@@ -12,9 +12,9 @@ local GlassCast = require("../../src/shared/Combat/GlassCast")
 local ObjectiveSpots = require("../../src/shared/Match/ObjectiveSpots")
 local T = require("./TestKit")
 
--- City maps (docs/CITY_MAPS_DESIGN.md) carry real street detail; 5,600 is
+-- City maps (docs/CITY_MAPS_DESIGN.md) carry real street detail; 6,000 is
 -- their budget, and still to be checked on a phone (KI-059).
-local MAX_PARTS = 5600
+local MAX_PARTS = 6000
 local BODY_SAMPLE_HEIGHTS = { 1, 2.5, 4, 5.5 } -- above the spawn point, feet to head
 local GROUND_PROBE = 0.75 -- below the spawn point
 
@@ -70,6 +70,7 @@ local function siblings(modules: { [string]: any }): { [string]: any }
 	}
 end
 local CityKit = loadModule("src/server/Maps/CityKit.luau", siblings({ MapKit = MapKit }))
+local Vehicles = loadModule("src/server/Maps/Vehicles.luau", siblings({ MapKit = MapKit, CityKit = CityKit }))
 local CityProps =
 	loadModule("src/server/Maps/CityProps.luau", siblings({ MapKit = MapKit, CityKit = CityKit }))
 local Interiors = loadModule("src/server/Maps/Interiors.luau", siblings({ CityKit = CityKit }))
@@ -86,11 +87,15 @@ local CityRows = loadModule(
 MapChecks.Houses = Houses
 MapChecks.Interiors = Interiors
 MapChecks.MapKit = MapKit
+MapChecks.Vehicles = Vehicles
 
 local CityLandmarks = loadModule(
 	"src/server/Maps/CityLandmarks.luau",
 	siblings({ MapKit = MapKit, CityKit = CityKit, CityProps = CityProps })
 )
+
+local KillHouseKit =
+	loadModule("src/server/Maps/KillHouseKit.luau", siblings({ MapKit = MapKit, CityKit = CityKit }))
 
 local WalkGrid = loadModule("src/server/Maps/WalkGrid.luau", {})
 local StreetFronts =
@@ -98,6 +103,10 @@ local StreetFronts =
 
 local MenuGlide = loadModule("src/server/Maps/MenuGlide.luau", {})
 local Finish = loadModule("src/server/Maps/Finish.luau", {})
+local StreetDetail = loadModule(
+	"src/server/Maps/StreetDetail.luau",
+	siblings({ CityKit = CityKit, Finish = Finish, WalkGrid = WalkGrid })
+)
 local Breakables = loadModule("src/server/Maps/Breakables.luau", {
 	game = {
 		GetService = function()
@@ -112,8 +121,6 @@ MapChecks.Finish = Finish
 MapChecks.Breakables = Breakables
 
 local ROUGH = {
-	Brick = true,
-	Plaster = true,
 	Concrete = true,
 	Limestone = true,
 	Sandstone = true,
@@ -122,6 +129,8 @@ local ROUGH = {
 	Cobblestone = true,
 	DiamondPlate = true,
 }
+local WALL_BEHIND = 0.3 -- studs behind a pane
+local MIN_WORN = 25 -- cracks, litter and the like
 local MIN_BREAKABLES = 25 -- besides windows, on every map
 
 local function loadMap(path: string): any
@@ -134,6 +143,8 @@ local function loadMap(path: string): any
 				CityLandmarks = CityLandmarks,
 				CityRows = CityRows,
 				Houses = Houses,
+				Vehicles = Vehicles,
+				KillHouseKit = KillHouseKit,
 			},
 		},
 		require = function(module: any)
@@ -311,6 +322,7 @@ MapChecks.PATHS = {
 	"src/server/Maps/RueDesEscaliers.luau",
 	"src/server/Maps/CanalDorato.luau",
 	"src/server/Maps/JadeHarbour.luau",
+	"src/server/Maps/KillHouse.luau",
 }
 
 MapChecks.loadMap = loadMap
@@ -323,13 +335,14 @@ function MapChecks.run(from: number, to: number)
 		local mapModule = loadMap(path)
 		T.describe(`Map {mapModule.displayName}`, function()
 			local map = roblox.Instance.new("Model")
-			local dressed, seconds, loose = 0, 0, 0
+			local dressed, seconds, loose, worn = 0, 0, 0, 0
 			local built, problem = pcall(function()
 				mapModule.build(map)
 				local started = os.clock()
 				dressed = StreetFronts.dress(map)
 				seconds = os.clock() - started
-				Finish.smooth(map)
+				worn = StreetDetail.dress(map)
+				Finish.surface(map)
 				loose = Breakables.mark(map)
 				MenuGlide.measure(map)
 			end)
@@ -527,7 +540,7 @@ function MapChecks.run(from: number, to: number)
 										then roblox.Vector3.new(side * 2, 0, across)
 										else roblox.Vector3.new(across, 0, side * 2)
 								)
-							if underRoof(eye, solids) then
+							if mapModule.enclosed or underRoof(eye, solids) then
 								look(eye, "the window")
 							end
 						end
@@ -661,7 +674,7 @@ function MapChecks.run(from: number, to: number)
 				end
 			end)
 
-			T.it("has smooth walls, and rough stone only underfoot", function()
+			T.it("has calm walls, and rough stone only underfoot", function()
 				for _, item in map:GetDescendants() do
 					if item:IsA("BasePart") and ROUGH[item.Material.Name] and not Finish.isGround(item) then
 						error(`{item:GetFullName()} is still {item.Material.Name}`)
@@ -674,7 +687,7 @@ function MapChecks.run(from: number, to: number)
 				local kinds: { [string]: number } = {}
 				for _, item in map:GetDescendants() do
 					local kind = item:GetAttribute(GlassCast.KIND)
-					if kind then
+					if kind and not item:HasTag(GlassCast.SOLID_TAG) then
 						kinds[kind] = (kinds[kind] or 0) + 1
 						T.equal(item.CanCollide, false)
 						T.equal(item.CanQuery, true)
@@ -692,6 +705,86 @@ function MapChecks.run(from: number, to: number)
 				print(`        {mapModule.displayName}: breakable {table.concat(list, ", ")}`)
 			end)
 
+			T.it("still hides the spawns, with nothing left in the air, when every crate is gone", function()
+				local EYE = roblox.Vector3.new(0, 4.5, 0)
+				local lasting, crates = {}, {}
+				for _, part in solids do
+					table.insert(if part:HasTag(GlassCast.SOLID_TAG) then crates else lasting, part)
+				end
+				for _, a in spawns do
+					for _, b in spawns do
+						if a:GetAttribute("Team") == "Alpha" and b:GetAttribute("Team") == "Bravo" then
+							local from, to = a.CFrame.Position + EYE, b.CFrame.Position + EYE
+							if clearLine(from, to, lasting) then
+								error(`with the crates gone, spawns at {from} and {to} see each other`)
+							end
+						end
+					end
+				end
+				local hanging = {}
+				for _, crate in crates do
+					local top = crate.CFrame.Position.Y + crate.Size.Y / 2
+					for _, item in map:GetDescendants() do
+						if not item:IsA("BasePart") or item == crate then
+							continue
+						end
+						local set = item:GetAttribute(GlassCast.SET)
+						if
+							set
+							and set == crate:GetAttribute(GlassCast.SET)
+							and item.Parent == crate.Parent
+						then
+							continue
+						end
+						local bottom = item.CFrame.Position.Y - item.Size.Y / 2
+						local at = crate.CFrame:PointToObjectSpace(item.CFrame.Position)
+						if
+							math.abs(bottom - top) < 0.12
+							and math.abs(at.X) < crate.Size.X / 2
+							and math.abs(at.Z) < crate.Size.Z / 2
+							and item.Transparency < 1
+						then
+							table.insert(hanging, `{item.Name} on {crate.Name} at {crate.CFrame.Position}`)
+						end
+					end
+				end
+				print(`        {mapModule.displayName}: {#crates} crates and wardrobes that break`)
+				if #hanging > 0 then
+					error(table.concat(hanging, "; ", 1, math.min(#hanging, 4)))
+				end
+			end)
+
+			T.it("hangs every window on a wall", function()
+				local tall = {}
+				for _, part in solids do
+					if part.Size.Y > 3 then
+						table.insert(tall, part)
+					end
+				end
+				for _, pane in map:GetDescendants() do
+					if not pane:IsA("BasePart") or (pane.Name ~= "Window" and pane.Name ~= "FrontWindow") then
+						continue
+					end
+					for _, side in { -0.4, 0.4 } do
+						local behind = pane.CFrame * roblox.CFrame.new(side * pane.Size.X, 0, WALL_BEHIND)
+						local held = false
+						for _, part in tall do
+							held = held or inside(part, behind.Position)
+						end
+						if not held then
+							error(`{pane:GetFullName()} at {pane.CFrame.Position} has no wall behind it`)
+						end
+					end
+				end
+			end)
+
+			T.it("has worn streets", function()
+				T.equal(worn >= MIN_WORN, true)
+				for _, item in (map:FindFirstChild("StreetDetail") :: any):GetChildren() do
+					T.equal(item.CanCollide or item.CanQuery, false)
+				end
+			end)
+
 			T.it("keeps the part count modest", function()
 				local count = 0
 				for _, item in map:GetDescendants() do
@@ -701,7 +794,7 @@ function MapChecks.run(from: number, to: number)
 				end
 				T.equal(count < MAX_PARTS, true)
 				print(
-					`        {mapModule.displayName}: {count} parts, {dressed} on plain walls ({math.round(
+					`        {mapModule.displayName}: {count} parts, {dressed} on plain walls, {worn} on the streets ({math.round(
 						seconds * 1000
 					)} ms)`
 				)

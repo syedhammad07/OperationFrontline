@@ -60,14 +60,62 @@ T.describe("Gun unlocks", function()
 		T.equal(listed, seen)
 	end)
 
-	T.it("starts with the default rifle and pistol, then gives one gun per level to 19", function()
+	T.it("starts with the default rifle and pistol, then gives two guns per level to 30", function()
 		T.equal(#Unlocks.gunsAt(1), 2)
 		T.equal(table.find(Unlocks.gunsAt(1), "WardenM5") ~= nil, true)
 		T.equal(table.find(Unlocks.gunsAt(1), "P9Service") ~= nil, true)
-		for level = 2, 19 do
-			T.equal(#Unlocks.gunsAt(level), 1)
+		for level = 2, Unlocks.LAST_GUN_LEVEL do
+			T.equal(#Unlocks.gunsAt(level), 2)
 		end
-		T.equal(#Unlocks.gunsAt(20), 0)
+		T.equal(#Unlocks.gunsAt(Unlocks.LAST_GUN_LEVEL + 1), 0)
+	end)
+
+	T.it("gives every class a gun by level 9", function()
+		local first: { [string]: number } = {}
+		for _, config in Registry.all() do
+			local level = Unlocks.levelFor(config.id) :: number
+			first[config.class] = math.min(first[config.class] or math.huge, level)
+		end
+		for class, level in first do
+			if level > 9 then
+				error(`the first {class} comes at level {level}`)
+			end
+		end
+	end)
+
+	T.it("never moves the first twenty guns to a later level (players own them)", function()
+		local launch: { [string]: number } = {
+			WardenM5 = 1,
+			P9Service = 1,
+			Vexa9 = 2,
+			Breaker12 = 3,
+			Kestrel45 = 4,
+			Mag44 = 5,
+			RidgebackBR = 6,
+			CorsairC8 = 7,
+			Marshal14 = 8,
+			HornetMP = 9,
+			KR7 = 10,
+			WispPDW = 11,
+			Halberd338 = 12,
+			Twinbore10 = 13,
+			HammerLMG = 14,
+			Drover44 = 15,
+			Raptor12 = 16,
+			Tribune762 = 17,
+			KiteB9 = 18,
+			Bastion50 = 19,
+		}
+		for id, level in launch do
+			T.equal((Unlocks.levelFor(id) :: number) <= level, true)
+		end
+	end)
+
+	T.it("keeps every price within one Merit pack", function()
+		for _, config in Registry.all() do
+			T.equal((Unlocks.meritPrice(config.id) or 0) <= Unlocks.MAX_MERIT_PRICE, true)
+		end
+		T.equal(Unlocks.meritPrice("Scythe50"), Unlocks.MAX_MERIT_PRICE)
 	end)
 
 	T.it("keeps each level to 19 between half a match and a match and a half (pacing)", function()
@@ -147,7 +195,7 @@ T.describe("Finishing a match", function()
 	T.it("unlocks the next guns as levels are gained", function()
 		local profile, grants = Career.finishMatch(Profile.default(), summary({ xp = xpForLevel(4) }))
 		T.equal(Career.level(profile), 4)
-		T.equal(#grants.guns, 3)
+		T.equal(#grants.guns, 6)
 		T.equal(Career.canUseWeapon(profile, "Kestrel45"), true)
 		T.equal(Career.canUseWeapon(profile, "Mag44"), false)
 	end)

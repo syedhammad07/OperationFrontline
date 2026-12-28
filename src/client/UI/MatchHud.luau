@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 
 local AudioController = require(script.Parent.Parent.Audio.AudioController)
 local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
+local Melee = require(ReplicatedStorage.Shared.Combat.Melee)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local LeadCalls = require(ReplicatedStorage.Shared.Match.LeadCalls)
 local SoundBank = require(ReplicatedStorage.Shared.Audio.SoundBank)
@@ -176,7 +177,7 @@ local function onKillFeed(
 		return
 	end
 	local weapon = if typeof(weaponId) == "string" then Registry.get(weaponId) else nil
-	local how = if weapon then weapon.displayName else "died"
+	local how = if weapon then weapon.displayName else Melee.nameOf(weaponId) or "died"
 	if headshot == true then
 		how ..= ", headshot" -- Gotham has no glyph for ✛ (shows a box; Studio, 2026-12-19)
 	end

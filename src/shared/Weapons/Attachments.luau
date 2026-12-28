@@ -109,7 +109,7 @@ local CATALOG: { Attachment } = {
 		displayName = "1.5x carry optic",
 		slot = "Optic",
 		unlockLevel = 3,
-		weapons = { "KiteB9" },
+		weapons = { "KiteB9", "FalchionF7", "Sabre3", "Asp57", "Tandem12" },
 		mods = { adsTime = 3 },
 		zoom = 0.65,
 	},
@@ -127,7 +127,7 @@ local CATALOG: { Attachment } = {
 		displayName = "Hunter's 3x",
 		slot = "Optic",
 		unlockLevel = 10,
-		weapons = { "Drover44", "Mag44" },
+		weapons = { "Drover44", "Mag44", "Coachman12", "Colossus50" },
 		mods = { adsTime = 12 },
 		zoom = 0.45,
 	},
@@ -258,7 +258,7 @@ local CATALOG: { Attachment } = {
 		displayName = "Sawn-off barrel",
 		slot = "Barrel",
 		unlockLevel = 11,
-		weapons = { "Breaker12", "Twinbore10" },
+		weapons = { "Breaker12", "Twinbore10", "Mauler8", "Coachman12" },
 		mods = { adsTime = -15, moveSpeed = 3, range = -25, pelletSpread = 20 },
 	},
 	{
@@ -359,7 +359,7 @@ local CATALOG: { Attachment } = {
 		displayName = "Pistol stock",
 		slot = "Stock",
 		unlockLevel = 12,
-		weapons = { "P9Service", "HornetMP" },
+		weapons = { "P9Service", "HornetMP", "Trident9", "Quill7" },
 		mods = { recoilVertical = -15, hipSpread = -10, moveSpeed = -2, adsTime = 4 },
 	},
 	{
@@ -414,6 +414,8 @@ local CATALOG: { Attachment } = {
 		slot = "Magazine",
 		unlockLevel = 25,
 		classes = { "AssaultRifle", "SMG", "LMG" },
+		-- These already have a drum, a pan, a tube or a side magazine.
+		excludeWeapons = { "Rampart556", "Paxton08", "Barrow9", "Drumlin45", "Tansy40" },
 		conflicts = { "LightStock" }, -- too front-heavy for a light stock
 		mods = { magazine = 50, reload = 25, moveSpeed = -3, adsTime = 5 },
 	},

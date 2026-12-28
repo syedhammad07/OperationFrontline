@@ -109,11 +109,6 @@ local function unlockedPart(attachment: string): boolean
 	return #ProfileClient.allowedAttachments(viewing, { attachment }) == 1
 end
 
-local function skinColors(skinId: string): GunPreview.Colors?
-	local skin = Catalog.get("Skin", skinId)
-	return if skin then skin.colors :: any else nil
-end
-
 local function stateOf(id: string): WeaponCards.State
 	local config = Registry.get(id)
 	if config and equippedIn(config.slot) == id then
@@ -155,7 +150,7 @@ local function refreshPreview()
 	local key = `{viewing}|{Attachments.encode(ids)}|{skin}`
 	if key ~= drawn then
 		drawn = key
-		preview.show(viewing, ids, skinColors(skin))
+		preview.show(viewing, ids, Catalog.get("Skin", skin))
 	end
 	preview.focus(if mode == "Attachments" then AttachmentBench.slot() else nil)
 end
@@ -328,7 +323,7 @@ local function setOpen(open: boolean)
 		drawn = ""
 		preview.start()
 		setMode("Guns")
-		WeaponCards.draw()
+		WeaponCards.draw(viewing)
 	elseif changed then
 		GunPreview.clearQueue()
 		preview.stop()

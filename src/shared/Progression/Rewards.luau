@@ -19,37 +19,50 @@ Rewards.FIRST_CRATE_LEVEL = 20 -- from here, every level also gives a crate
 -- titles, cards, kill effects, charms), then every fifth level from 20.
 Rewards.LEVEL_ITEMS = table.freeze({
 	[2] = { "Title:Private" },
-	[3] = { "Card:Dawn" },
-	[4] = { "KillEffect:Sparks" },
+	[3] = { "Card:Dawn", "Headgear:FieldCap" },
+	[4] = { "KillEffect:Sparks", "Outfit:Scout" },
 	[5] = { "Title:Corporal" },
-	[6] = { "Card:Steel" },
+	[6] = { "Card:Steel", "Skin:Canvas" },
 	[7] = { "Charm:DogTag" },
-	[8] = { "Title:Sergeant" },
+	[8] = { "Title:Sergeant", "Headgear:Watchcap" },
 	[9] = { "Card:Signal" },
 	[10] = { "Charm:Die" },
-	[11] = { "KillEffect:Embers" },
+	[11] = { "KillEffect:Embers", "Skin:WoodlandCamo" },
 	[12] = { "Title:Lieutenant" },
-	[13] = { "Card:Canopy" },
+	[13] = { "Card:Canopy", "Headgear:BoonieHat" },
 	[14] = { "Charm:Star" },
-	[15] = { "KillEffect:Confetti" },
+	[15] = { "KillEffect:Confetti", "Outfit:Ranger" },
 	[16] = { "Title:Captain" },
-	[17] = { "Card:Horizon" },
+	[17] = { "Card:Horizon", "Skin:UrbanCamo" },
 	[18] = { "Charm:Coin" },
+	[19] = { "Headgear:CombatHelmet" },
 	[20] = { "Skin:DesertHaze" },
+	[21] = { "Skin:Walnut" },
 	[22] = { "Title:Major" },
+	[23] = { "Outfit:Breacher" },
+	[24] = { "Headgear:MaroonBeret" },
 	[25] = { "Outfit:Urban" },
+	[26] = { "Skin:DesertCamo" },
+	[28] = { "Outfit:Paratrooper" },
 	[30] = { "Skin:Arctic", "Card:Tempest" },
+	[33] = { "Headgear:Operator" },
 	[35] = { "Outfit:Woodland" },
+	[37] = { "Skin:SunsetFade" },
 	[40] = { "Skin:Jungle", "Title:Colonel" },
+	[43] = { "Outfit:Raider" },
 	[45] = { "Outfit:Desert" },
+	[48] = { "Skin:Marble" },
 	[50] = { "Outfit:Officer" },
 	[55] = { "Skin:Crimson" },
+	[58] = { "Outfit:Juggernaut" },
 	[60] = { "Outfit:Night", "Title:General" },
 	[65] = { "Skin:Cobalt" },
 	[70] = { "Outfit:Snowfield" },
 	[75] = { "Skin:Carbon" },
+	[78] = { "Skin:Prism" },
 	[80] = { "Outfit:Shadow" },
 	[85] = { "Skin:Ember" },
+	[88] = { "Headgear:Phantom" },
 	[90] = { "Outfit:Vanguard" },
 	[95] = { "Skin:Aurora" },
 	[100] = { "Outfit:Commander", "Skin:Laurel" },
@@ -70,14 +83,17 @@ export type Challenge = {
 }
 
 -- Camo challenges, the same for every gun; the skin is owned for that gun.
--- The last one also needs all the others, which its numbers already imply.
+-- Listed from the quickest to the longest: the screens suggest the next one.
 Rewards.CAMO = table.freeze({
 	{ item = "Ash", goal = { kills = 10 }, label = "10 kills" },
 	{ item = "OliveDrab", goal = { kills = 50 }, label = "50 kills" },
 	{ item = "Tidewater", goal = { headshots = 25 }, label = "25 headshots" },
+	{ item = "Splinter", goal = { kills = 100 }, label = "100 kills" },
 	{ item = "Copperline", goal = { kills = 150 }, label = "150 kills" },
+	{ item = "Damascus", goal = { headshots = 50 }, label = "50 headshots" },
 	{ item = "NightOps", goal = { headshots = 75 }, label = "75 headshots" },
-	{ item = "GoldStandard", goal = { kills = 300, headshots = 75 }, label = "300 kills and every camo" },
+	{ item = "GoldStandard", goal = { kills = 300, headshots = 75 }, label = "300 kills and 75 headshots" },
+	{ item = "Diamond", goal = { kills = 500, headshots = 125 }, label = "500 kills and 125 headshots" },
 }) :: { Challenge }
 
 -- Career challenges over the whole profile; each gives an outfit, or (M6) a
@@ -88,6 +104,9 @@ Rewards.CAREER = table.freeze({
 	{ item = "Veteran", goal = { wins = 10 }, label = "10 wins" },
 	{ item = "Sharpshooter", goal = { accurateMatches = 10 }, label = "10 matches at 35%+ accuracy" },
 	{ item = "Elite", goal = { kills = 1000 }, label = "1,000 kills" },
+	{ item = "Warlord", goal = { wins = 75 }, label = "75 wins" },
+	{ item = "Deadeye", kind = "Headgear", goal = { headshots = 200 }, label = "200 headshots" },
+	{ item = "RedCrown", kind = "Headgear", goal = { kills = 2000 }, label = "2,000 kills" },
 	{ item = "Headhunter", kind = "Card", goal = { headshots = 100 }, label = "100 headshots" },
 	{ item = "Centurion", kind = "Card", goal = { kills = 250 }, label = "250 kills" },
 	{ item = "Victor", kind = "Card", goal = { wins = 25 }, label = "25 wins" },
@@ -141,6 +160,12 @@ function Rewards.forLevels(fromLevel: number, toLevel: number): LevelGrant
 		end
 	end
 	return grant
+end
+
+-- Every item on the levels up to `level`, for players who passed a level before
+-- something was added to it.
+function Rewards.itemsUpTo(level: number): { string }
+	return Rewards.forLevels(1, level).items
 end
 
 function Rewards.isAccurate(shotsFired: number, shotsHit: number): boolean

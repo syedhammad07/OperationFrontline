@@ -1,7 +1,8 @@
 --!strict
 -- The gun list of the loadout screen: a button per category, then a card per
 -- gun with its picture, name, class and whether it is equipped or locked.
--- Pictures are drawn when the screen opens and thrown away when it closes.
+-- Pictures are drawn as their cards come into view and thrown away when the
+-- screen closes.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -22,6 +23,7 @@ type Card = {
 	outline: UIStroke,
 	picture: ViewportFrame,
 	status: TextLabel,
+	queued: boolean, -- its picture is waiting to be drawn
 }
 
 local CARD_HEIGHT = 74
@@ -29,11 +31,14 @@ local PICTURE = Vector2.new(118, 62)
 local CHIP_HEIGHT = 26
 local CHIP_GAP = 4
 local ALL = "All"
+local DRAW_MARGIN = 160 -- pixels past the edge of the list that are drawn ready
 
 local cards: { Card } = {}
 local headings: { [string]: TextLabel } = {}
 local chips: { [string]: TextButton } = {}
 local category = ALL
+local open = false
+local list: ScrollingFrame
 
 local function refreshCategory()
 	for name, chip in chips do
@@ -69,8 +74,8 @@ local function chip(parent: Instance, id: string, text: string, order: number, o
 	chips[id] = button
 end
 
-local function buildCard(list: Instance, config: WeaponConfig.Config, onPick: (string) -> ())
-	local button = UiKit.button(list, config.id, UDim2.new(1, -12, 0, CARD_HEIGHT), UDim2.new(), function()
+local function buildCard(parent: Instance, config: WeaponConfig.Config, onPick: (string) -> ())
+	local button = UiKit.button(parent, config.id, UDim2.new(1, -12, 0, CARD_HEIGHT), UDim2.new(), function()
 		onPick(config.id)
 	end)
 	button.Text = ""
@@ -116,6 +121,7 @@ local function buildCard(list: Instance, config: WeaponConfig.Config, onPick: (s
 		outline = UiKit.outline(button),
 		picture = picture,
 		status = status,
+		queued = false,
 	})
 end
 
@@ -137,10 +143,25 @@ function WeaponCards.refresh(viewing: string?, stateOf: (string) -> State)
 	refreshCategory()
 end
 
-function WeaponCards.draw()
+-- Whether a card can be seen, or is just out of sight above or below.
+local function near(card: Card): boolean
+	if not open or not card.button.Visible then
+		return false
+	end
+	local top = card.button.AbsolutePosition.Y - list.AbsolutePosition.Y
+	return top > -DRAW_MARGIN and top < list.AbsoluteWindowSize.Y + DRAW_MARGIN
+end
+
+-- Draws the pictures in view, a few at a time: sixty at once would hitch.
+local function drawNear()
 	for _, card in cards do
+		if card.queued or card.picture:FindFirstChild("Gun") or not near(card) then
+			continue
+		end
+		card.queued = true
 		GunPreview.queue(function()
-			if not card.picture:FindFirstChild("Gun") then
+			card.queued = false
+			if near(card) then
 				GunPreview.still(
 					card.picture,
 					GunModel.display(card.config.id, {}, false),
@@ -151,7 +172,17 @@ function WeaponCards.draw()
 	end
 end
 
+-- Opens the list on the class of the gun being looked at.
+function WeaponCards.draw(viewing: string)
+	local config = Registry.get(viewing)
+	open = true
+	category = if config then config.class else ALL
+	refreshCategory()
+	task.defer(drawNear)
+end
+
 function WeaponCards.clear()
+	open = false
 	for _, card in cards do
 		GunPreview.empty(card.picture)
 	end
@@ -178,7 +209,7 @@ function WeaponCards.build(parent: Frame, onPick: (string) -> ())
 	wrap.SortOrder = Enum.SortOrder.LayoutOrder
 	wrap.Parent = row
 
-	local list = Instance.new("ScrollingFrame")
+	list = Instance.new("ScrollingFrame")
 	list.Name = "Guns"
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
@@ -202,7 +233,10 @@ function WeaponCards.build(parent: Frame, onPick: (string) -> ())
 
 	local function toTop()
 		list.CanvasPosition = Vector2.zero
+		task.defer(drawNear)
 	end
+	list:GetPropertyChangedSignal("CanvasPosition"):Connect(drawNear)
+	list:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(drawNear)
 	local present: { [string]: boolean } = {}
 	for _, config in Registry.all() do
 		present[config.class] = true

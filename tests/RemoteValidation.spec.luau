@@ -30,6 +30,33 @@ end
 
 local junk: { any } = { nil, true, "x", {}, NAN, INF, -INF, 2 ^ 60, part }
 
+T.describe("Melee", function()
+	T.it("accepts a blow with a direction, made one stud long", function()
+		local action, direction = Validate.melee("Swing", V(0, 0, -40))
+		T.equal(action, "Swing")
+		T.equal((direction :: any).Magnitude > 0.999 and (direction :: any).Magnitude < 1.001, true)
+		T.equal((Validate.melee("Throw", up)), "Throw")
+	end)
+
+	T.it("accepts the actions that have no direction, and drops any sent", function()
+		for _, name in { "Draw", "Stow", "Drop" } do
+			local action, direction = Validate.melee(name, up)
+			T.equal(action, name)
+			T.equal(direction, nil)
+		end
+	end)
+
+	T.it("refuses unknown actions and bad directions", function()
+		for _, bad in { "Kill", "", "swing", 5, true, {}, part } :: { any } do
+			T.equal((Validate.melee(bad, up)), nil)
+		end
+		for _, bad in { V(NAN, 0, 0), V(INF, 0, 0), V(0, 0, 0), "up", 3, {} } :: { any } do
+			T.equal((Validate.melee("Swing", bad)), nil)
+		end
+		T.equal((Validate.melee("Swing", nil)), nil)
+	end)
+end)
+
 T.describe("Fire", function()
 	T.it("accepts a normal shot and a shotgun's 8 pellets", function()
 		T.equal(call(Validate.fire, GOOD_FIRE) ~= nil, true)

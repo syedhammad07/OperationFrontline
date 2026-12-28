@@ -18,6 +18,7 @@ local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
 local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
+local Vehicles = require(script.Parent.Vehicles)
 
 local GirniLane = {}
 
@@ -666,7 +667,7 @@ local function forecourt(h: Half, map: Instance)
 	CityProps.rickshaw(map, at(h, -40, 0.06, -20), if h.sx > 0 then 90 else -90, Color3.fromRGB(30, 30, 30))
 	CityProps.rickshaw(map, at(h, -40, 0.06, -12), if h.sx > 0 then 90 else -90, Color3.fromRGB(30, 30, 30))
 	CityProps.rickshaw(map, at(h, -36, 0.06, 24), if h.sx > 0 then -90 else 90, Color3.fromRGB(30, 30, 30))
-	MapKit.car(map, at(h, -30, 0.06, 26), if h.sx > 0 then 0 else 180)
+	Vehicles.car(map, at(h, -30, 0.06, 26), if h.sx > 0 then 0 else 180)
 	CityProps.stall(
 		map,
 		at(h, -44, 0.06, 14),

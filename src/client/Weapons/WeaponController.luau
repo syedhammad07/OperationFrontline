@@ -18,12 +18,14 @@ local AudioController = require(script.Parent.Parent.Audio.AudioController)
 local CameraController = require(script.Parent.Parent.Camera.CameraController)
 local DefaultLoadout = require(ReplicatedStorage.Shared.Weapons.DefaultLoadout)
 local FireControl = require(ReplicatedStorage.Shared.Combat.FireControl)
-local GunDetail = require(script.Parent.GunDetail)
+local PlaceholderModels = require(script.Parent.PlaceholderModels)
 local Effects = require(script.Parent.Effects)
 local CrosshairView = require(script.Parent.Parent.UI.CrosshairView)
 local Hud = require(script.Parent.Parent.UI.Hud)
 local InputController = require(script.Parent.Parent.Input.InputController)
 local Loadout = require(ReplicatedStorage.Shared.Weapons.Loadout)
+local Reach = require(script.Parent.Parent.Effects.Reach)
+local Melee = require(ReplicatedStorage.Shared.Combat.Melee)
 local MovementController = require(script.Parent.Parent.Movement.MovementController)
 local MovementState = require(ReplicatedStorage.Shared.Movement.MovementState)
 local Recoil = require(ReplicatedStorage.Shared.Combat.Recoil)
@@ -96,6 +98,8 @@ local recoil = Recoil.new()
 local adsProgress = 0
 local aimWanted = false
 local alive = false
+local stowed = false -- a knife, stick or bottle is in hand instead (MeleeController)
+local unstowedAt = -math.huge
 local sequence = 0
 local reloadHeard = 0 -- how much of the current reload has been played
 local shotAt = -math.huge
@@ -208,7 +212,7 @@ local function onFired(config: WeaponConfig.Config, now: number)
 	ViewModel.kick(config.recoil.visualKickDegrees)
 	CrosshairView.fired()
 	shotAt, actionHeard = now, false
-	if not GunDetail.action(config.id) then
+	if not PlaceholderModels.action(config.id) then
 		ejectCase()
 	end
 end
@@ -255,7 +259,7 @@ end
 
 -- 0 → 1 → 0 while a hand-worked action is cycled after a shot.
 local function actionCycle(config: WeaponConfig.Config, now: number): number
-	if not GunDetail.action(config.id) then
+	if not PlaceholderModels.action(config.id) then
 		return 0
 	end
 	local progress = (now - shotAt - ACTION_DELAY_SECONDS) / ACTION_SECONDS
@@ -266,7 +270,7 @@ end
 local function playHandling(config: WeaponConfig.Config, state: FireControl.State, now: number)
 	if not actionHeard and now - shotAt >= ACTION_DELAY_SECONDS then
 		actionHeard = true
-		if GunDetail.action(config.id) then
+		if PlaceholderModels.action(config.id) then
 			AudioController.handling("Pump", config.class)
 			ejectCase() -- worked by hand: the case comes out with the action
 		end
@@ -292,7 +296,8 @@ function WeaponController.update(frame: InputController.Frame, dt: number)
 	local config = equippedConfig()
 	local now = os.clock()
 	local state = fireStateFor(config)
-	local sprinting = isSprinting(MovementController.stance())
+	-- Hands full of something else count as running: no shooting, no reloading.
+	local sprinting = isSprinting(MovementController.stance()) or stowed
 
 	if frame.fireModePressed then
 		state = FireControl.cycleMode(state, config)
@@ -318,6 +323,7 @@ function WeaponController.update(frame: InputController.Frame, dt: number)
 
 	local canShoot = not sprinting
 		and Loadout.isReady(loadout, now)
+		and now >= unstowedAt + Melee.STOW_SECONDS
 		and MovementController.canFire(WeaponController.handling())
 	if canShoot then
 		state = shoot(config, state, frame, now)
@@ -333,7 +339,8 @@ function WeaponController.update(frame: InputController.Frame, dt: number)
 end
 
 local function drawProgress(config: WeaponConfig.Config): number
-	return 1 - math.clamp((loadout.readyAt - os.clock()) / config.drawSeconds, 0, 1)
+	local drawn = 1 - math.clamp((loadout.readyAt - os.clock()) / config.drawSeconds, 0, 1)
+	return math.min(drawn, (os.clock() - unstowedAt) / Melee.STOW_SECONDS, Reach.raised())
 end
 
 function WeaponController.reloadProgress(config: WeaponConfig.Config, state: FireControl.State): number
@@ -374,7 +381,7 @@ local function render(dt: number)
 		reloadKind = if state.reload then state.reload.kind else nil,
 		cycle = actionCycle(config, os.clock()),
 		empty = state.magazine == 0,
-		hidden = ThirdPerson.active() or scoped,
+		hidden = ThirdPerson.active() or scoped or stowed,
 	})
 end
 
@@ -427,6 +434,20 @@ function WeaponController.start()
 	end)
 	-- After the camera effects, so the weapon follows the final camera position.
 	RunService:BindToRenderStep("OF_ViewModel", Enum.RenderPriority.Camera.Value + 2, render)
+end
+
+-- The gun is put away for something in the other hand, or taken up again.
+function WeaponController.setStowed(value: boolean)
+	if stowed == value then
+		return
+	end
+	stowed = value
+	if not value then
+		unstowedAt = os.clock()
+		if alive then
+			AudioController.handling("Draw", equippedConfig().class)
+		end
+	end
 end
 
 function WeaponController.handling(): MovementState.WeaponHandling

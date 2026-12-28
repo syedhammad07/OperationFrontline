@@ -48,7 +48,7 @@ local Remotes = {}
 -- OpenCrate: client -> server (no arguments);
 --            server -> client (result: { item, rarity, duplicate, merits }?, message: string?)
 -- EquipCosmetic: client -> server ("Skin", skinId or "", weaponId) or ("Outfit", outfitId)
---            or ("Card" | "Title", id) or ("KillEffect" | "Charm", id or "");
+--            or ("Card" | "Title", id) or ("KillEffect" | "Charm" | "Headgear", id or "");
 --            server -> client (ok: boolean, message: string?). The server mirrors
 --            the equipped card, title and kill effect in the player attributes
 --            Card, Title and KillEffect, for other clients to draw.
@@ -63,6 +63,11 @@ local Remotes = {}
 --            The server keeps the player attribute InMenu (just joined) or
 --            AwaitingDeploy (died, or a new match) until then, and holds an
 --            early request until the attribute RespawnAt (server time).
+-- Melee:     client -> server (action: "Swing" | "Throw" | "Draw" | "Stow" | "Drop",
+--            direction: Vector3? for the first two) with the item carried. What a
+--            soldier carries is in the character's attributes (Combat/Melee.ATTRIBUTES).
+-- MeleeFx:   server -> all clients (kind: "Swing" | "Hit" | "Wall" | "Throw" | "Shatter" |
+--            "Grab", character: Model?, itemId: string, ...) for sights and sounds
 -- ShotRelay (unreliable, cosmetic only): server -> other clients
 --            (shooter: Player | Model (a bot), origin: Vector3, directions: { Vector3 }, weaponId: string,
 --            suppressed: boolean?) -- suppressed shots sound quieter and carry less far
@@ -91,6 +96,8 @@ export type EventName =
 	| "SaveSettings"
 	| "Deploy"
 	| "EquipSoldier"
+	| "Melee"
+	| "MeleeFx"
 export type UnreliableName = "ShotRelay"
 
 local EVENT_NAMES: { EventName } = {
@@ -116,6 +123,8 @@ local EVENT_NAMES: { EventName } = {
 	"SaveSettings",
 	"Deploy",
 	"EquipSoldier",
+	"Melee",
+	"MeleeFx",
 }
 local UNRELIABLE_NAMES: { UnreliableName } = { "ShotRelay" }
 local FOLDER_NAME = "Remotes"

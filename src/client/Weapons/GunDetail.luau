@@ -5,9 +5,11 @@
 -- origin (x right, y up, -z forward), so tests can check every gun without
 -- Studio. `fine` pieces are only drawn in first person.
 
+local GunExtras = require(script.Parent.GunExtras)
 local GunFit = require(script.Parent.GunFit)
 local GunFurniture = require(script.Parent.GunFurniture)
 local GunHands = require(script.Parent.GunHands)
+local GunMagazines = require(script.Parent.GunMagazines)
 local GunParts = require(script.Parent.GunParts)
 local GunReceivers = require(script.Parent.GunReceivers)
 local GunSights = require(script.Parent.GunSights)
@@ -26,8 +28,6 @@ type PartSpec = GunParts.PartSpec
 local at, find, shade, has = GunParts.at, GunParts.find, GunParts.shade, GunParts.has
 local DARK, STEEL, RUBBER, RETICLE = GunParts.DARK, GunParts.STEEL, GunParts.RUBBER, GunParts.RETICLE
 
--- Guns that are pumped, bolted or levered by hand after each shot.
-local ACTIONS: { [string]: string } = { Breaker12 = "Pump", Halberd338 = "Bolt", Drover44 = "Lever" }
 local GRIPS: { [string]: Vector3 } = {
 	VerticalGrip = Vector3.new(0.1, 0.26, 0.1),
 	StubbyGrip = Vector3.new(0.1, 0.16, 0.12),
@@ -176,10 +176,11 @@ end
 
 local function pistolFrame(b: Builder, item: PartSpec, look: Look, cylinder: PartSpec?)
 	local s, o = item.size, item.offset
-	local color = if cylinder then look.body else look.furniture
+	local steel = cylinder ~= nil or look.wood == true -- old pistols have no plastic in them
+	local color = if steel then look.body else look.furniture
 	b.add("Frame", s, CFrame.new(o), color, {
 		role = "body",
-		material = if cylinder then "Metal" else "Plastic",
+		material = if steel then "Metal" else "Plastic",
 		shape = "Soft",
 	})
 	if cylinder then -- the strap over a revolver's cylinder
@@ -450,7 +451,7 @@ local function drawPart(b: Builder, spec: ModelSpec, item: PartSpec, fitted: Fit
 	elseif name == "Pump" then
 		GunFurniture.handguard(b, item, look, "Pump")
 	elseif string.find(name, "Magazine") then
-		GunFurniture.magazine(b, item, look, fitted)
+		GunMagazines.draw(b, item, look, fitted)
 	elseif name == "Grip" then
 		GunFurniture.grip(b, item, look, find(spec, "Receiver", "Body") ~= nil)
 	elseif name == "Stock" then
@@ -482,11 +483,6 @@ function GunDetail.isScoped(spec: ModelSpec, fitted: Fitted): boolean
 	return GunSights.optic(spec.look, fitted) == "Scope"
 end
 
--- "Pump", "Bolt" or "Lever" for guns worked by hand after each shot.
-function GunDetail.action(id: string): string?
-	return ACTIONS[id]
-end
-
 -- Every piece of the gun, with or without the first-person arms.
 -- The gun's plan with its attachments' changes: where its muzzle, hands and
 -- magazine are now. `build` applies this itself; give it the plain plan.
@@ -497,7 +493,7 @@ end
 -- Spare shells on the stock of a gun loaded one at a time.
 local function spareShells(b: Builder, spec: ModelSpec, fitted: Fitted)
 	local count = if fitted.FastMag then 6 elseif fitted.QuickPull then 3 else 0
-	local holder = find(spec, "Stock", "Receiver")
+	local holder = find(spec, "Stock", "Receiver", "Body")
 	if count == 0 or not holder then
 		return
 	end
@@ -524,6 +520,15 @@ local function spareShells(b: Builder, spec: ModelSpec, fitted: Fitted)
 	end
 end
 
+local function hasUnderbarrel(fitted: Fitted): boolean
+	for id in fitted do
+		if GRIPS[id] or id == "Laser" or id == "Bipod" then
+			return true
+		end
+	end
+	return false
+end
+
 function GunDetail.build(_id: string, plain: ModelSpec, fitted: Fitted): { Piece }
 	local spec = GunFit.apply(plain, fitted)
 	local b = GunParts.builder()
@@ -536,17 +541,14 @@ function GunDetail.build(_id: string, plain: ModelSpec, fitted: Fitted): { Piece
 		carryHandle(b, main)
 	end
 	sights(b, spec, main, fitted)
-	if
-		not find(
-			spec,
-			"Magazine",
-			"CurvedMagazine",
-			"BoxMagazine",
-			"TopMagazine",
-			"BeltBoxMagazine",
-			"LongMagazine"
-		)
-	then
+	GunExtras.draw(b, spec, {
+		main = main,
+		line = sightLine(spec),
+		ownSights = select(2, GunSights.optic(spec.look, fitted)) == nil,
+		bareMuzzle = bare,
+		underbarrel = hasUnderbarrel(fitted),
+	})
+	if not GunParts.magazine(spec) then
 		spareShells(b, spec, fitted)
 	end
 	local under = find(spec, "Handguard", "Pump", "Forend")

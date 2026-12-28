@@ -65,8 +65,12 @@ T.describe("Time of day", function()
 	T.it("keeps dusk and night readable on every map, whoever tuned the light", function()
 		for _, path in MAP_PATHS do
 			local map = loadMap(path)
-			for time, floor in TimeOfDay.FLOORS do
+			for time, ownFloor in TimeOfDay.FLOORS do
 				local lit = TimeOfDay.lighting(map.lighting, time)
+				-- An indoor map keeps its own hour, whatever the clock says.
+				local floor = if map.lighting.indoors
+					then TimeOfDay.FLOORS[TimeOfDay.nativeOf(map.lighting)]
+					else ownFloor
 				for _, value in channels(lit.ambient) do
 					T.equal(value >= floor.ambient - 0.5, true)
 				end

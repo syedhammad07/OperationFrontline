@@ -41,7 +41,7 @@ local XP_PARTS = {
 	{ key = "time", text = "Time played", always = true },
 }
 local MAX_GUNS, MAX_ITEMS = 4, 3
-local KIND_NAMES: { [string]: string } = { KillEffect = "kill effect" }
+local KIND_NAMES: { [string]: string } = { KillEffect = "kill effect", Headgear = "(headgear)" }
 
 local function numberOr(value: unknown): number
 	return if typeof(value) == "number" then value else 0

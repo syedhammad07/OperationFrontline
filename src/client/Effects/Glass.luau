@@ -34,6 +34,8 @@ local PIECES: { [string]: Chunks.Pieces } = {
 	Produce = { count = 10, size = 0.35, speed = 10 },
 }
 
+local SOLID_PIECES: Chunks.Pieces = { count = 18, size = 0.85, speed = 12 }
+
 local fragile = Fragile.filter()
 
 -- A window goes to a cloud of glittering splinters.
@@ -100,6 +102,25 @@ local function shatter(hit: BasePart)
 	end
 end
 
+-- A crate or a wardrobe the server has broken. Its trim goes with it; the
+-- boards fly from the body alone, or one crate would use up every piece.
+local function splinter(solid: BasePart)
+	local camera = Workspace.CurrentCamera
+	if not camera or (camera.CFrame.Position - solid.Position).Magnitude > MAX_DISTANCE then
+		return
+	end
+	Chunks.throw(solid, SOLID_PIECES)
+	AudioController.breaking("Wood", solid.Position)
+end
+
+local function watchSolid(solid: Instance)
+	if solid:IsA("BasePart") and solid:GetAttribute(GlassCast.KIND) ~= "Door" then
+		solid:GetAttributeChangedSignal(GlassCast.BROKEN):Connect(function()
+			splinter(solid)
+		end)
+	end
+end
+
 -- The player has just fired.
 function Glass.shot(origin: Vector3, directions: { Vector3 }, range: number)
 	local params = fragile()
@@ -125,6 +146,10 @@ local function watch(pane: Instance)
 end
 
 function Glass.start()
+	CollectionService:GetInstanceAddedSignal(GlassCast.SOLID_TAG):Connect(watchSolid)
+	for _, solid in CollectionService:GetTagged(GlassCast.SOLID_TAG) do
+		watchSolid(solid)
+	end
 	for _, tag in { GlassCast.TAG, GlassCast.LOOSE_TAG } do
 		CollectionService:GetInstanceAddedSignal(tag):Connect(watch)
 		for _, part in CollectionService:GetTagged(tag) do

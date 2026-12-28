@@ -49,6 +49,8 @@ export type RowSpec = {
 	turned: boolean?, -- open houses face the other way (a half turned round, not mirrored)
 }
 
+local SLIVER, SLIVER_FLOORS = 6, 3 -- what is left between two houses, in studs
+
 -- [a, b] with the cut ranges taken out.
 function CityRows.without(a: number, b: number, cuts: { Range }): { Range }
 	local pieces: { Range } = { { a, b } }
@@ -110,6 +112,9 @@ function CityRows.row(parent: Instance, spec: RowSpec)
 		end
 		local wall = CityKit.pick(rand, spec.walls)
 		local floors = rand(spec.floors[1], spec.floors[2])
+		if width < SLIVER then
+			floors = math.min(floors, SLIVER_FLOORS) -- not a tower three studs wide
+		end
 		local min = if alongZ then Vector2.new(spec.x0, at) else Vector2.new(at, spec.z0)
 		local max = if alongZ then Vector2.new(spec.x1, at + width) else Vector2.new(at + width, spec.z1)
 		CityKit.block(parent, {

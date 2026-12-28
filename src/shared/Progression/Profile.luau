@@ -18,8 +18,10 @@ local Profile = {}
 Profile.SCHEMA_VERSION = 4
 local HISTORY_LIMIT = 20 -- GDD: match history keeps the last 20 matches
 Profile.RECEIPT_LIMIT = 50 -- purchase ids kept to refuse a repeated grant
-local MAX_WEAPONS = 64
-local MAX_OWNED = 512
+-- Room for every gun and every camo on every gun (60 guns, 9 camos each), twice
+-- over. A player over a limit could not be loaded, so never lower these.
+local MAX_WEAPONS = 256
+local MAX_OWNED = 2048
 local MAX_ID_LENGTH = 32
 local MAX_KEY_LENGTH = 72
 local MAX_RECEIPT_LENGTH = 64
@@ -56,6 +58,7 @@ export type Equipped = {
 	read title: string,
 	read killEffect: string, -- "" for none
 	read charm: string, -- "" for none
+	read headgear: string, -- M9; "" for none
 	read soldier: Soldier.Look, -- M7; missing or unknown fields read as defaults
 }
 
@@ -178,6 +181,7 @@ function Profile.default(): Profile
 			title = DEFAULT_TITLE,
 			killEffect = "",
 			charm = "",
+			headgear = "",
 			soldier = Soldier.DEFAULT,
 		},
 		loadout = nil,
@@ -327,6 +331,7 @@ local function readEquipped(raw: unknown): (Equipped?, string?)
 			title = DEFAULT_TITLE,
 			killEffect = "",
 			charm = "",
+			headgear = "",
 			soldier = Soldier.DEFAULT,
 		},
 			nil
@@ -361,8 +366,9 @@ local function readEquipped(raw: unknown): (Equipped?, string?)
 	local title = readSlot(data.title, DEFAULT_TITLE, false)
 	local killEffect = readSlot(data.killEffect, "", true)
 	local charm = readSlot(data.charm, "", true)
-	if not card or not title or not killEffect or not charm then
-		return nil, "equipped card, title, kill effect or charm is invalid"
+	local headgear = readSlot(data.headgear, "", true)
+	if not card or not title or not killEffect or not charm or not headgear then
+		return nil, "equipped card, title, kill effect, charm or headgear is invalid"
 	end
 	return {
 		outfit = outfit :: string,
@@ -371,6 +377,7 @@ local function readEquipped(raw: unknown): (Equipped?, string?)
 		title = title,
 		killEffect = killEffect,
 		charm = charm,
+		headgear = headgear,
 		soldier = Soldier.sanitize(data.soldier),
 	},
 		nil

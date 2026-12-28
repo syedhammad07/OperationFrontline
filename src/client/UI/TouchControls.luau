@@ -7,6 +7,8 @@
 -- shooting. Shown only while touch is the input the player is using.
 
 local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
@@ -16,6 +18,7 @@ local CameraController = require(Client.Camera.CameraController)
 local HomeScreen = require(script.Parent.HomeScreen)
 local Hud = require(script.Parent.Hud)
 local InputController = require(Client.Input.InputController)
+local Melee = require(ReplicatedStorage.Shared.Combat.Melee)
 local Scoreboard = require(script.Parent.Scoreboard)
 local ReplayLog = require(script.Parent.Parent.Replay.ReplayLog)
 local Lobby = require(script.Parent.Lobby)
@@ -28,6 +31,8 @@ local DEGREES_PER_PIXEL = Vector2.new(0.55, 0.4)
 local SMALL_SCREEN = 500 -- Roblox uses the same limit for its jump button's size
 local LARGE_SCALE = 1.5
 local LARGE_SHIFT = Vector2.new(-20, -90) -- clear of the bigger jump button
+local RUN_UP = 226 -- RUN above the thumbstick, from the bottom of the screen
+local RUN_TOP = 138 -- but never up over the MENU button
 local IDLE_TRANSPARENCY = 0.45
 local HELD_TRANSPARENCY = 0.1
 
@@ -36,6 +41,8 @@ local right: Frame
 local rightScale: UIScale
 local aimButton: TextButton
 local runButton: TextButton
+local itemButton: TextButton
+local dropButton: TextButton
 
 local function circle(parent: Instance, name: string, text: string, size: number, centre: UDim2): TextButton
 	local button = Instance.new("TextButton")
@@ -108,6 +115,18 @@ local function look(delta: Vector2)
 	CameraController.look(-delta.Y * DEGREES_PER_PIXEL.Y, delta.X * DEGREES_PER_PIXEL.X)
 end
 
+-- Only on screen while the player carries a knife, a stick or a bottle.
+local function buildItem(at: (number, number) -> UDim2)
+	itemButton = circle(right, "Item", "ITEM", 52, at(-206, -168))
+	hold(itemButton, function()
+		InputController.touch("Item", true)
+	end)
+	dropButton = circle(right, "Drop", "DROP", 44, at(-262, -164))
+	hold(dropButton, function()
+		InputController.touch("Drop", true)
+	end)
+end
+
 local function buildRight()
 	right = Instance.new("Frame")
 	right.Name = "Right"
@@ -138,10 +157,11 @@ local function buildRight()
 	hold(circle(right, "Switch", "SWAP", 52, at(-236, -104)), function()
 		InputController.touch("Switch", true)
 	end)
+	buildItem(at)
 end
 
 local function buildLeft()
-	runButton = circle(gui, "Run", "RUN", 60, UDim2.new(0, 72, 1, -226))
+	runButton = circle(gui, "Run", "RUN", 60, UDim2.new(0, 72, 1, -RUN_UP))
 	hold(runButton, function()
 		InputController.touch("Run", true)
 	end)
@@ -176,6 +196,7 @@ local function place()
 	rightScale.Scale = if small then 1 else LARGE_SCALE
 	local shift = if small then Vector2.zero else LARGE_SHIFT
 	right.Position = UDim2.new(1, shift.X, 1, shift.Y)
+	runButton.Position = UDim2.fromOffset(72, math.max(view.Y - RUN_UP, RUN_TOP))
 end
 
 -- True while the player is using a touch screen.
@@ -210,6 +231,9 @@ function TouchControls.update()
 	-- Nothing to fire while the death replay plays; a tap anywhere skips it.
 	local fighting = not ReplayLog.isPlaying()
 	right.Visible, runButton.Visible = fighting, fighting
+	local character = Players.LocalPlayer.Character
+	local carrying = character ~= nil and character:GetAttribute(Melee.ATTRIBUTES.ITEM) ~= nil
+	itemButton.Visible, dropButton.Visible = carrying, carrying
 	aimButton.TextColor3 = if InputController.touchAiming() then UiKit.ACCENT else UiKit.TEXT
 	runButton.TextColor3 = if InputController.touchRunning() then UiKit.ACCENT else UiKit.TEXT
 end

@@ -88,7 +88,7 @@ export type Look = {
 	optic: Optic?, -- fitted from the factory; an attachment replaces it
 	muzzle: Muzzle?,
 	wood: boolean?, -- the furniture is wooden
-	extras: { [string]: boolean }?, -- GasTube, FrontTower, HeatShield, Shells, CarryHandle...
+	extras: { [string]: boolean }?, -- GasTube, FrontTower, HeatShield, Shells...: see GunExtras too
 }
 export type ModelSpec = {
 	hold: CFrame, -- position relative to the camera when at rest
@@ -192,6 +192,27 @@ function GunParts.find(spec: ModelSpec, ...: string): PartSpec?
 			if item.name == name then
 				return item
 			end
+		end
+	end
+	return nil
+end
+
+-- "Pump", "Bolt" or "Lever" for guns worked by hand after each shot.
+function GunParts.action(spec: ModelSpec): string?
+	local worked = GunParts.find(spec, "Pump", "Bolt", "Lever")
+	return if worked then worked.name else nil
+end
+
+-- Revolvers and break actions keep their empty cases until they are opened.
+function GunParts.keepsCases(spec: ModelSpec): boolean
+	return spec.look.receiver == "Break" or GunParts.find(spec, "Cylinder") ~= nil
+end
+
+-- The gun's magazine, whatever kind it is.
+function GunParts.magazine(spec: ModelSpec): PartSpec?
+	for _, item in spec.parts do
+		if string.find(item.name, "Magazine") then
+			return item
 		end
 	end
 	return nil

@@ -60,6 +60,14 @@ local function countPieces(pieces: { any }, firstPerson: boolean): number
 	return count
 end
 
+-- How far a turned piece reaches from its centre: sideways, or up and down.
+local function reach(piece: any): (number, number)
+	local _, _, _, r00, r01, r02, r10, r11, r12 = piece.cframe:GetComponents()
+	local s = piece.size
+	return (math.abs(r00) * s.X + math.abs(r01) * s.Y + math.abs(r02) * s.Z) / 2,
+		(math.abs(r10) * s.X + math.abs(r11) * s.Y + math.abs(r12) * s.Z) / 2
+end
+
 T.describe("Gun models", function()
 	T.it("builds every gun in detail, within the part budget", function()
 		for _, config in Registry.all() do
@@ -93,9 +101,10 @@ T.describe("Gun models", function()
 					end
 					continue
 				end
-				local crosses = math.abs(centre.X) < piece.size.X / 2 + 0.01
-					and centre.Y + piece.size.Y / 2 > line + 0.02
-					and centre.Y - piece.size.Y / 2 < line + 0.05
+				local wide, tall = reach(piece)
+				local crosses = math.abs(centre.X) < wide + 0.01
+					and centre.Y + tall > line + 0.02
+					and centre.Y - tall < line + 0.05
 				if crosses and not ignored then
 					error(`{config.id}: {piece.name} blocks the sights`)
 				end
@@ -187,6 +196,38 @@ T.describe("Gun models", function()
 		end
 	end)
 
+	-- Traits in the plan can go undrawn, so this compares what is really built.
+	T.it("draws no two guns from the same pieces", function()
+		local seen: { [string]: string } = {}
+		for _, config in Registry.all() do
+			local names = {}
+			for _, piece in GunDetail.build(config.id, PlaceholderModels.get(config.id), {}) do
+				if not piece.arm then
+					table.insert(names, `{piece.name}/{piece.shape}`)
+				end
+			end
+			table.sort(names)
+			local signature = table.concat(names, " ")
+			if seen[signature] then
+				error(`{config.id} and {seen[signature]} are drawn from the same pieces`)
+			end
+			seen[signature] = config.id
+		end
+	end)
+
+	T.it("gives every hand-worked gun a part to work, and no other gun one", function()
+		for _, config in Registry.all() do
+			local action = PlaceholderModels.action(config.id)
+			local manual = config.fireModes[1] == "Bolt" or config.fireModes[1] == "Pump"
+			if manual ~= (action ~= nil) then
+				error(`{config.id} fires {config.fireModes[1]} but its action is {tostring(action)}`)
+			end
+			if config.fireModes[1] == "Pump" then
+				T.equal(action, "Pump")
+			end
+		end
+	end)
+
 	T.it("puts the flash at the end of the barrel", function()
 		for _, config in Registry.all() do
 			local spec = PlaceholderModels.get(config.id)
@@ -250,8 +291,24 @@ T.describe("Roster consistency", function()
 		end
 	end)
 
-	T.it("offers seventeen primaries and three sidearms (launch roster plus M5)", function()
+	T.it("offers 52 primaries and 8 sidearms, at least five more of each class than before M9", function()
 		local primaries, secondaries = 0, 0
+		local before: { [string]: number } = {
+			AssaultRifle = 5,
+			BurstRifle = 1,
+			SMG = 3,
+			Sniper = 2,
+			Marksman = 2,
+			Shotgun = 3,
+			LMG = 1,
+			Pistol = 3,
+		}
+		for _, config in Registry.all() do
+			before[config.class] -= 1
+		end
+		for _, left in before do
+			T.equal(left, -5)
+		end
 		for _, config in Registry.all() do
 			if config.slot == "Primary" then
 				primaries += 1
@@ -259,8 +316,8 @@ T.describe("Roster consistency", function()
 				secondaries += 1
 			end
 		end
-		T.equal(primaries, 17)
-		T.equal(secondaries, 3)
+		T.equal(primaries, 52)
+		T.equal(secondaries, 8)
 	end)
 end)
 

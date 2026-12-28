@@ -16,6 +16,7 @@ local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
 local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
+local Vehicles = require(script.Parent.Vehicles)
 
 local PaseoAzul = {}
 
@@ -680,10 +681,10 @@ local function streets(map: Instance)
 	}
 	for i, sx in { -1, 1 } do
 		-- Old saloons in bright paint along the Malecón and the arcade street.
-		MapKit.car(map, Vector3.new(sx * 96, 0.05, 81), 90, colors[i])
-		MapKit.car(map, Vector3.new(sx * 48, 0.05, 87), -90, colors[i + 2])
-		MapKit.car(map, Vector3.new(sx * 70, 0.05, (ARCADE[1] + ARCADE[2]) / 2), 90 * sx, colors[i + 4])
-		MapKit.car(map, Vector3.new(sx * 36, 0.05, BACK_STREET[1] + 3.6), 90, colors[i + 1])
+		Vehicles.car(map, Vector3.new(sx * 96, 0.05, 81), 90, colors[i])
+		Vehicles.car(map, Vector3.new(sx * 48, 0.05, 87), -90, colors[i + 2])
+		Vehicles.car(map, Vector3.new(sx * 70, 0.05, (ARCADE[1] + ARCADE[2]) / 2), 90 * sx, colors[i + 4])
+		Vehicles.car(map, Vector3.new(sx * 36, 0.05, BACK_STREET[1] + 3.6), 90, colors[i + 1])
 		-- Street life on the back street.
 		MapKit.prop(map, "OilBarrel", Vector3.new(sx * 104, 0.05, BACK_STREET[2] - 1.6))
 		MapKit.cover(

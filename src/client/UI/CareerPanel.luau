@@ -22,6 +22,15 @@ local UiKit = require(script.Parent.UiKit)
 local CareerPanel = {}
 
 local WIDTH = 240
+local KIND_NAMES: { [string]: string } = {
+	Skin = "gun skin",
+	Outfit = "outfit",
+	Headgear = "(headgear)",
+	Card = "calling card",
+	Title = "title",
+	KillEffect = "kill effect",
+	Charm = "gun charm",
+}
 local RARITY_COLOURS: { [string]: string } = {
 	Common = "#c8c8c3",
 	Rare = "#5aa0ff",
@@ -144,7 +153,7 @@ local function showCrate(result: unknown, message: unknown)
 	local data = result :: { [string]: any }
 	local kind, id = Catalog.parseKey(tostring(data.item))
 	local item = if kind and id then Catalog.get(kind, id) else nil
-	local name = `{rarityText(item)} {if kind == "Outfit" then "outfit" else "skin"}`
+	local name = `{rarityText(item)} {KIND_NAMES[kind or ""] or "item"}`
 	resultLine.Text = if data.duplicate
 		then `Already owned: {name}, +{tonumber(data.merits) or 0} Merits`
 		else `New: {name}`

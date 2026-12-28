@@ -17,6 +17,7 @@ local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
 local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
+local Vehicles = require(script.Parent.Vehicles)
 
 local JadeHarbour = {}
 
@@ -801,7 +802,7 @@ end
 
 -- A red city taxi, its roof light lit.
 local function taxi(map: Instance, base: Vector3, yaw: number)
-	MapKit.car(map, base, yaw, Color3.fromRGB(168, 30, 30))
+	Vehicles.car(map, base, yaw, Color3.fromRGB(168, 30, 30))
 	glowing(
 		CityKit.detail(
 			map,
@@ -825,9 +826,9 @@ local function tramRoad(map: Instance)
 		taxi(map, Vector3.new(sx * 94, 0.05, -132 - near), -90 * sx)
 		local kerbside = Vector3.new(sx * 78, 0.05, near + sx * 0.5)
 		if i == 1 then
-			MapKit.van(map, kerbside, 90)
+			Vehicles.van(map, kerbside, 90)
 		else
-			MapKit.car(map, kerbside, 90)
+			Vehicles.car(map, kerbside, 90)
 		end
 		for _, x in { 108, 84, 48 } do
 			local head = MapKit.lamp(
@@ -1208,7 +1209,7 @@ local function promenade(map: Instance)
 			MapKit.lamp(map, Vector3.new(sx * x, 0, 77), Color3.fromRGB(200, 236, 240), 11, 30)
 		end
 		taxi(map, Vector3.new(sx * 90, 0, 60), 90 * sx)
-		MapKit.car(map, Vector3.new(sx * 46, 0, 60), 90)
+		Vehicles.car(map, Vector3.new(sx * 46, 0, 60), 90)
 		kitchen(map, Vector3.new(sx * 19, 0, 47.4), sx, 790 + i)
 		MapKit.cover(map, "Crates", Vector3.new(sx * 66, 0, 75), Vector3.new(4, 3.4, 4), MapKit.WOOD, 10)
 	end

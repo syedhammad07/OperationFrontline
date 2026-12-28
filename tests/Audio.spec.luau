@@ -4,6 +4,8 @@
 -- every surface in the maps has a sound, enemies' footsteps are louder than
 -- team-mates', and every recording has a bundled fallback.
 
+local Acoustics = require("../src/shared/Audio/Acoustics")
+local PropSounds = require("../src/shared/Audio/PropSounds")
 local Registry = require("../src/shared/Weapons/Registry")
 local SoundBank = require("../src/shared/Audio/SoundBank")
 local T = require("./lib/TestKit")
@@ -142,6 +144,19 @@ T.describe("Weapon voices", function()
 	end)
 end)
 
+local FLOORS = {
+	"Concrete",
+	"Marble",
+	"Glass",
+	"Metal",
+	"Wood",
+	"Sand",
+	"Pebble",
+	"Grass",
+	"Snow",
+	"Water",
+}
+
 T.describe("Surfaces and movement", function()
 	T.it("knows every material the maps and effects use", function()
 		for _, name in { "Concrete", "Glass", "Neon", "Sand", "Slate", "SmoothPlastic" } do
@@ -151,14 +166,56 @@ T.describe("Surfaces and movement", function()
 		T.equal(SoundBank.surface("Glass"), "Glass")
 	end)
 
-	T.it("gives each of the seven surfaces its own footstep", function()
-		local seen: { [number]: string } = {}
-		for _, name in { "Concrete", "Metal", "Wood", "Glass", "Sand", "Grass", "Water" } do
+	T.it("knows the floors that used to pass for concrete", function()
+		T.equal(SoundBank.surface("Pebble"), "Gravel")
+		T.equal(SoundBank.surface("Snow"), "Snow")
+		T.equal(SoundBank.surface("CeramicTiles"), "Tile")
+		T.equal(SoundBank.surface("Plaster"), "Concrete")
+	end)
+
+	T.it("gives every surface its own footstep, with a stand-in for each", function()
+		local seen: { [string]: string } = {}
+		for _, name in FLOORS do
 			local step = SoundBank.footstep(name, "Walk", false)
-			local key = step.speed * 1000 + (if step.source == SoundBank.SOURCES.water then 1 else 0)
+			local key = `{step.source}:{step.start}:{step.speed}`
 			T.equal(seen[key], nil)
 			seen[key] = name
+			T.equal(SoundBank.backup(step).source ~= SoundBank.SOURCES.click, true)
 		end
+	end)
+
+	T.it("never plays the same footstep twice running, and each is one step long", function()
+		for _, name in FLOORS do
+			for take = 1, 8 do
+				local a = SoundBank.footstep(name, "Walk", false, take)
+				local b = SoundBank.footstep(name, "Walk", false, take + 1)
+				T.equal(a.source == b.source and a.start == b.start, false)
+				T.equal((a.length or 9) <= 0.5, true)
+			end
+		end
+	end)
+
+	T.it("keeps even the quietest recording inside Roblox's volume limit", function()
+		for _, name in FLOORS do
+			for take = 1, 8 do
+				local step = SoundBank.footstep(name, "Sprint", true, take)
+				T.equal(step.volume < 10, true) -- 10 would mean it was cut off there
+			end
+		end
+	end)
+
+	T.it("strikes and glances differently by what a bullet hits", function()
+		T.equal(
+			SoundBank.impact("Metal", false, 1).source ~= SoundBank.impact("Metal", false, 2).source,
+			true
+		)
+		T.equal(SoundBank.ricochet("Metal") ~= nil, true)
+		T.equal(SoundBank.ricochet("Wood"), nil)
+		T.equal(SoundBank.ricochet("Grass"), nil)
+	end)
+
+	T.it("throws up stones when sliding on loose ground only", function()
+		T.equal(#SoundBank.slide("Pebble", false) > #SoundBank.slide("Concrete", false), true)
 	end)
 
 	T.it("makes enemy footsteps louder than a team-mate's, and crouching quietest", function()
@@ -183,7 +240,7 @@ T.describe("Surfaces and movement", function()
 		for _, name in { "Plaster", "Metal", "Wood", "Glass", "Sand", "Grass", "Water" } do
 			local jump = SoundBank.jump(name, false)[1]
 			local floor = SoundBank.land(40, name, false)[2]
-			local jumpKey, landKey = `{jump.source}:{jump.speed}`, `{floor.source}:{floor.speed}`
+			local jumpKey, landKey = `{jump.source}:{jump.start}:{jump.speed}`, `{floor.source}:{floor.speed}`
 			T.equal(jumps[jumpKey], nil)
 			T.equal(lands[landKey], nil)
 			jumps[jumpKey], lands[landKey] = name, name
@@ -236,6 +293,54 @@ T.describe("Things breaking", function()
 				end
 			end
 		end
+	end)
+end)
+
+T.describe("Things in hand, and doors", function()
+	local HELD = { "Knife", "Stick", "Bottle" }
+
+	T.it("has a swing, a hit and a miss into a wall for everything that swings", function()
+		for _, name in HELD do
+			for _, kind in { "Swing", "Hit", "Wall" } do
+				T.equal(PropSounds.has(kind .. name), true)
+			end
+		end
+	end)
+
+	T.it("has a sound with a stand-in for doors, hands and drops", function()
+		for _, kind in
+			{ "DoorOpen", "DoorClose", "DoorHit", "GrabWood", "GrabGlass", "GrabMetal", "DropWood" }
+		do
+			local layers = PropSounds.get(kind)
+			T.equal(#layers > 0, true)
+			for _, layer in layers do
+				T.equal(SoundBank.backup(layer).source ~= SoundBank.SOURCES.click, true)
+			end
+		end
+		T.equal(#PropSounds.get("Trombone"), 0)
+	end)
+end)
+
+T.describe("How a place answers back", function()
+	local FAR = Acoustics.REACH
+	local OPEN = { FAR, FAR, FAR, FAR, FAR, FAR }
+
+	T.it("tells a room from a street, and a street from a field", function()
+		T.equal(Acoustics.isInside(9, { 8, 8, 8, 8, 8, 8 }), true)
+		T.equal(Acoustics.isInside(FAR, { 8, 8, 8, 8, 8, 8 }), false)
+		T.equal(Acoustics.isInside(9, OPEN), false) -- under a tree or an awning
+		local room, street, field =
+			Acoustics.echo(9, { 8, 8, 8, 8, 8, 8 }),
+			Acoustics.echo(FAR, { 9, 9, FAR, 9, 9, FAR }),
+			Acoustics.echo(FAR, OPEN)
+		T.equal(room.wet > street.wet and street.wet > field.wet, true)
+	end)
+
+	T.it("rings longer in a hall than in a small room, and never drowns the shot", function()
+		local small = Acoustics.echo(9, { 6, 6, 6, 6, 6, 6 })
+		local hall = Acoustics.echo(24, { 40, 40, 30, 30, 40, 40 })
+		T.equal(hall.decay > small.decay, true)
+		T.equal(hall.wet <= -6 and small.wet <= -6, true)
 	end)
 end)
 

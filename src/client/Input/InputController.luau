@@ -24,6 +24,8 @@ export type Frame = {
 	aimHeld: boolean,
 	reloadPressed: boolean,
 	fireModePressed: boolean,
+	meleePressed: boolean, -- swap between the gun and what was picked up
+	dropPressed: boolean,
 }
 
 -- Above Roblox's default bindings, so our handlers see input first.
@@ -42,6 +44,8 @@ local crouchPressed = false
 local jumpPressed = false
 local reloadPressed = false
 local fireModePressed = false
+local meleePressed = false
+local dropPressed = false
 local slotRequest: SlotRequest? = nil
 local lastWheelAt = -math.huge
 
@@ -105,6 +109,10 @@ local function onPress(
 			reloadPressed = true
 		elseif actionName == "OF_FireMode" then
 			fireModePressed = true
+		elseif actionName == "OF_Melee" then
+			meleePressed = true
+		elseif actionName == "OF_Drop" then
+			dropPressed = true
 		end
 	end
 	return Enum.ContextActionResult.Sink
@@ -151,6 +159,8 @@ local BINDINGS: { { name: string, handler: Handler, inputs: { Enum.KeyCode | Enu
 	{ name = "OF_Aim", handler = onAim, inputs = { Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2 } },
 	{ name = "OF_Reload", handler = onPress, inputs = { Enum.KeyCode.R, Enum.KeyCode.ButtonX } },
 	{ name = "OF_FireMode", handler = onPress, inputs = { Enum.KeyCode.V, Enum.KeyCode.DPadUp } },
+	{ name = "OF_Melee", handler = onPress, inputs = { Enum.KeyCode.F, Enum.KeyCode.DPadLeft } },
+	{ name = "OF_Drop", handler = onPress, inputs = { Enum.KeyCode.G, Enum.KeyCode.DPadRight } },
 	{ name = "OF_SlotPrimary", handler = onSlot, inputs = { Enum.KeyCode.One } },
 	{ name = "OF_SlotSecondary", handler = onSlot, inputs = { Enum.KeyCode.Two } },
 	{
@@ -165,7 +175,7 @@ local BINDINGS: { { name: string, handler: Handler, inputs: { Enum.KeyCode | Enu
 local touchAim = false
 local touchRun = false
 
-export type TouchAction = "Fire" | "Aim" | "Reload" | "Crouch" | "Switch" | "Run"
+export type TouchAction = "Fire" | "Aim" | "Reload" | "Crouch" | "Switch" | "Run" | "Item" | "Drop"
 
 function InputController.touch(action: TouchAction, down: boolean)
 	local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
@@ -185,6 +195,10 @@ function InputController.touch(action: TouchAction, down: boolean)
 		crouchPressed = true
 	elseif action == "Switch" then
 		slotRequest = "Toggle"
+	elseif action == "Item" then
+		meleePressed = true
+	elseif action == "Drop" then
+		dropPressed = true
 	elseif action == "Run" then
 		touchRun = not touchRun
 		touchAim = false
@@ -193,6 +207,11 @@ function InputController.touch(action: TouchAction, down: boolean)
 			crouchToggled = false
 		end
 	end
+end
+
+-- One tap of AIM throws a bottle; it does not leave the gun aimed after.
+function InputController.releaseAim()
+	touchAim = false
 end
 
 function InputController.touchAiming(): boolean
@@ -237,6 +256,8 @@ function InputController.poll(): Frame
 		aimHeld = aim.held or touchAim,
 		reloadPressed = reloadPressed,
 		fireModePressed = fireModePressed,
+		meleePressed = meleePressed,
+		dropPressed = dropPressed,
 	}
 	sprint.pressed = false
 	fire.pressed = false
@@ -245,6 +266,8 @@ function InputController.poll(): Frame
 	jumpPressed = false
 	reloadPressed = false
 	fireModePressed = false
+	meleePressed = false
+	dropPressed = false
 	slotRequest = nil
 	return frame
 end

@@ -15,6 +15,7 @@ local CityProps = require(script.Parent.CityProps)
 local CityRows = require(script.Parent.CityRows)
 local Houses = require(script.Parent.Houses)
 local MapKit = require(script.Parent.MapKit)
+local Vehicles = require(script.Parent.Vehicles)
 
 local BabAlNahas = {}
 
@@ -681,7 +682,7 @@ local function streets(map: Instance)
 			goods,
 			rand
 		)
-		MapKit.car(map, Vector3.new(sx * 80, 0.15, MAIN[1] + 8), 90)
+		Vehicles.car(map, Vector3.new(sx * 80, 0.15, MAIN[1] + 8), 90)
 		MapKit.cover(
 			map,
 			"Bales",

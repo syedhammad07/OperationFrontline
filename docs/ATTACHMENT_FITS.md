@@ -13,9 +13,9 @@ Unlock is the weapon level that unlocks it on each gun.
 | Optic | Mini reflex | 1 | Pistol, SMG |  | zoom 0.84 |
 | Optic | 8x sniper scope | 1 | Sniper, Marksman |  | +25% ADS time; zoom 0.16; scopeGlint |
 | Optic | Red dot | 2 | every class |  | zoom 0.80 |
-| Optic | 1.5x carry optic | 3 | only Kite B9 |  | +3% ADS time; zoom 0.65 |
+| Optic | 1.5x carry optic | 3 | only Kite B9, Falchion F7, Sabre 3, Asp 5.7, Tandem 12 |  | +3% ADS time; zoom 0.65 |
 | Optic | Holographic | 6 | AssaultRifle, BurstRifle, SMG, Marksman, LMG, Sniper, Shotgun |  | +2% ADS time; zoom 0.78 |
-| Optic | Hunter's 3x | 10 | only Drover 44, Mag-44 |  | +12% ADS time; zoom 0.45 |
+| Optic | Hunter's 3x | 10 | only Drover 44, Mag-44, Coachman 12, Colossus 50 |  | +12% ADS time; zoom 0.45 |
 | Optic | 2x prism | 12 | AssaultRifle, BurstRifle, SMG, Marksman, LMG, Sniper, Shotgun |  | +8% ADS time; zoom 0.55 |
 | Optic | 4x combat scope | 18 | AssaultRifle, BurstRifle, Marksman, LMG, Sniper |  | +15% ADS time; zoom 0.32; scopeGlint |
 | Optic | 3x ranger | 20 | AssaultRifle, BurstRifle, Marksman, LMG, Sniper |  | +11% ADS time; zoom 0.42 |
@@ -29,7 +29,7 @@ Unlock is the weapon level that unlocks it on each gun.
 | Muzzle | Heavy suppressor | 26 | AssaultRifle, BurstRifle, Marksman, LMG, Sniper |  | +4% ADS time; -25% range; -12% vertical recoil; -10% bullet speed; suppressed; flashHidden |
 | Barrel | Short barrel | 5 | every class |  | -8% ADS time; -10% hip spread; +2% move speed; -12% range; -10% bullet speed |
 | Barrel | Long barrel | 8 | every class |  | +8% ADS time; -2% move speed; +18% range; +15% bullet speed |
-| Barrel | Sawn-off barrel | 11 | only Breaker 12, Twinbore 10 |  | -15% ADS time; +3% move speed; +20% pellet spread; -25% range |
+| Barrel | Sawn-off barrel | 11 | only Breaker 12, Twinbore 10, Mauler 8, Coachman 12 |  | -15% ADS time; +3% move speed; +20% pellet spread; -25% range |
 | Barrel | Heavy barrel | 14 | AssaultRifle, BurstRifle, SMG, Marksman, LMG, Sniper, Shotgun |  | +12% ADS time; -4% move speed; +12% range; -10% vertical recoil; +10% bullet speed |
 | Barrel | Integrally suppressed barrel | 17 | SMG, Pistol | also takes the Muzzle slot | +3% ADS time; -20% range; -12% bullet speed; suppressed; flashHidden |
 | Barrel | Match barrel | 21 | Sniper, Marksman |  | +10% ADS time; -2% move speed; +20% range; +25% bullet speed |
@@ -41,14 +41,14 @@ Unlock is the weapon level that unlocks it on each gun.
 | Underbarrel | Folding grip | 13 | AssaultRifle, BurstRifle, SMG |  | -8% hip spread; -8% side recoil |
 | Underbarrel | Handstop | 19 | AssaultRifle, BurstRifle, SMG, Marksman, LMG, Sniper, Shotgun |  | -6% ADS time; +5% side recoil |
 | Stock | Light stock | 6 | AssaultRifle, BurstRifle, SMG, Marksman, LMG, Sniper, Shotgun |  | -10% ADS time; +3% move speed; +10% vertical recoil |
-| Stock | Pistol stock | 12 | only P9 Service, Hornet MP |  | +4% ADS time; -10% hip spread; -2% move speed; -15% vertical recoil |
+| Stock | Pistol stock | 12 | only P9 Service, Hornet MP, Trident 9, Quill 7 |  | +4% ADS time; -10% hip spread; -2% move speed; -15% vertical recoil |
 | Stock | Heavy stock | 13 | AssaultRifle, BurstRifle, SMG, Marksman, LMG, Sniper, Shotgun |  | +10% ADS time; -3% move speed; -8% side recoil; -12% vertical recoil |
 | Stock | No stock | 16 | AssaultRifle, BurstRifle, SMG, Marksman, LMG, Sniper, Shotgun |  | -18% ADS time; +10% hip spread; +5% move speed; +20% side recoil; +20% vertical recoil |
 | Stock | Precision stock | 22 | Sniper, Marksman |  | +6% ADS time; -15% vertical recoil |
 | Magazine | Quick-pull tab | 4 | every class |  | -12% reload time |
 | Magazine | Fast magazine | 8 | every class |  | -20% reload time |
 | Magazine | Extended magazine | 10 | every class |  | +33% magazine; +15% reload time |
-| Magazine | Drum magazine | 25 | AssaultRifle, SMG, LMG | not with Light stock | +5% ADS time; +50% magazine; -3% move speed; +25% reload time |
+| Magazine | Drum magazine | 25 | AssaultRifle, SMG, LMG; not Rampart 5.56, Paxton 08, Barrow 9, Drumlin .45, Tansy 40 | not with Light stock | +5% ADS time; +50% magazine; -3% move speed; +25% reload time |
 | Ammo | Birdshot | 4 | Shotgun |  | +25% pellet spread; 12 pellets; ×0.55 pellet damage |
 | Ammo | Penetrator rounds | 6 | AssaultRifle, BurstRifle, SMG, Marksman, LMG, Sniper, Pistol |  | -5% damage; +20% bullet speed |
 | Ammo | Slug | 8 | Shotgun |  | +30% range; 1 pellet; ×5.5 pellet damage |
@@ -83,3 +83,43 @@ How many attachments each slot can take on each gun; ✗ means the gun has no su
 | Tribune 762 | AssaultRifle | 5 | 6 | 3 | 7 | 3 | 4 | 4 |
 | Kite B9 | AssaultRifle | 6 | 6 | 3 | 7 | ✗ | 4 | 4 |
 | Bastion 50 | Sniper | 7 | 6 | 4 | 6 | 4 | 3 | 4 |
+| Pennant A2 | AssaultRifle | 5 | 6 | 3 | 7 | 3 | 4 | 4 |
+| Falchion F7 | AssaultRifle | 6 | 6 | 3 | 7 | ✗ | 4 | 4 |
+| Harrier .300 | AssaultRifle | 5 | 6 | 3 | 7 | 3 | 4 | 4 |
+| Moray 74 | AssaultRifle | 5 | 6 | 3 | 7 | 3 | 4 | 4 |
+| Atlas 6.8 | AssaultRifle | 5 | 6 | 3 | 7 | 3 | 4 | 4 |
+| Sabre 3 | BurstRifle | 6 | 6 | 3 | 6 | ✗ | 3 | 4 |
+| Duet 2 | BurstRifle | 5 | 6 | 3 | 6 | 3 | 3 | 4 |
+| Volley 5 | BurstRifle | 5 | 6 | 3 | 6 | 3 | 3 | 4 |
+| Cadence 4 | BurstRifle | 5 | 6 | 3 | 6 | 3 | 3 | 4 |
+| Rapier BR | BurstRifle | 5 | 6 | 3 | 6 | 3 | 3 | 4 |
+| Cicada 10 | SMG | 4 | 5 | 4 | 6 | 3 | 4 | 4 |
+| Barrow 9 | SMG | 4 | 5 | 4 | ✗ | 3 | 3 | 4 |
+| Tansy 40 | SMG | 4 | 5 | 4 | 6 | 3 | 3 | 4 |
+| Drumlin .45 | SMG | 4 | 5 | 4 | 6 | 3 | 3 | 4 |
+| Asp 5.7 | SMG | 5 | 5 | 4 | 6 | ✗ | 4 | 4 |
+| Heron 308 | Sniper | 7 | 6 | 4 | 6 | 4 | 3 | 4 |
+| Whisper 300 | Sniper | 7 | 6 | 4 | 6 | 4 | 3 | 4 |
+| Talon 7 | Sniper | 7 | 6 | 4 | 6 | 4 | 3 | 4 |
+| Halyard .416 | Sniper | 7 | 6 | 4 | 6 | 4 | 3 | 4 |
+| Scythe 50 | Sniper | 7 | 6 | 4 | 6 | 4 | ✗ | 4 |
+| Pilgrim .30 | Marksman | 7 | 6 | 4 | 6 | 4 | 3 | 4 |
+| Condor SR | Marksman | 7 | 6 | 4 | 6 | 4 | 3 | 4 |
+| Vesper BP | Marksman | 7 | 6 | 4 | 6 | ✗ | 3 | 4 |
+| Ranger 6.5 | Marksman | 7 | 6 | 4 | 6 | 4 | 3 | 4 |
+| Scout 7 | Marksman | 7 | 6 | 4 | 6 | 4 | 3 | 4 |
+| Mauler 8 | Shotgun | 3 | 3 | 4 | 5 | 3 | 3 | 3 |
+| Cyclone 12 | Shotgun | 3 | 3 | 3 | 5 | 3 | 3 | 3 |
+| Sawtooth 20 | Shotgun | 3 | 3 | 3 | 5 | ✗ | ✗ | 3 |
+| Tandem 12 | Shotgun | 4 | 3 | 3 | 5 | ✗ | 3 | 3 |
+| Coachman 12 | Shotgun | 4 | 3 | 4 | 5 | 3 | 3 | 3 |
+| Rampart 5.56 | LMG | 6 | 6 | 3 | 6 | 3 | 3 | 4 |
+| Goliath 7.62 | LMG | 6 | 6 | 3 | 6 | 3 | 4 | 4 |
+| Torrent 6 | LMG | 6 | 6 | 3 | 6 | 3 | 4 | 4 |
+| Paxton 08 | LMG | 6 | 6 | 3 | 6 | 3 | 3 | 4 |
+| Bulwark 8 | LMG | 6 | 6 | 3 | 6 | 3 | 4 | 4 |
+| Pike .45 | Pistol | 2 | 4 | 3 | 1 | 0 | 3 | 4 |
+| Gavel .357 | Pistol | 2 | 4 | 3 | 1 | 0 | ✗ | 4 |
+| Colossus 50 | Pistol | 3 | 4 | 3 | 1 | 0 | 3 | 4 |
+| Quill 7 | Pistol | 2 | 4 | 3 | 1 | 1 | 3 | 4 |
+| Trident 9 | Pistol | 2 | 4 | ✗ | 1 | 1 | 3 | 4 |

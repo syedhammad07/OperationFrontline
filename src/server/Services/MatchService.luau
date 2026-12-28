@@ -19,6 +19,7 @@ local BotSkill = require(ReplicatedStorage.Shared.Match.BotSkill)
 local MatchState = require(ReplicatedStorage.Shared.Match.MatchState)
 local ModeList = require(ReplicatedStorage.Shared.Match.ModeList)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
 local Results = require(ReplicatedStorage.Shared.Match.Results)
 local Validate = require(ReplicatedStorage.Shared.Net.Validate)
@@ -311,6 +312,12 @@ end
 
 -- Map vote -----------------------------------------------------------------
 
+-- "Canal Dorato · Evening"; a map under a roof has no hour worth naming.
+local function voteName(choice: VoteChoice): string
+	local name = MapService.displayName(choice.id)
+	return if MapService.indoors(choice.id) then name else `{name} · {TimeOfDay.NAMES[choice.time]}`
+end
+
 local function openVote()
 	local ids = MapService.ids()
 	local shuffled = table.clone(ids)
@@ -327,7 +334,7 @@ local function openVote()
 		local id = shuffled[index]
 		local native = MapService.nativeTime(id)
 		local time = native
-		if math.random() >= NATIVE_TIME_CHANCE then
+		if not MapService.indoors(id) and math.random() >= NATIVE_TIME_CHANCE then
 			local others = {}
 			for _, other in TimeOfDay.TIMES do
 				if other ~= native then
@@ -344,7 +351,7 @@ local function openVote()
 		table.insert(payload, {
 			id = choice.id,
 			time = choice.time,
-			name = `{MapService.displayName(choice.id)} · {TimeOfDay.NAMES[choice.time]}`,
+			name = voteName(choice),
 			mode = choice.mode.displayName,
 		})
 		matchFolder:SetAttribute(`Vote{index}`, 0)
@@ -525,7 +532,9 @@ local function onKill(event: DamageService.KillEvent)
 		end
 		writeRow(killer)
 		if killer.player and event.weaponId then
-			ShotTally.kill(killer.player, event.weaponId, event.headshot)
+			if Registry.get(event.weaponId) then -- the saved records are for guns only
+				ShotTally.kill(killer.player, event.weaponId, event.headshot)
+			end
 			AnalyticsReporter.step(killer.player, "FirstKill")
 		end
 	end

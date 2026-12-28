@@ -92,6 +92,9 @@ end
 
 local function grantLevels(updated: any, grants: Grants)
 	local level = Xp.levelFor(updated.xp)
+	for _, key in Rewards.itemsUpTo(math.min(level, updated.rewardedLevel)) do
+		addOwned(updated, key, grants)
+	end
 	if level <= updated.rewardedLevel then
 		return
 	end
@@ -289,6 +292,7 @@ local EQUIP_FIELDS: { [string]: string } = {
 	Title = "title",
 	KillEffect = "killEffect",
 	Charm = "charm",
+	Headgear = "headgear",
 }
 
 -- Puts an owned skin on a gun; nil skinId goes back to the plain finish.
@@ -310,8 +314,8 @@ function Career.equipOutfit(profile: Profile.Profile, outfitId: string): Profile
 	end)
 end
 
--- Equips an owned card, title, kill effect or charm. An empty id takes off a
--- kill effect or charm; cards and titles always have one.
+-- Equips an owned card, title, kill effect, charm or hat. An empty id takes off
+-- a kill effect, charm or hat; cards and titles always have one.
 function Career.equipItem(profile: Profile.Profile, kind: Catalog.Kind, id: string): Profile.Profile?
 	local field = EQUIP_FIELDS[kind]
 	if not field then

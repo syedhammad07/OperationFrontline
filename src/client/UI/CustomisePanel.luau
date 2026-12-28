@@ -1,6 +1,7 @@
 --!strict
 -- The Customise page of the home screen (docs/M6_DESIGN.md, Customisation):
--- calling cards, titles, kill effects and gun charms. Each tab lists every
+-- calling cards, titles, kill effects and gun charms (outfits and headgear are on
+-- the Soldier page, next to the soldier wearing them). Each tab lists every
 -- item of its kind: owned ones can be equipped with a click (clicking an
 -- equipped kill effect or charm takes it off); locked ones say how to get
 -- them (a level, a career challenge, or supply crates). The top shows the
@@ -14,10 +15,10 @@ local Workspace = game:GetService("Workspace")
 local Career = require(ReplicatedStorage.Shared.Progression.Career)
 local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
-local Rewards = require(ReplicatedStorage.Shared.Progression.Rewards)
 local Xp = require(ReplicatedStorage.Shared.Progression.Xp)
 
 local CardView = require(script.Parent.CardView)
+local ItemSource = require(script.Parent.ItemSource)
 local KillEffects = require(script.Parent.Parent.Effects.KillEffects)
 local ProfileClient = require(script.Parent.Parent.Progression.ProfileClient)
 local UiKit = require(script.Parent.UiKit)
@@ -48,22 +49,6 @@ local grid: ScrollingFrame
 local statusLabel: TextLabel
 local tabButtons: { [string]: TextButton } = {}
 local equipRemote: RemoteEvent
-
--- How a locked item is earned, for its button.
-local function howToGet(item: Catalog.Item): string
-	local key = Catalog.key(item.kind, item.id)
-	for level, keys in Rewards.LEVEL_ITEMS do
-		if table.find(keys, key) then
-			return `Level {level}`
-		end
-	end
-	for _, challenge in Rewards.CAREER do
-		if challenge.item == item.id and (challenge.kind or "Outfit") == item.kind then
-			return challenge.label
-		end
-	end
-	return if item.source == "Crate" then "Supply crates" else "Locked"
-end
 
 local function itemsOf(kind: Catalog.Kind): { Catalog.Item }
 	local list = {}
@@ -109,7 +94,7 @@ end
 
 local function onItemClicked(item: Catalog.Item, owned: boolean, equipped: boolean)
 	if not owned then
-		statusLabel.Text = `{UiKit.escape(item.displayName)}: {UiKit.escape(howToGet(item))}`
+		statusLabel.Text = `{UiKit.escape(item.displayName)}: {UiKit.escape(ItemSource.describe(item))}`
 		return
 	end
 	if item.kind == "KillEffect" then
@@ -174,7 +159,7 @@ local function cell(item: Catalog.Item, order: number, owned: boolean, equipped:
 	state.Text = if equipped
 		then "✓ Equipped"
 		elseif owned then item.rarity
-		else `🔒 {UiKit.escape(howToGet(item))}`
+		else `🔒 {UiKit.escape(ItemSource.describe(item))}`
 	state.TextTruncate = Enum.TextTruncate.AtEnd
 end
 

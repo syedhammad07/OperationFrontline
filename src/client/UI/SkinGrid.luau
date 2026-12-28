@@ -36,6 +36,39 @@ local function band(parent: Instance, color: Color3, y: number, height: number)
 	frame.Parent = parent
 end
 
+-- The skin in miniature: its tones side by side (blended, for a fade) over its
+-- metal, or its three colours.
+local function swatchOf(button: TextButton, item: Catalog.Item)
+	local finish = item.finish
+	local tones = finish and finish.tones
+	if not finish or not tones then
+		band(button, rgb(item.colors.body), 0, 0.5)
+		band(button, rgb(item.colors.furniture), 0.5, 0.3)
+		band(button, rgb(item.colors.metal), 0.8, 0.2)
+		return
+	end
+	local keys = {}
+	for index, tone in tones do
+		local from = (index - 1) / #tones
+		if finish.pattern == "Fade" then
+			table.insert(keys, ColorSequenceKeypoint.new((index - 1) / (#tones - 1), rgb(tone)))
+		else
+			table.insert(keys, ColorSequenceKeypoint.new(if index == 1 then 0 else from + 0.001, rgb(tone)))
+			table.insert(keys, ColorSequenceKeypoint.new(index / #tones, rgb(tone)))
+		end
+	end
+	local field = Instance.new("Frame")
+	field.BorderSizePixel = 0
+	field.BackgroundColor3 = Color3.new(1, 1, 1)
+	field.Size = UDim2.fromScale(1, 0.84)
+	field.Parent = button
+	local gradient = Instance.new("UIGradient")
+	gradient.Color = ColorSequence.new(keys)
+	gradient.Rotation = if finish.pattern == "Camo" then 35 else 0
+	gradient.Parent = field
+	band(button, rgb(item.colors.metal), 0.84, 0.16)
+end
+
 local function howToGet(id: string): string
 	for _, challenge in Rewards.CAMO do
 		if challenge.item == id then
@@ -103,9 +136,7 @@ function SkinGrid.build(parent: Instance, y: number, width: number, onPick: (id:
 		button.TextSize = 11
 		button.ClipsDescendants = true
 		if item then
-			band(button, rgb(item.colors.body), 0, 0.5)
-			band(button, rgb(item.colors.furniture), 0.5, 0.3)
-			band(button, rgb(item.colors.metal), 0.8, 0.2)
+			swatchOf(button, item)
 		end
 		local lock = UiKit.text(button, "Lock", UDim2.fromScale(1, 1), UDim2.new(), 14)
 		lock.Text = "🔒"

@@ -38,6 +38,7 @@ local PITCH_HOLD_SECONDS = 1.2 -- after a shot, before the gun levels out again
 
 -- One arm's joints and bone lengths, read once from the character.
 type Arm = {
+	side: string,
 	shoulder: AnimationConstraint,
 	elbow: AnimationConstraint,
 	wrist: AnimationConstraint?,
@@ -65,7 +66,13 @@ type Rig = {
 	pitch: number,
 	wantedPitch: number,
 	holdUntil: number,
+	carry: Vector3?, -- where the right fist is while it holds something else (carry)
 }
+
+-- On the back, slantwise, while the hands hold something else.
+local SLUNG = CFrame.new(0.1, 0.1, 1.28)
+	* CFrame.Angles(0, 0, math.rad(52))
+	* CFrame.Angles(0, math.rad(90), 0)
 
 local rigs: { [Model]: Rig } = {}
 
@@ -103,6 +110,7 @@ local function armOf(character: Model, side: string, grip: Vector3): Arm?
 		return nil
 	end
 	return {
+		side = side,
 		shoulder = shoulder,
 		elbow = elbow,
 		wrist = wrist,
@@ -115,12 +123,16 @@ local function armOf(character: Model, side: string, grip: Vector3): Arm?
 	}
 end
 
--- The joint transforms that put both hands on the gun, held at `hold` on the torso.
-local function posesFor(arms: { Arm }, hold: CFrame): { Pose }
+-- The joint transforms that put both hands on the gun, held at `hold` on the
+-- torso; or, with a `carry`, the right fist there and the left arm left alone.
+local function posesFor(arms: { Arm }, hold: CFrame, carry: Vector3?): { Pose }
 	local poses: { Pose } = {}
 	for _, arm in arms do
+		if carry and arm.side == "Left" then
+			continue
+		end
 		local reach = (arm.upper + arm.lower) * COMFORTABLE_REACH
-		local grip = ArmReach.slide(arm.origin, hold * arm.grip, -hold.LookVector, reach)
+		local grip = carry or ArmReach.slide(arm.origin, hold * arm.grip, -hold.LookVector, reach)
 		local upper, lower = ArmReach.solve(arm.origin, grip, arm.upper, arm.lower, arm.pole)
 		upper *= arm.straighten
 		-- Turns only: the joint itself keeps the bones attached.
@@ -176,7 +188,7 @@ local function assemble(
 		part.Parent = gun
 	end
 	local skin = if skinId then Catalog.get("Skin", skinId) else nil
-	GunModel.paint(built, if skin then skin.colors :: any else nil)
+	GunModel.paint(built, skin)
 	local weld = Instance.new("Weld")
 	weld.Name = "Hold"
 	weld.Part0, weld.Part1 = torso, root
@@ -280,6 +292,9 @@ local function animate(dt: number)
 		end
 		if math.abs(rig.wantedPitch - rig.pitch) > 1e-3 then
 			rig.pitch += (rig.wantedPitch - rig.pitch) * ease
+			if rig.carry then
+				continue
+			end
 			rig.weld.C0 = gunOffset(rig.pitch)
 			rig.poses = posesFor(rig.arms, rig.weld.C0)
 		end
@@ -293,6 +308,18 @@ function WorldGuns.aimed(character: Model, direction: Vector3)
 		rig.wantedPitch = pitchOf(direction)
 		rig.holdUntil = os.clock() + PITCH_HOLD_SECONDS
 	end
+end
+
+-- Slings the gun and puts the right fist at `hand` (on the upper torso) for a
+-- knife, stick or bottle; nil takes the gun in both hands again.
+function WorldGuns.carry(character: Model, hand: Vector3?)
+	local rig = rigs[character]
+	if not rig or rig.carry == hand then
+		return
+	end
+	rig.carry = hand
+	rig.weld.C0 = if hand then SLUNG else gunOffset(rig.pitch)
+	rig.poses = posesFor(rig.arms, rig.weld.C0, hand)
 end
 
 -- Every soldier with a gun and that gun's root part (the killcam records them).

@@ -1,17 +1,15 @@
 --!strict
--- What the hands and shoulder touch: handguards, pumps, grips, stocks and
--- magazines, each in several styles, so guns can be told apart by outline.
+-- What the hands and shoulder touch: handguards, pumps, grips and stocks, each
+-- in several styles, so guns can be told apart by outline.
 
 local GunParts = require(script.Parent.GunParts)
 
 local GunFurniture = {}
 
 local at, shade = GunParts.at, GunParts.shade
-local DARK, STEEL, RUBBER, BRASS = GunParts.DARK, GunParts.STEEL, GunParts.RUBBER, GunParts.BRASS
+local DARK, STEEL, RUBBER = GunParts.DARK, GunParts.STEEL, GunParts.RUBBER
 local ACROSS = GunParts.ACROSS
 local GRIP_LEAN = math.rad(-14)
--- Where the lips and the foot of a CurvedMagazine sit in its box (see GunShapes).
-local CURVE_DEPTH, CURVE_LIP, CURVE_FOOT = 1.59, 0.186, -0.122
 
 type Builder = GunParts.Builder
 type Fitted = GunParts.Fitted
@@ -168,175 +166,6 @@ function GunFurniture.handguard(b: Builder, item: PartSpec, look: Look, group: G
 	else
 		slimGuard(b, item, look, group)
 	end
-end
-
-local function drum(b: Builder, item: PartSpec, look: Look)
-	local s, o = item.size, item.offset
-	local across = CFrame.new(o) * ACROSS
-	b.add("Drum", Vector3.new(0.46, 0.46, s.X * 1.5), across, look.furniture, {
-		group = "Magazine",
-		role = "furniture",
-		shape = "Grooved",
-	})
-	b.add("DrumRim", Vector3.new(0.4, 0.4, s.X * 1.58), across, DARK, {
-		group = "Magazine",
-		shape = "Ring",
-	})
-	b.add("DrumHub", Vector3.new(0.16, 0.16, s.X * 1.66), across, STEEL, {
-		group = "Magazine",
-		shape = "Knurl",
-	})
-	b.add(
-		"DrumNeck",
-		Vector3.new(s.X, s.Y * 0.4, s.Z),
-		at(o.X, o.Y + s.Y * 0.36, o.Z),
-		look.furniture,
-		{ group = "Magazine", role = "furniture", shape = "Magazine" }
-	)
-end
-
-local function beltBox(b: Builder, item: PartSpec, look: Look)
-	local s, o = item.size, item.offset
-	b.add(item.name, s, CFrame.new(o), look.furniture, {
-		group = "Magazine",
-		role = "furniture",
-		material = "Metal",
-		shape = "Soft",
-	})
-	b.add("BoxLid", Vector3.new(s.X * 1.05, 0.06, s.Z * 1.05), at(o.X, o.Y + s.Y / 2, o.Z), DARK, {
-		group = "Magazine",
-		shape = "Soft",
-	})
-	for _, z in { -0.24, 0.24 } do
-		b.add(
-			"BoxRib",
-			Vector3.new(s.X * 1.03, s.Y * 0.84, 0.05),
-			at(o.X, o.Y, o.Z + s.Z * z),
-			shade(look.furniture, -0.25),
-			{ group = "Magazine", fine = true, shape = "Soft" }
-		)
-	end
-	b.add(
-		"BoxLatch",
-		Vector3.new(0.03, 0.12, 0.08),
-		at(o.X - s.X * 0.52, o.Y + s.Y * 0.4, o.Z),
-		STEEL,
-		{ group = "Magazine", fine = true, shape = "Soft" }
-	)
-	for index = 1, 7 do -- the belt climbing into the receiver
-		b.add(
-			"BeltRound",
-			Vector3.new(0.045, 0.045, 0.26),
-			at(o.X - s.X * 0.42 + index * 0.02, o.Y + s.Y / 2 + index * 0.038, o.Z),
-			BRASS,
-			{ fine = true, group = "Magazine", shape = "Cylinder" }
-		)
-	end
-end
-
--- See-through, lying along the top of the gun.
-local function topMagazine(b: Builder, item: PartSpec)
-	local s, o = item.size, item.offset
-	b.add(item.name, s, CFrame.new(o), Color3.fromRGB(120, 104, 70), {
-		group = "Magazine",
-		transparency = 0.35,
-		material = "SmoothPlastic",
-		shape = "Bevel",
-	})
-	b.add("TopRounds", Vector3.new(s.X * 0.62, s.Y * 0.62, s.Z * 0.86), CFrame.new(o), BRASS, {
-		group = "Magazine",
-		shape = "Grooved",
-	})
-	b.add("TopEnd", Vector3.new(s.X * 1.04, s.Y * 1.04, 0.09), at(o.X, o.Y, o.Z + s.Z / 2), DARK, {
-		group = "Magazine",
-		shape = "Soft",
-	})
-end
-
--- A quick-pull tab under the magazine, or tape around a fast one.
-local function magazineAids(b: Builder, item: PartSpec, foot: CFrame, height: number, fitted: Fitted)
-	local s = item.size
-	if fitted.QuickPull then
-		b.add("PullTab", Vector3.new(0.035, 0.16, 0.1), foot * at(0, -0.09, 0), GunParts.TAPE, {
-			group = "Magazine",
-			material = "Fabric",
-			shape = "Guard",
-		})
-	elseif fitted.FastMag then
-		local band = math.min(height * 0.42, 0.2)
-		b.add(
-			"MagazineTape",
-			Vector3.new(s.X * 1.1, band, s.Z * 1.08),
-			foot * at(0, height * 0.12 + band / 2, 0),
-			GunParts.TAPE,
-			{ group = "Magazine", material = "Fabric", shape = "Magazine" }
-		)
-	end
-end
-
-function GunFurniture.magazine(b: Builder, item: PartSpec, look: Look, fitted: Fitted)
-	local bottom = at(item.offset.X, item.offset.Y - item.size.Y / 2, item.offset.Z)
-	if item.name == "BeltBoxMagazine" then
-		beltBox(b, item, look)
-		magazineAids(b, item, bottom, item.size.Y, fitted)
-		return
-	elseif fitted.DrumMag then
-		drum(b, item, look)
-		return
-	elseif item.name == "TopMagazine" then
-		topMagazine(b, item)
-		if fitted.QuickPull then
-			b.add(
-				"PullTab",
-				Vector3.new(0.035, 0.1, 0.14),
-				at(item.offset.X, item.offset.Y + 0.02, item.offset.Z + item.size.Z / 2 + 0.1),
-				GunParts.TAPE,
-				{ group = "Magazine", material = "Fabric", shape = "Guard" }
-			)
-		elseif fitted.FastMag then
-			b.add(
-				"MagazineTape",
-				Vector3.new(item.size.X * 1.08, item.size.Y * 1.12, 0.16),
-				at(item.offset.X, item.offset.Y, item.offset.Z + item.size.Z * 0.28),
-				GunParts.TAPE,
-				{ group = "Magazine", material = "Fabric", shape = "Soft" }
-			)
-		end
-		return
-	end
-	local s, o = item.size, item.offset
-	local steel = GunParts.has(look, "SteelMagazine")
-	local options: Options = {
-		group = "Magazine",
-		role = "furniture",
-		material = if steel then "Metal" else "Plastic",
-	}
-	local color = if steel then GunParts.BARREL else shade(look.furniture, -0.12)
-	local height = s.Y * (if fitted.ExtendedMag then 1.35 else 1)
-	-- Magazines lean forward a little; curved ones sweep forward as well.
-	local lips = at(o.X, o.Y + s.Y / 2, o.Z) * CFrame.Angles(math.rad(4), 0, 0)
-	local foot = lips * at(0, -height, 0)
-	if item.name == "CurvedMagazine" then
-		local depth = s.Z * CURVE_DEPTH
-		options.shape = "CurvedMagazine"
-		local middle = lips * at(0, -height / 2, -depth * CURVE_LIP)
-		b.add(item.name, Vector3.new(s.X, height, depth), middle, color, options)
-		foot *= at(0, 0, depth * (CURVE_FOOT - CURVE_LIP))
-	else
-		options.shape = "Magazine"
-		b.add(item.name, Vector3.new(s.X, height, s.Z), lips * at(0, -height / 2, 0), color, options)
-	end
-	b.add("MagazineBase", Vector3.new(s.X * 1.18, 0.065, s.Z * 1.12), foot, DARK, {
-		group = "Magazine",
-		material = "Plastic",
-		shape = "Soft",
-	})
-	magazineAids(b, item, foot, height, fitted)
-	b.add("TopRound", Vector3.new(s.X * 0.5, s.X * 0.5, s.Z * 0.8), lips * at(0, 0.02, 0), BRASS, {
-		group = "Magazine", -- seen when the magazine is out of the gun
-		fine = true,
-		shape = "Cylinder",
-	})
 end
 
 function GunFurniture.triggerGuard(b: Builder, y: number, z: number, color: Color3)

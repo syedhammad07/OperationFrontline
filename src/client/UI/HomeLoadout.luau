@@ -60,12 +60,7 @@ function HomeLoadout.refresh()
 			set[id] = true
 		end
 		local skin = Catalog.get("Skin", skinId)
-		GunPreview.still(
-			picture,
-			GunModel.display(primary, set, true),
-			PICTURE.X / PICTURE.Y,
-			if skin then skin.colors :: any else nil
-		)
+		GunPreview.still(picture, GunModel.display(primary, set, true), PICTURE.X / PICTURE.Y, skin)
 	end
 end
 

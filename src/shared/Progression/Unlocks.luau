@@ -1,7 +1,8 @@
 --!strict
--- What unlocks when (docs/M5_DESIGN.md): one gun per player level from 2 to
--- 19, attachments by weapon level, and the Merit price of unlocking a gun
--- early. Pure, so the server's checks and the client's lock icons agree.
+-- What unlocks when (docs/M5_DESIGN.md, docs/M9_ARSENAL.md): two guns per
+-- player level from 2 to 30, attachments by weapon level, and the Merit price of
+-- unlocking a gun early. Never raise a gun's level: players who already have it
+-- would lose it. Pure, so the server's checks and the client's lock icons agree.
 
 local Attachments = require("../Weapons/Attachments")
 
@@ -29,9 +30,52 @@ Unlocks.WEAPON_LEVELS = table.freeze({
 	Tribune762 = 17,
 	KiteB9 = 18,
 	Bastion50 = 19,
+	-- M9: a second gun on each of those levels, then two a level to 30
+	Tansy40 = 2,
+	Pike45 = 3,
+	Heron308 = 4,
+	Rampart556 = 5,
+	Pilgrim30 = 6,
+	Moray74 = 7,
+	Cadence4 = 8,
+	Mauler8 = 9,
+	Gavel357 = 10,
+	Paxton08 = 11,
+	CondorSR = 12,
+	PennantA2 = 13,
+	Sawtooth20 = 14,
+	Quill7 = 15,
+	Cicada10 = 16,
+	Harrier300 = 17,
+	Whisper300 = 18,
+	Volley5 = 19,
+	Duet2 = 20,
+	Colossus50 = 20,
+	Scout7 = 21,
+	Tandem12 = 21,
+	Atlas68 = 22,
+	Barrow9 = 22,
+	Sabre3 = 23,
+	Goliath762 = 23,
+	Asp57 = 24,
+	Talon7 = 24,
+	FalchionF7 = 25,
+	Coachman12 = 25,
+	Ranger65 = 26,
+	Trident9 = 26,
+	Drumlin45 = 27,
+	Bulwark8 = 27,
+	Halyard416 = 28,
+	VesperBP = 28,
+	RapierBR = 29,
+	Torrent6 = 29,
+	Scythe50 = 30,
+	Cyclone12 = 30,
 }) :: { [string]: number }
 
 Unlocks.MERITS_PER_UNLOCK_LEVEL = 300
+Unlocks.MAX_MERIT_PRICE = 6000 -- no gun costs more than the largest Merit pack
+Unlocks.LAST_GUN_LEVEL = 30
 Unlocks.MAX_WEAPON_LEVEL = Attachments.MAX_WEAPON_LEVEL
 local WEAPON_XP_PER_KILL = 100
 local WEAPON_XP_PER_HEADSHOT = 50 -- on top of the kill
@@ -61,7 +105,7 @@ function Unlocks.meritPrice(weaponId: string): number?
 	if not level or level <= 1 then
 		return nil
 	end
-	return level * Unlocks.MERITS_PER_UNLOCK_LEVEL
+	return math.min(level * Unlocks.MERITS_PER_UNLOCK_LEVEL, Unlocks.MAX_MERIT_PRICE)
 end
 
 function Unlocks.isWeaponUnlocked(playerLevel: number, purchased: { string }, weaponId: string): boolean

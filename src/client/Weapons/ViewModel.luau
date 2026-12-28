@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 
 local GunDetail = require(script.Parent.GunDetail)
 local GunModel = require(script.Parent.GunModel)
+local GunParts = require(script.Parent.GunParts)
 local PlaceholderModels = require(script.Parent.PlaceholderModels)
 local ReloadMotion = require(ReplicatedStorage.Shared.Weapons.ReloadMotion)
 local Spring = require(ReplicatedStorage.Shared.Math.Spring)
@@ -53,7 +54,6 @@ local DRAW_DROP_STUDS = 0.9
 local KICK_BACK_STUDS = 0.12 -- per degree of visual kick
 local KICK_ROLL = 0.35 -- share of the kick that rolls the gun, a different way each shot
 local AIM_ARC = CFrame.new(-0.02, -0.05, 0.05) * CFrame.Angles(0.03, 0, -0.13) -- halfway into aiming
-local CLOSED_ACTION: { [string]: boolean } = { Mag44 = true, Twinbore10 = true } -- keep their cases
 local BOLT_TRAVEL_STUDS = 0.13
 local BOLT_SECONDS = 0.07 -- how long a shot throws the bolt back
 local PUMP_TRAVEL_STUDS = 0.3
@@ -77,10 +77,10 @@ type Entry = {
 	port: Vector3?, -- where empty cases come out
 }
 
-export type SkinColors = GunModel.SkinColors
+export type Skin = GunModel.Skin
 
 local entries: { [string]: Entry } = {}
-local skins: { [string]: SkinColors } = {}
+local skins: { [string]: Skin } = {}
 -- The equipped gun charm (M6): a shape and a colour, or nil for none.
 export type CharmLook = { shape: string, color: { number } }
 local charm: CharmLook? = nil
@@ -110,7 +110,7 @@ local function build(id: string, fitted: GunDetail.Fitted): Entry
 		table.insert(parts, item.part)
 	end
 	local ejection: Vector3? = nil
-	if not CLOSED_ACTION[id] then
+	if not GunParts.keepsCases(spec) then
 		for _, item in built do
 			if item.part.Name == "BoltFace" or item.part.Name == "Chamber" then
 				ejection = item.rest.Position
@@ -120,7 +120,7 @@ local function build(id: string, fitted: GunDetail.Fitted): Entry
 	local port, topLoaded = LOADING_PORT, false
 	for _, item in spec.parts do
 		if string.find(item.name, "Magazine") then
-			topLoaded = item.name == "TopMagazine"
+			topLoaded = item.name == "TopMagazine" or item.name == "PanMagazine"
 			port = item.offset - Vector3.new(0, if topLoaded then -0.1 else item.size.Y / 2, 0)
 		end
 	end
@@ -135,7 +135,7 @@ local function build(id: string, fitted: GunDetail.Fitted): Entry
 		reach = port - GunModel.handOffset(spec, "LeftHand"),
 		hold = port,
 		topLoaded = topLoaded,
-		action = GunDetail.action(id),
+		action = GunParts.action(spec),
 		scoped = GunDetail.isScoped(spec, fitted),
 		port = ejection,
 	}
@@ -205,7 +205,7 @@ function ViewModel.setCharm(look: CharmLook?)
 end
 
 -- The skin on each weapon (by weapon id); weapons not listed are plain.
-function ViewModel.setSkins(byWeapon: { [string]: SkinColors })
+function ViewModel.setSkins(byWeapon: { [string]: Skin })
 	skins = byWeapon
 	for _, entry in entries do
 		GunModel.paint(entry.built, skins[entry.id])

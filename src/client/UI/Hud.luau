@@ -25,6 +25,10 @@ export type State = {
 	adsProgress: number,
 }
 
+-- Something other than a gun in hand: its name, the blows left (nil: no end)
+-- and what the keys do.
+export type Held = { name: string, uses: number?, hint: string }
+
 export type MarkerKind = CrosshairView.MarkerKind
 
 local TEXT_COLOR = Color3.fromRGB(235, 235, 230)
@@ -172,7 +176,7 @@ function Hud.setTouch(touch: boolean)
 	ui.info.Position = UDim2.new(1, -32, 1, -36)
 end
 
-function Hud.update(state: State)
+function Hud.update(state: State, held: Held?)
 	local ui = elements
 	local camera = Workspace.CurrentCamera
 	if not ui or not camera then
@@ -201,6 +205,12 @@ function Hud.update(state: State)
 	ui.info.Text = if state.reloading
 		then `{state.weaponName}  <font color="#ffc83c">Reloading</font>`
 		else `{state.weaponName}  <font color="#a0a09b">{state.mode}</font>`
+	if held then
+		ui.ammo.Text = if held.uses then `x{held.uses}` else held.name
+		ui.info.Text = if held.uses
+			then `{held.name}  <font color="#a0a09b">{held.hint}</font>`
+			else `<font color="#a0a09b">{held.hint}</font>`
+	end
 	local fraction = if humanoid and humanoid.MaxHealth > 0 then humanoid.Health / humanoid.MaxHealth else 0
 	fraction = math.clamp(fraction, 0, 1)
 	ui.health.Size = UDim2.fromScale(fraction, 1)

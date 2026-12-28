@@ -12,6 +12,7 @@ A modern military multiplayer FPS for Roblox.
 - Milestone 5 status (progression and customisation): [docs/M5_STATUS.md](docs/M5_STATUS.md)
 - Milestone 6 status (home screen, settings, maps, look): [docs/M6_STATUS.md](docs/M6_STATUS.md)
 - Milestone 7 status (soldiers, time of day, props): [docs/M7_STATUS.md](docs/M7_STATUS.md)
+- Milestone 9 (60 guns, skins, outfits and headgear): [docs/M9_ARSENAL.md](docs/M9_ARSENAL.md)
 - Look, guns, animation and menu overhaul, with before and after pictures: [docs/OVERHAUL_REPORT_2026-12-25.md](docs/OVERHAUL_REPORT_2026-12-25.md)
 - Latest audit (6.5/10): [docs/AUDIT_2026-12-22_v2.md](docs/AUDIT_2026-12-22_v2.md)
 - Known issues: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)
@@ -33,7 +34,7 @@ A modern military multiplayer FPS for Roblox.
 
 ## Two ways to play in Studio
 
-- **Match (default):** you join on the home screen; press DEPLOY to spawn into a match on one of the twelve maps below, with bots filling empty slots. Progress and settings save only in a published place with Studio API access turned on; otherwise a red banner says it isn't saving.
+- **Match (default):** you join on the home screen; press DEPLOY to spawn into a match on one of the thirteen maps below, with bots filling empty slots. Progress and settings save only in a published place with Studio API access turned on; otherwise a red banner says it isn't saving.
 - **Test range:** set the Workspace attribute `OF_TestRange` to `true` before pressing Play. You get the M1/M2 range with practice dummies and no match.
 
 ## Modes, bots and rewards
@@ -41,12 +42,15 @@ A modern military multiplayer FPS for Roblox.
 - **Modes:** Team Deathmatch (first to 75, 6v6), Free For All (first to 25, 10 players), Domination (hold zones A, B and C, first to 150, 6v6) and Capture the Flag (first to 5, 6v6). The vote after each match offers a map, a time of day and a mode together.
 - **Bots** have three skill levels, mixed by the players' level and eased or stepped up with the score (`src/shared/Match/BotSkill.luau`).
 - **Lobby:** you start there, and go back to it after every death (once the replay ends) and at every new match. Change guns or your soldier, then press DEPLOY. Each team starts on its own side of the map.
+- **Guns and skins:** 60 guns in eight classes, two unlocked per level up to level 30, and 48 gun skins.
 - **Daily missions:** three a day plus a first-win bonus, paid in Merits (`src/shared/Progression/Missions.luau`). Standing still earns nothing.
+- **Knife, stick and bottle:** they lie about every map. E picks one up, F swaps between it and your gun, G drops it; the bottle can also be thrown (aim). The server decides every hit (`src/server/Services/MeleeService.luau`).
+- **Things that break:** windows, bottles, pots and small furniture, and wooden crates and wardrobes that are cover until they have taken enough damage. The Kill House's doors open and can be shot down.
 - **Phones and tablets** get on-screen buttons for everything (`src/client/UI/TouchControls.luau`).
 
 ## Maps
 
-Twelve maps, each set in a real city's streets with an original 6v6 layout (design: [docs/CITY_MAPS_DESIGN.md](docs/CITY_MAPS_DESIGN.md)).
+Thirteen maps: twelve set in a real city's streets, each with an original 6v6 layout (design: [docs/CITY_MAPS_DESIGN.md](docs/CITY_MAPS_DESIGN.md)), and one indoor training hall.
 
 | Map | City | Setting |
 |---|---|---|
@@ -62,10 +66,11 @@ Twelve maps, each set in a real city's streets with an original 6v6 layout (desi
 | Rue des Escaliers | Montreal | Brick terraces with iron outdoor stairs, snowy back lanes and a church, at a snowy dusk |
 | Canal Dorato | Venice | A great canal with a covered bridge, a fish market, side canals and a campo under a bell tower, at dusk |
 | Jade Harbour | Hong Kong | A tram street under bamboo scaffolds, a wet market, a neon night market and the harbour promenade, at night |
+| Kill House | Training facility | A roofed close-quarters hall: a drill hall under a catwalk, cells, a brick corridor, a vehicle bay and a plywood maze, with doors that open |
 
-Each map has 4 to 8 buildings you can go into, with furniture, an upstairs and windows you can shoot through and break, in five floor plans. Most have roof terraces, and all but Morro Azul have two cellars joined by a tunnel.
+Each city map has 4 to 8 buildings you can go into, with furniture, an upstairs and windows you can shoot through and break, in five floor plans. Most have roof terraces, and all but Morro Azul have two cellars joined by a tunnel.
 
-Every map can come up in the morning, at midday, at dusk or at night: the map vote offers a map and a time together. Street lights and lamps switch on at dusk and night. Players build their soldier (man or woman, face, skin, hair, facial hair, expression) on the home screen's SOLDIER page.
+Every city map can come up in the morning, at midday, at dusk or at night: the map vote offers a map and a time together. Street lights and lamps switch on at dusk and night. Players build their soldier (man or woman, face, skin, hair, facial hair, expression) on the home screen's SOLDIER page, and dress them in outfits and headgear earned from levels, challenges and free crates.
 
 ## View and death replay
 

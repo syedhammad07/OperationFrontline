@@ -25,7 +25,9 @@ local GirniLane = require(script.Parent.GirniLane)
 local IronLoop = require(script.Parent.IronLoop)
 local JadeHarbour = require(script.Parent.JadeHarbour)
 local KhanAlHareer = require(script.Parent.KhanAlHareer)
+local KillHouse = require(script.Parent.KillHouse)
 local KitsuneAlley = require(script.Parent.KitsuneAlley)
+local MapDoors = require(script.Parent.MapDoors)
 local MapKit = require(script.Parent.MapKit)
 local MorroAzul = require(script.Parent.MorroAzul)
 local OldClockSquare = require(script.Parent.OldClockSquare)
@@ -35,6 +37,7 @@ local ShahiChowk = require(script.Parent.ShahiChowk)
 local Breakables = require(script.Parent.Breakables)
 local Finish = require(script.Parent.Finish)
 local MenuGlide = require(script.Parent.MenuGlide)
+local StreetDetail = require(script.Parent.StreetDetail)
 local StreetFronts = require(script.Parent.StreetFronts)
 local TimeOfDay = require(script.Parent.TimeOfDay)
 local Houses = require(script.Parent.Houses)
@@ -73,6 +76,7 @@ local MAPS: { MapModule } = {
 	RueDesEscaliers,
 	CanalDorato,
 	JadeHarbour,
+	KillHouse,
 }
 local byId: { [string]: MapModule } = {}
 for _, map in MAPS do
@@ -88,8 +92,14 @@ local spawnCache: { SpawnPoint } = {}
 local openCache: { SpawnPoint } = {}
 local roomCache: { Vector3 } = {}
 local objectiveCache: ObjectiveSpots.Spots? = nil
+local loadListeners: { () -> () } = {}
 local WORK_SLICE = 0.006 -- seconds of map work per frame while a match is on screen
 local FEWEST_OPEN_SPAWNS = 12 -- with fewer, the team spawns are used as well
+
+-- Called after every map change, once the new map stands.
+function MapService.onLoaded(listener: () -> ())
+	table.insert(loadListeners, listener)
+end
 
 function MapService.ids(): { string }
 	local ids = {}
@@ -113,6 +123,12 @@ function MapService.currentTime(): TimeOfDay.Time?
 end
 
 -- The time a map looks its own best in (the one its lighting was tuned for).
+-- Whether a map lies under a roof, where the hour outside changes nothing.
+function MapService.indoors(id: string): boolean
+	local map = byId[id]
+	return map ~= nil and map.lighting.indoors == true
+end
+
 function MapService.nativeTime(id: string): TimeOfDay.Time
 	local map = byId[id]
 	return if map then TimeOfDay.nativeOf(map.lighting) else "Day"
@@ -363,7 +379,8 @@ function MapService.load(id: string, time: TimeOfDay.Time?): boolean
 			breathe()
 		end
 		StreetFronts.dress(model, breathe) -- the walls the map leaves plain
-		Finish.smooth(model, breathe)
+		StreetDetail.dress(model, breathe) -- wear, litter and drains on the streets
+		Finish.surface(model, breathe)
 		Breakables.mark(model, breathe)
 		MenuGlide.measure(model)
 	end)
@@ -383,6 +400,7 @@ function MapService.load(id: string, time: TimeOfDay.Time?): boolean
 	openCache = openSpawnsFrom(places, teamSpawns)
 	spawnCache = widerTeamSpawns(places, teamSpawns)
 	objectiveCache = ObjectiveSpots.find(places, TeamScores.TEAMS[1], TeamScores.TEAMS[2])
+	MapDoors.hang(model) -- after the survey, which wants the doorways open
 	currentId = id
 	light(map, model, wanted)
 	local swapped, problem = pcall(swap, Workspace:FindFirstChild(MAP_NAME), model)
@@ -390,6 +408,9 @@ function MapService.load(id: string, time: TimeOfDay.Time?): boolean
 	if not swapped then
 		warn(`[MapService] swapping in {id} failed: {problem}`)
 		model.Parent = Workspace
+	end
+	for _, listener in loadListeners do
+		task.spawn(listener)
 	end
 	return true
 end

@@ -33,8 +33,8 @@ Thanks to the creators:
 | Cone | [Traffic Cone](https://create.roblox.com/store/asset/23153487) | Roblox |
 | RoadClosed | [Road Closed Sign](https://create.roblox.com/store/asset/250378973) | NewYorkStateRoadgeek |
 
-`MapKit.car` places CarArti with its own texture taken off and smooth paint
-instead, and `MapKit.van` does the same to the BoxVan's roller door. CarGordw is
+`Vehicles.car` (`src/server/Maps/Vehicles.luau`) places CarArti with its own texture taken off and smooth paint
+instead, and `Vehicles.van` does the same to the BoxVan's roller door. CarGordw is
 in the file but no map places it.
 
 The meshes and textures stay hosted by Roblox under the creators' accounts:
@@ -49,5 +49,5 @@ down, that prop's mesh stops loading in the game.
    and add a row here.
 4. Place it with `MapKit.prop(map, "<Name>", base, yaw, scale)`. If players
    take cover behind it, use `MapKit.propCover`, so a grey-box block stands in
-   if it fails to load. `lune run tests/Map01.spec.luau` (to `Map12`) checks that it stands
+   if it fails to load. `lune run tests/Map01.spec.luau` (to `Map13`) checks that it stands
    on ground and clear of walls, spawns and other props.

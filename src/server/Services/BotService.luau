@@ -26,11 +26,13 @@ local HitCast = require(ReplicatedStorage.Shared.Combat.HitCast)
 local HitZones = require(ReplicatedStorage.Shared.Combat.HitZones)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
 local Soldier = require(ReplicatedStorage.Shared.Cosmetics.Soldier)
 local TeamBalance = require(ReplicatedStorage.Shared.Match.TeamBalance)
 local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
 
 local DamageService = require(script.Parent.DamageService)
+local BreakService = require(script.Parent.BreakService)
 local GlassService = require(script.Parent.GlassService)
 local MapService = require(script.Parent.Parent.Maps.MapService)
 local SoldierService = require(script.Parent.SoldierService)
@@ -82,6 +84,7 @@ type Bot = {
 
 -- Placeholder tuning; adjust in play tests.
 local THINK_SECONDS = 0.1
+local HEADGEAR_SHARE = 0.7 -- of bots wear a hat, helmet or mask
 local WALK_SPEED = 16
 local FIGHT_SPEED = 9 -- aiming while moving, as for players
 local ENGAGE_RANGE = 350
@@ -147,13 +150,20 @@ local function now(): number
 	return Workspace:GetServerTimeNow()
 end
 
+-- The class first, then a gun of it, so no class crowds the match.
 local function pickWeapon(skill: BotSkill.Skill): WeaponConfig.Config
-	local pool: { WeaponConfig.Config } = {}
+	local pools: { [string]: { WeaponConfig.Config } } = {}
+	local classes: { string } = {}
 	for _, config in Registry.all() do
 		if config.slot == "Primary" and (skill.oneShotGuns or config.class ~= "Sniper") then
-			table.insert(pool, config)
+			if not pools[config.class] then
+				pools[config.class] = {}
+				table.insert(classes, config.class)
+			end
+			table.insert(pools[config.class], config)
 		end
 	end
+	local pool = pools[classes[random:NextInteger(1, #classes)]]
 	return pool[random:NextInteger(1, #pool)]
 end
 
@@ -218,12 +228,21 @@ local function scheduleRespawn(bot: Bot, model: Model)
 end
 
 local function build(bot: Bot): Model
-	-- A random soldier each life (M7), in the team's colours.
+	-- A random soldier, rig and hat each life (M7, M9), in the team's colours.
 	local colour = TeamService.colour(bot.team)
-	local model = SoldierService.model(
-		Soldier.random(lookRng),
-		{ shirt = colour, pants = colour:Lerp(Color3.new(), 0.4) }
-	)
+	local rigs, hats = Catalog.RIGS, Catalog.HEADGEAR_STYLES
+	local model = SoldierService.model(Soldier.random(lookRng), {
+		shirt = colour,
+		pants = colour:Lerp(Color3.new(), 0.4),
+		rig = rigs[lookRng:NextInteger(1, #rigs)],
+		headgear = if lookRng:NextNumber() < HEADGEAR_SHARE
+			then {
+				style = hats[lookRng:NextInteger(1, #hats)],
+				main = colour:Lerp(Color3.new(), 0.55),
+				trim = colour:Lerp(Color3.new(), 0.3),
+			}
+			else nil,
+	})
 	model.Name = BOT_PREFIX .. bot.name
 	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
 	humanoid.DisplayName = model.Name
@@ -516,6 +535,7 @@ local function shoot(bot: Bot, model: Model, enemy: TargetRegistry.Target, since
 		end
 	end
 	GlassService.shot(origin, directions, weapon.maxRange)
+	BreakService.shot(origin, directions, weapon.maxRange, weapon.damage.maxDamage)
 	if relay then
 		relay:FireAllClients(model, origin, directions, weapon.id)
 	end

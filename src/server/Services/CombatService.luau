@@ -30,9 +30,11 @@ local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Validate = require(ReplicatedStorage.Shared.Net.Validate)
 local WeaponConfig = require(ReplicatedStorage.Shared.Weapons.WeaponConfig)
 
+local BreakService = require(script.Parent.BreakService)
 local DamageService = require(script.Parent.DamageService)
 local GlassService = require(script.Parent.GlassService)
 local LoadoutService = require(script.Parent.LoadoutService)
+local MeleeService = require(script.Parent.MeleeService)
 local MovementService = require(script.Parent.MovementService)
 local ShotTally = require(script.Parent.ShotTally)
 local TargetRegistry = require(script.Parent.TargetRegistry)
@@ -184,6 +186,9 @@ local function onFire(player: Player, ...: unknown)
 	if not config then
 		return
 	end
+	if MeleeService.blocksGun(player) then
+		return reject(player, state, "fired with a melee item in hand")
+	end
 	local t = now()
 	if not Loadout.isReady(loadout, t + DRAW_TOLERANCE_SECONDS) then
 		return reject(player, state, "fired while drawing")
@@ -224,6 +229,7 @@ local function onFire(player: Player, ...: unknown)
 	ShotTally.fired(player, config.id)
 	MovementService.acted(player)
 	GlassService.shot(payload.origin, payload.directions, config.maxRange)
+	BreakService.shot(payload.origin, payload.directions, config.maxRange, config.damage.maxDamage)
 	relayShot(player, payload.origin, payload.directions, config)
 end
 

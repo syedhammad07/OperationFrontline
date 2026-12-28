@@ -216,7 +216,7 @@ function Validate.equipCosmetic(kind: unknown, id: unknown, weaponId: unknown): 
 	if (kind == "Card" or kind == "Title") and isWord(id, MAX_WEAPON_ID_LENGTH) and weaponId == nil then
 		return kind :: string, id :: string, nil
 	end
-	if (kind == "KillEffect" or kind == "Charm") and weaponId == nil then
+	if (kind == "KillEffect" or kind == "Charm" or kind == "Headgear") and weaponId == nil then
 		if id == "" or isWord(id, MAX_WEAPON_ID_LENGTH) then
 			return kind :: string, id :: string, nil
 		end
@@ -242,6 +242,22 @@ function Validate.equipSoldier(look: unknown): { [string]: string }?
 		out[slot :: string] = key :: string
 	end
 	return out
+end
+
+-- Melee: an action, and for a blow or a throw the way the player looks (made a
+-- unit vector here, so its length means nothing).
+local MELEE_ACTIONS = { Swing = true, Throw = true, Draw = false, Stow = false, Drop = false }
+function Validate.melee(action: unknown, direction: unknown): (string?, Vector3?)
+	local aimed = if typeof(action) == "string" then MELEE_ACTIONS[action] else nil
+	if aimed == nil then
+		return nil, nil
+	elseif not aimed then
+		return action :: string, nil
+	end
+	if not isPosition(direction) or (direction :: Vector3).Magnitude < 0.5 then
+		return nil, nil
+	end
+	return action :: string, (direction :: Vector3).Unit
 end
 
 function Validate.vote(choice: unknown): number?

@@ -3,7 +3,7 @@
 --   * UnlockWeapon: spend Merits to unlock a gun before its level;
 --   * OpenCrate: open a free supply crate (odds in Shared/Progression/Rewards);
 --   * EquipCosmetic: put an owned skin on a gun, wear an owned outfit, or
---     equip a calling card, title, kill effect or charm (M6); the card, title
+--     equip headgear, a calling card, title, kill effect or charm (M6); the card, title
 --     and effect are mirrored in player attributes for other clients;
 --   * SaveSettings: the player's settings (Shared/Settings), saved in the profile;
 --   * Robux Merit packs (developer products, Shared/Progression/MeritPacks);
@@ -19,6 +19,8 @@ local Workspace = game:GetService("Workspace")
 
 local Career = require(ReplicatedStorage.Shared.Progression.Career)
 local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
+local SoldierGear = require(ReplicatedStorage.Shared.Cosmetics.SoldierGear)
+local SoldierKit = require(ReplicatedStorage.Shared.Cosmetics.SoldierKit)
 local MeritPacks = require(ReplicatedStorage.Shared.Progression.MeritPacks)
 local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
 local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
@@ -31,7 +33,6 @@ local Validate = require(ReplicatedStorage.Shared.Net.Validate)
 local AnalyticsReporter = require(script.Parent.AnalyticsReporter)
 local ProgressionService = require(script.Parent.ProgressionService)
 local SoldierBuild = require(script.Parent.SoldierBuild)
-local SoldierGear = require(script.Parent.SoldierGear)
 local SoldierService = require(script.Parent.SoldierService)
 
 local CareerService = {}
@@ -53,16 +54,14 @@ local function allowed(limiter: RateLimiter.Limiter, player: Player): boolean
 	return RateLimiter.tryConsume(limiter, tostring(player.UserId), Workspace:GetServerTimeNow())
 end
 
-local function rgb(triple: { number }): Color3
-	return Color3.fromRGB(triple[1], triple[2], triple[3])
-end
-
 -- Outfits -------------------------------------------------------------------
 
-local function outfitFor(player: Player): Catalog.Item
+local function kitFor(player: Player): SoldierKit.Kit
 	local profile = ProgressionService.profile(player)
-	local id = if profile then profile.equipped.outfit else Catalog.DEFAULT_OUTFIT
-	return Catalog.get("Outfit", id) or Catalog.get("Outfit", Catalog.DEFAULT_OUTFIT) :: Catalog.Item
+	return SoldierKit.of(
+		if profile then profile.equipped.outfit else Catalog.DEFAULT_OUTFIT,
+		if profile then profile.equipped.headgear else ""
+	)
 end
 
 local function isClothing(instance: Instance): boolean
@@ -74,14 +73,14 @@ local function isClothing(instance: Instance): boolean
 	return false
 end
 
-local function paintBody(character: Model, outfit: Catalog.Item)
+local function paintBody(character: Model, kit: SoldierKit.Kit)
 	local colors = character:FindFirstChildOfClass("BodyColors")
 	if not colors then
 		colors = Instance.new("BodyColors")
 		colors.Parent = character
 	end
 	local body = colors :: BodyColors
-	local shirt, pants = rgb(outfit.colors.shirt), rgb(outfit.colors.pants)
+	local shirt, pants = kit.shirt, kit.pants
 	body.TorsoColor3 = shirt
 	body.LeftArmColor3 = shirt
 	body.RightArmColor3 = shirt
@@ -119,15 +118,15 @@ local function fitArmband(player: Player, character: Model)
 end
 
 local function dressCharacter(player: Player, character: Model)
-	local outfit = outfitFor(player)
+	local kit = kitFor(player)
 	for _, child in character:GetChildren() do
 		if isClothing(child) then
 			child:Destroy()
 		end
 	end
-	paintBody(character, outfit)
+	paintBody(character, kit)
 	SoldierBuild.apply(character)
-	SoldierGear.fit(character, rgb(outfit.colors.shirt))
+	SoldierGear.fit(character, kit)
 	fitArmband(player, character)
 end
 
@@ -138,14 +137,9 @@ local function soldierFor(player: Player): Soldier.Look
 	return if profile then profile.equipped.soldier else Soldier.DEFAULT
 end
 
-local function coloursFor(player: Player): SoldierService.Colours
-	local outfit = outfitFor(player)
-	return { shirt = rgb(outfit.colors.shirt), pants = rgb(outfit.colors.pants) }
-end
-
 -- The description a player spawns with (SpawnService).
 function CareerService.describe(player: Player): HumanoidDescription?
-	return SoldierService.describe(soldierFor(player), coloursFor(player))
+	return SoldierService.describe(soldierFor(player), kitFor(player))
 end
 
 -- Puts the player's current soldier on their live character, if any.
@@ -182,7 +176,7 @@ local function onEquipSoldier(player: Player, raw: unknown)
 	SoldierService.showPreview(
 		player,
 		if saved then soldierFor(player) else Soldier.sanitize(look),
-		coloursFor(player)
+		kitFor(player)
 	)
 	if changed then
 		task.spawn(refreshSoldier, player)
@@ -196,7 +190,11 @@ local function onCharacterAdded(player: Player, character: Model)
 		if isClothing(child) then
 			task.defer(child.Destroy, child)
 		elseif child:IsA("BodyColors") then
-			task.defer(paintBody, character, outfitFor(player))
+			task.defer(paintBody, character, kitFor(player))
+		elseif child.Name == "Head" and child:IsA("BasePart") then
+			-- Roblox swaps the head just after the character arrives, and a hat
+			-- welded to the old one would fall off the map.
+			task.defer(SoldierGear.fit, character, kitFor(player), false)
 		end
 	end)
 	dressCharacter(player, character)
@@ -270,8 +268,13 @@ local function onEquipCosmetic(player: Player, rawKind: unknown, rawId: unknown,
 		return updated, if updated then nil else "you don't own that yet"
 	end)
 	remote:FireClient(player, ok, message)
-	if ok and kind == "Outfit" and player.Character then
-		dressCharacter(player, player.Character)
+	if ok and (kind == "Outfit" or kind == "Headgear") then
+		SoldierService.showPreview(player, soldierFor(player), kitFor(player))
+		if kind == "Headgear" then
+			task.spawn(refreshSoldier, player) -- a hat also hides or brings back the hair
+		elseif player.Character then
+			dressCharacter(player, player.Character)
+		end
 	end
 	if ok then
 		publishCosmetics(player)

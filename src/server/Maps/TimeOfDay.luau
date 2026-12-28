@@ -151,6 +151,9 @@ end
 -- The lighting for `map` at `time`: the map's own at its native time, else a
 -- new table; dusk and night never darker than their floor.
 function TimeOfDay.lighting(map: MapKit.Lighting, time: Time): MapKit.Lighting
+	if map.indoors then
+		return readable(map, TimeOfDay.nativeOf(map))
+	end
 	if time == TimeOfDay.nativeOf(map) then
 		return readable(map, time)
 	end

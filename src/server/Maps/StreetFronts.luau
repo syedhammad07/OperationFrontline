@@ -15,7 +15,7 @@ local WalkGrid = require(script.Parent.WalkGrid)
 local StreetFronts = {}
 
 StreetFronts.MAX_ADDED = 1100 -- parts per map
-StreetFronts.MAP_PARTS = 5450 -- and none past this many in all
+StreetFronts.MAP_PARTS = 5600 -- and none past this many in all
 
 local MIN_WALL_HEIGHT = 9 -- of wall above the street
 local MIN_RUN = 7 -- studs of plain wall worth dressing
@@ -25,6 +25,7 @@ local BEYOND_EDGE = 8 -- walls just past the invisible boundary are seen too
 local DETAIL_DEPTH = 1.7 -- decoration this near the wall counts as dressing
 local SLOT = 8 -- studs per door or window
 local FLOOR = 10
+local OVERHANG = 1.5 -- a wall starting this far up has a passage under it, not a door
 local MAX_UPPER_FLOORS = 2 -- above that nobody looks
 local STAND_IN = "SkylineWindows" -- the plain windows CityProps.skyline gives far buildings
 local DRESSED_TO = 28 -- studs up: stand-ins above this stay
@@ -148,7 +149,7 @@ local function plainRuns(
 		local point = start + along * at
 		local spot = point + out * REACH
 		local street = streetAt(near, wall, spot.X, spot.Z)
-		if street and not walked(spot.X, spot.Z, street) then
+		if street and (wall.lo.Y > street + OVERHANG or not walked(spot.X, spot.Z, street)) then
 			street = nil
 		end
 		local plain = street ~= nil and not dressed(near, wall, point, out, street)
@@ -237,16 +238,13 @@ local function streetLevel(run: Run, look: Look, rand: CityKit.Random)
 				look.trim,
 				Enum.Material.Concrete
 			)
-			piece(
-				run,
-				"Door",
+			local position = run.origin + run.along * at + Vector3.new(0, 3.6, 0) + run.out * 0.28
+			CityKit.door(
+				run.folder,
 				"FrontDoor",
-				Vector3.new(3.6, 7.2, 0.4),
-				at,
-				3.6,
-				0.28,
-				CityKit.pick(rand, DOORS),
-				Enum.Material.Wood
+				Vector2.new(3.6, 7.2),
+				CFrame.lookAt(position, position + run.out),
+				CityKit.pick(rand, DOORS)
 			)
 		elseif roll < 0.46 then
 			piece(

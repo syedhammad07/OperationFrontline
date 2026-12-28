@@ -3,11 +3,10 @@
 -- becomes a list of layers (source, volume, playback speed). The client's
 -- AudioController plays them; keeping the choices here makes them testable.
 --
--- Guns, reloads, impacts and body hits are real recordings from the Pro Sound
--- Effects library, which Roblox licenses for use in any experience. Each one
--- was loaded and measured in Studio: a shot starts within 0.02 s, and `peak`
--- is its PlaybackLoudness, so a quiet recording is turned up to match a loud
--- one. If a recording cannot load, SoundBank.backup gives a bundled sound.
+-- The recordings themselves, and how each was measured, are in Recordings. If
+-- one cannot load, SoundBank.backup gives a bundled sound instead.
+
+local Recordings = require("./Recordings")
 
 local SoundBank = {}
 
@@ -21,60 +20,13 @@ export type Layer = {
 	read muffle: number?, -- decibels taken off the high end (walls, distance)
 }
 
-type Recording = { read id: string, read peak: number, read start: number?, read length: number? }
+type Recording = Recordings.Recording
 
-local function recording(id: number, peak: number, start: number?, length: number?): Recording
-	return table.freeze({ id = `rbxassetid://{id}`, peak = peak, start = start, length = length })
-end
-
-SoundBank.RECORDINGS = table.freeze({
-	-- Gunshots
-	M4 = recording(9113188670, 560),
-	M4Street = recording(9113176563, 514),
-	M4Deep = recording(9113180098, 560),
-	Aug = recording(9113177553, 298),
-	AugShort = recording(9113177537, 294),
-	Galil = recording(9114551018, 499),
-	GalilFar = recording(9114551929, 400),
-	Ak = recording(9116337462, 500),
-	AkDry = recording(9114727659, 441),
-	Car16 = recording(9116335273, 368),
-	Barrett = recording(9118174539, 258),
-	BarrettB = recording(9118173988, 257),
-	Uzi = recording(9114728959, 470),
-	UziClose = recording(9114725984, 473),
-	Shotgun = recording(9112912844, 238),
-	ShotgunHeavy = recording(9114721987, 282),
-	Beretta = recording(9114718333, 625),
-	Magnum = recording(9117397964, 303),
-	MagnumB = recording(9117397684, 313),
-	Suppressed = recording(9119135495, 443),
-	-- Handling
-	MagOut = recording(9113104176, 132, 0.04, 0.26),
-	MagIn = recording(9113104176, 362, 0.33, 0.5),
-	Rack = recording(9116341721, 55),
-	Pump = recording(9112911339, 112),
-	Shell = recording(9112912000, 120),
-	Cloth = recording(9113823745, 22, 0.08, 0.5),
-	-- Impacts
-	Wall = recording(9113632382, 336),
-	Metal = recording(9116684733, 349),
-	Wood = recording(9120962232, 180),
-	Dirt = recording(9118768256, 54, 0.18, 0.4),
-	Body = recording(9113568548, 241),
-	Whiz = recording(9113634361, 173),
-	Ricochet = recording(9113633916, 354, 0.08),
-	-- Things breaking, and boots coming down
-	Pottery = recording(9117859890, 303, 0.32, 1.3),
-	Splinter = recording(9120801590, 447, nil, 1.2),
-	Bulb = recording(9114593205, 50),
-	Box = recording(9113720176, 278),
-	Stomp = recording(9114523358, 74),
-})
+SoundBank.RECORDINGS = Recordings.NAMED
 
 local LOUDNESS = 300 -- the PlaybackLoudness every recording is levelled to
 
-local function real(
+function SoundBank.real(
 	name: string,
 	from: Recording,
 	volume: number,
@@ -92,6 +44,8 @@ local function real(
 		muffle = muffle,
 	})
 end
+
+local real = SoundBank.real
 
 -- Sounds bundled with the Roblox client; no upload or licence needed.
 SoundBank.SOURCES = table.freeze({
@@ -153,7 +107,17 @@ SoundBank.KILL_SOUND_ORDER = table.freeze({ "Chime", "Ping", "Bass", "Glass", "F
 SoundBank.CLOSE_RANGE = 60
 SoundBank.MID_RANGE = 250
 
-export type Surface = "Concrete" | "Metal" | "Wood" | "Glass" | "Dirt" | "Grass" | "Water"
+export type Surface =
+	"Concrete"
+	| "Tile"
+	| "Metal"
+	| "Wood"
+	| "Glass"
+	| "Dirt"
+	| "Gravel"
+	| "Grass"
+	| "Snow"
+	| "Water"
 export type Stance = "Walk" | "Sprint" | "Crouch"
 export type HitKind = "Body" | "Head" | "Kill"
 export type UiKind = "Hover" | "Select" | "Back"
@@ -196,6 +160,46 @@ local VOICES: { [string]: Identity } = {
 	P9Service = voice(R.Beretta, 1, 0.5),
 	HornetMP = voice(R.Beretta, 1.16, 0.46),
 	Mag44 = voice(R.Magnum, 1, 0.65),
+	PennantA2 = voice(R.Car16, 0.92, 0.62),
+	FalchionF7 = voice(R.AugShort, 1, 0.58),
+	Harrier300 = voice(R.Suppressed, 1, 0.5),
+	Moray74 = voice(R.AkDry, 1.1, 0.62),
+	Atlas68 = voice(R.Galil, 1.04, 0.68),
+	Sabre3 = voice(R.Aug, 1.14, 0.6),
+	Duet2 = voice(R.GalilFar, 1.06, 0.68),
+	Volley5 = voice(R.M4Street, 1.22, 0.56),
+	Cadence4 = voice(R.AkDry, 1.24, 0.58),
+	RapierBR = voice(R.Car16, 0.8, 0.7),
+	Cicada10 = voice(R.Uzi, 1.19, 0.48),
+	Barrow9 = voice(R.Uzi, 0.92, 0.52),
+	Tansy40 = voice(R.UziClose, 1.01, 0.56),
+	Drumlin45 = voice(R.Uzi, 0.8, 0.6),
+	Asp57 = voice(R.AugShort, 1.14, 0.46),
+	Heron308 = voice(R.BarrettB, 1.27, 0.85),
+	Whisper300 = voice(R.Suppressed, 0.82, 0.75),
+	Talon7 = voice(R.BarrettB, 1, 0.85),
+	Halyard416 = voice(R.Barrett, 1.05, 0.95),
+	Scythe50 = voice(R.Barrett, 0.8, 1),
+	Pilgrim30 = voice(R.M4, 0.87, 0.78),
+	CondorSR = voice(R.M4Deep, 1.02, 0.7),
+	VesperBP = voice(R.Aug, 0.84, 0.72),
+	Ranger65 = voice(R.GalilFar, 0.93, 0.8),
+	Scout7 = voice(R.MagnumB, 0.95, 0.72),
+	Mauler8 = voice(R.ShotgunHeavy, 1.01, 0.85),
+	Cyclone12 = voice(R.Shotgun, 1.27, 0.72),
+	Sawtooth20 = voice(R.ShotgunHeavy, 1.14, 0.8),
+	Tandem12 = voice(R.Shotgun, 0.86, 0.8),
+	Coachman12 = voice(R.ShotgunHeavy, 1.27, 0.82),
+	Rampart556 = voice(R.M4Deep, 1.2, 0.66),
+	Goliath762 = voice(R.GalilFar, 0.8, 0.8),
+	Torrent6 = voice(R.M4, 1.24, 0.62),
+	Paxton08 = voice(R.Ak, 0.82, 0.74),
+	Bulwark8 = voice(R.AkDry, 0.98, 0.78),
+	Pike45 = voice(R.Beretta, 0.86, 0.6),
+	Gavel357 = voice(R.Magnum, 1.14, 0.62),
+	Colossus50 = voice(R.MagnumB, 1.08, 0.75),
+	Quill7 = voice(R.Magnum, 1.28, 0.52),
+	Trident9 = voice(R.Beretta, 1.29, 0.46),
 }
 
 -- A gun without its own entry borrows its class's voice.
@@ -216,7 +220,12 @@ local MATERIAL_SURFACE: { [string]: Surface } = {
 	Brick = "Concrete",
 	Cobblestone = "Concrete",
 	Pavement = "Concrete",
-	Marble = "Concrete",
+	Marble = "Tile",
+	CeramicTiles = "Tile",
+	ClayRoofTiles = "Tile",
+	RoofShingles = "Tile",
+	Plaster = "Concrete",
+	Limestone = "Concrete",
 	Granite = "Concrete",
 	Basalt = "Concrete",
 	Asphalt = "Concrete",
@@ -239,35 +248,46 @@ local MATERIAL_SURFACE: { [string]: Surface } = {
 	Ground = "Dirt",
 	Mud = "Dirt",
 	Rock = "Dirt",
+	Pebble = "Gravel",
 	Salt = "Dirt",
 	Sandstone = "Dirt",
 	Grass = "Grass",
 	LeafyGrass = "Grass",
-	Snow = "Grass",
+	Carpet = "Grass",
+	Snow = "Snow",
 	Water = "Water",
 }
 
-local SURFACE_STEP_SPEED: { [Surface]: number } = {
-	Concrete = 1.0,
-	Metal = 1.35,
-	Wood = 0.85,
-	Glass = 1.5,
-	Dirt = 0.75,
-	Grass = 0.65,
-	Water = 0.6,
+-- Which takes a floor uses, and how they are pitched. Glass and tiles ring
+-- higher than a pavement under the same boot.
+local SURFACE_STEP: { [Surface]: { takes: string, speed: number, volume: number } } = {
+	Concrete = { takes = "Hard", speed = 1, volume = 1 },
+	Tile = { takes = "Hard", speed = 1.22, volume = 1 },
+	Glass = { takes = "Hard", speed = 1.45, volume = 0.9 },
+	Metal = { takes = "Metal", speed = 1, volume = 0.9 },
+	Wood = { takes = "Wood", speed = 0.9, volume = 0.85 },
+	Dirt = { takes = "Dirt", speed = 0.9, volume = 0.75 },
+	Gravel = { takes = "Gravel", speed = 1, volume = 0.9 },
+	Grass = { takes = "Grass", speed = 0.9, volume = 0.6 },
+	Snow = { takes = "Snow", speed = 0.9, volume = 0.75 },
+	Water = { takes = "Water", speed = 1, volume = 0.9 },
 }
 
-local SURFACE_IMPACT: { [Surface]: { from: Recording, volume: number, speed: number } } = {
-	Concrete = { from = R.Wall, volume = 0.25, speed = 1.15 },
-	Metal = { from = R.Metal, volume = 0.25, speed = 1.2 },
-	Wood = { from = R.Wood, volume = 0.25, speed = 1 },
-	Glass = { from = R.Metal, volume = 0.18, speed = 1.9 },
-	Dirt = { from = R.Dirt, volume = 0.2, speed = 1 },
-	Grass = { from = R.Dirt, volume = 0.16, speed = 0.8 },
-	Water = { from = R.Dirt, volume = 0.1, speed = 1.3 },
+local SURFACE_IMPACT: { [Surface]: { takes: string, volume: number, speed: number } } = {
+	Concrete = { takes = "Hard", volume = 0.25, speed = 1.15 },
+	Tile = { takes = "Hard", volume = 0.25, speed = 1.35 },
+	Metal = { takes = "Metal", volume = 0.25, speed = 1.1 },
+	Wood = { takes = "Wood", volume = 0.25, speed = 1 },
+	Glass = { takes = "Glass", volume = 0.22, speed = 1.2 },
+	Dirt = { takes = "Dirt", volume = 0.2, speed = 1 },
+	Gravel = { takes = "Dirt", volume = 0.22, speed = 1.2 },
+	Grass = { takes = "Dirt", volume = 0.16, speed = 0.8 },
+	Snow = { takes = "Dirt", volume = 0.14, speed = 0.7 },
+	Water = { takes = "Dirt", volume = 0.1, speed = 1.3 },
 }
 
-local STANCE_STEP_VOLUME: { [Stance]: number } = { Walk = 0.35, Sprint = 0.6, Crouch = 0.12 }
+-- Against the guns' 0.5 to 1: there to be listened for, never in the way.
+local STANCE_STEP_VOLUME: { [Stance]: number } = { Walk = 0.11, Sprint = 0.2, Crouch = 0.04 }
 SoundBank.ENEMY_STEP_BOOST = 1.4 -- the GDD: enemies louder than team-mates
 
 local function layer(name: string, source: string, volume: number, speed: number): Layer
@@ -417,12 +437,24 @@ local BACKUPS: { [string]: { source: string, speed: number } } = {
 	LandFloor = { source = "step", speed = 0.6 },
 	Gear = { source = "step", speed = 1.6 },
 	Drop = { source = "thud", speed = 0.7 },
+	JumpStep = { source = "land", speed = 1.3 },
+	Slide = { source = "land", speed = 0.7 },
+	Ricochet = { source = "ping", speed = 1.8 },
+	Door = { source = "thud", speed = 0.6 },
+	Grab = { source = "snap", speed = 0.9 },
+	Swing = { source = "snap", speed = 0.7 },
+	Strike = { source = "thud", speed = 1 },
 }
 function SoundBank.backup(failed: Layer): Layer
 	local choice = BACKUPS[failed.name]
 	local isImpact = string.sub(failed.name, 1, 6) == "Impact"
-	local source = if choice then choice.source elseif isImpact then "blast" else "click"
-	local speed = if choice then choice.speed elseif isImpact then 7 else 1.2
+	local isStep = string.sub(failed.name, 1, 4) == "Step"
+	local source = if choice
+		then choice.source
+		elseif isImpact then "blast"
+		elseif isStep then "land"
+		else "click"
+	local speed = if choice then choice.speed elseif isImpact then 7 elseif isStep then 1.5 else 1.2
 	return layer(
 		failed.name,
 		(SoundBank.SOURCES :: any)[source],
@@ -433,24 +465,21 @@ end
 
 -- Every recording's id, for loading them before the first match.
 function SoundBank.recordingIds(): { string }
-	local seen: { [string]: boolean } = {}
-	local ids: { string } = {}
-	for _, item in SoundBank.RECORDINGS :: { [string]: Recording } do
-		if not seen[item.id] then
-			seen[item.id] = true
-			table.insert(ids, item.id)
-		end
-	end
-	return ids
+	return Recordings.ids()
 end
 
--- Which of the seven surfaces a Roblox material name sounds like.
+-- Which surface a Roblox material name sounds like.
 function SoundBank.surface(materialName: string): Surface
 	return MATERIAL_SURFACE[materialName] or "Concrete"
 end
 
+-- One take out of several: any whole number, counted round.
+local function pickTake(takes: { Recording }, take: number?): Recording
+	return takes[((take or 1) - 1) % #takes + 1]
+end
+
 -- A bullet striking a surface, or a body (armour, never flesh: no gore).
-function SoundBank.impact(materialName: string, onCharacter: boolean): Layer
+function SoundBank.impact(materialName: string, onCharacter: boolean, take: number?): Layer
 	if onCharacter then
 		return real("ImpactBody", R.Body, 0.3, 1.1)
 	end
@@ -459,14 +488,42 @@ function SoundBank.impact(materialName: string, onCharacter: boolean): Layer
 		return layer("ImpactWater", SoundBank.SOURCES.water, 0.4, 1.4)
 	end
 	local hit = SURFACE_IMPACT[surface]
-	return real(`Impact{surface}`, hit.from, hit.volume, hit.speed)
+	return real(`Impact{surface}`, pickTake(Recordings.STRIKES[hit.takes], take), hit.volume, hit.speed)
 end
 
-function SoundBank.footstep(materialName: string, stance: Stance, enemy: boolean): Layer
+-- The whine of a round glancing off something hard, or nil if it would not.
+function SoundBank.ricochet(materialName: string): Layer?
 	local surface = SoundBank.surface(materialName)
-	local volume = STANCE_STEP_VOLUME[stance] * (if enemy then SoundBank.ENEMY_STEP_BOOST else 1)
-	local source = if surface == "Water" then SoundBank.SOURCES.water else SoundBank.SOURCES.step
-	return layer(`Step{surface}`, source, volume, SURFACE_STEP_SPEED[surface])
+	if surface ~= "Metal" and surface ~= "Concrete" and surface ~= "Tile" then
+		return nil
+	end
+	return real("Ricochet", R.Ricochet, if surface == "Metal" then 0.24 else 0.16, 1.05, 0.9)
+end
+
+-- A spent case landing by the player's boots.
+function SoundBank.casing(): Layer
+	return real("Casing", R.Casing, 0.05, 1.1)
+end
+
+function SoundBank.footstep(materialName: string, stance: Stance, enemy: boolean, take: number?): Layer
+	local surface = SoundBank.surface(materialName)
+	local floor = SURFACE_STEP[surface]
+	local volume = STANCE_STEP_VOLUME[stance]
+		* floor.volume
+		* (if enemy then SoundBank.ENEMY_STEP_BOOST else 1)
+	return real(`Step{surface}`, pickTake(Recordings.STEPS[floor.takes], take), volume, floor.speed)
+end
+
+-- Going down on one hip: boots and cloth, or stones thrown up on loose ground.
+function SoundBank.slide(materialName: string, enemy: boolean): { Layer }
+	local surface = SoundBank.surface(materialName)
+	local loose = surface == "Gravel" or surface == "Dirt" or surface == "Snow"
+	local loud = if enemy then SoundBank.ENEMY_STEP_BOOST else 1
+	local layers = { real("Slide", R.SlideCloth, 0.2 * loud, 0.95) }
+	if loose then
+		table.insert(layers, real("Slide", R.SlideGravel, 0.16 * loud, if surface == "Snow" then 0.75 else 1))
+	end
+	return layers
 end
 
 -- Studs travelled between footsteps.
@@ -479,12 +536,15 @@ local LAND_FLOOR: { [Surface]: { from: Recording, volume: number, speed: number 
 	Concrete = { from = R.Stomp, volume = 0.35, speed = 1 },
 	Metal = { from = R.Metal, volume = 0.3, speed = 0.7 },
 	Wood = { from = R.Wood, volume = 0.45, speed = 0.65 },
+	Tile = { from = R.Stomp, volume = 0.35, speed = 1.15 },
 	Glass = { from = R.Stomp, volume = 0.3, speed = 1.3 },
 	Dirt = { from = R.Dirt, volume = 0.45, speed = 0.8 },
+	Gravel = { from = R.SlideGravel, volume = 0.2, speed = 1.3 },
+	Snow = { from = R.Dirt, volume = 0.3, speed = 0.6 },
 	Grass = { from = R.Dirt, volume = 0.35, speed = 0.7 },
 }
 
-local JUMP_STEP = 0.5
+local JUMP_STEP = 1.1 -- against a walking step
 local JUMP_GEAR = 0.22
 local HEAVY_FALL = 60 -- studs per second: as loud as a landing gets
 
@@ -494,10 +554,10 @@ end
 
 -- Pushing off: the boots on that floor, and the kit shifting.
 function SoundBank.jump(materialName: string, enemy: boolean): { Layer }
-	local surface = SoundBank.surface(materialName)
-	local source = if surface == "Water" then SoundBank.SOURCES.water else SoundBank.SOURCES.step
+	local floor = SURFACE_STEP[SoundBank.surface(materialName)]
+	local volume = STANCE_STEP_VOLUME.Sprint * JUMP_STEP * floor.volume * boost(enemy)
 	return {
-		layer("JumpStep", source, JUMP_STEP * boost(enemy), SURFACE_STEP_SPEED[surface] * 0.85),
+		real("JumpStep", Recordings.STEPS[floor.takes][1], volume, floor.speed * 0.85),
 		real("Gear", R.Cloth, JUMP_GEAR * boost(enemy), 1.25),
 	}
 end
