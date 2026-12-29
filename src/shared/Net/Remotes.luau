@@ -38,8 +38,9 @@ local Remotes = {}
 --            for FlagDropped and a flag that went home by itself, whose flag it is),
 --            zone: string? (its letter), who: { number } (user ids it earns XP for))
 -- MatchResults: server -> one client (results: table, see MatchService.resultsFor)
--- MapVote:   server -> all clients (choices: { { id: string, name: string } }, endsAt: number);
---            client -> server (choice: integer 1..3)
+-- MapVote:   server -> all clients (choices: { { id, name, time, mode: string } },
+--            endsAt: number), and to anyone who joins during the vote;
+--            client -> server (choice: integer, 1 to the number of choices)
 -- ProfileSync: client -> server (no arguments) asks for a copy;
 --            server -> client (profile: table) sends the player's own profile
 --            (Profile.toStored without purchase ids) after every change.
@@ -48,10 +49,13 @@ local Remotes = {}
 -- OpenCrate: client -> server (no arguments);
 --            server -> client (result: { item, rarity, duplicate, merits }?, message: string?)
 -- EquipCosmetic: client -> server ("Skin", skinId or "", weaponId) or ("Outfit", outfitId)
---            or ("Card" | "Title", id) or ("KillEffect" | "Charm" | "Headgear", id or "");
+--            or ("Card" | "Title" | "Sight", id) or ("KillEffect" | "Charm" | "Headgear", id or "");
 --            server -> client (ok: boolean, message: string?). The server mirrors
 --            the equipped card, title and kill effect in the player attributes
 --            Card, Title and KillEffect, for other clients to draw.
+-- BuyCosmetic: client -> server (kind: string, id: string) buys a cosmetic that has
+--            a Merit price and equips it;
+--            server -> client (ok: boolean, message: string?)
 -- SaveSettings: client -> server (settings: table, see Shared/Settings); saved
 --            in the profile. No reply: the client already applied them.
 -- EquipSoldier: client -> server (look: { body, face, skin, hair, facialHair,
@@ -93,6 +97,7 @@ export type EventName =
 	| "UnlockWeapon"
 	| "OpenCrate"
 	| "EquipCosmetic"
+	| "BuyCosmetic"
 	| "SaveSettings"
 	| "Deploy"
 	| "EquipSoldier"
@@ -120,6 +125,7 @@ local EVENT_NAMES: { EventName } = {
 	"UnlockWeapon",
 	"OpenCrate",
 	"EquipCosmetic",
+	"BuyCosmetic",
 	"SaveSettings",
 	"Deploy",
 	"EquipSoldier",

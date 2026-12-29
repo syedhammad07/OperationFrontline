@@ -392,7 +392,6 @@ end
 
 local function onPlayerRemoving(player: Player)
 	combat[player] = nil
-	ShotTally.forget(player) -- a player who leaves mid-match gets no match result
 	local key = tostring(player.UserId)
 	for _, limiters in fireLimiters do
 		for _, limiter in limiters do

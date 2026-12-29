@@ -3,9 +3,10 @@
 -- joins here, comes back after each death and before each match (Lobby), and
 -- enters the field with Deploy (Space or Enter). During play, M opens it again
 -- as a pause menu (Resume).
---   * left: the game's name and the menu (Deploy, Loadout, Customise,
---     Settings, How to play);
---   * right: the player's calling card, level and the match in progress;
+--   * left: the game's name and the menu (Deploy, Loadout, Customise, Soldier,
+--     Stats, Settings, How to play);
+--   * right: the player's calling card, level, career K/D, last result and the
+--     match in progress;
 --   * centre: the page chosen from the menu;
 --   * behind it: the camera drifts over the current map's menu shots, one
 --     after another ("Tour") or the one picked in Settings;
@@ -21,6 +22,7 @@ local TextChatService = game:GetService("TextChatService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local CareerStats = require(ReplicatedStorage.Shared.Progression.CareerStats)
 local Xp = require(ReplicatedStorage.Shared.Progression.Xp)
 
 local CardView = require(script.Parent.CardView)
@@ -33,15 +35,17 @@ local LevelBar = require(script.Parent.LevelBar)
 local Lobby = require(script.Parent.Lobby)
 local MusicPlayer = require(script.Parent.Parent.Audio.MusicPlayer)
 local Missions = require(ReplicatedStorage.Shared.Progression.Missions)
+local PassportPanel = require(script.Parent.PassportPanel)
 local ProfileClient = require(script.Parent.Parent.Progression.ProfileClient)
 local SettingsClient = require(script.Parent.Parent.Settings.SettingsClient)
 local SettingsPanel = require(script.Parent.SettingsPanel)
+local StatsPanel = require(script.Parent.StatsPanel)
 local UiKit = require(script.Parent.UiKit)
 local WeaponPicker = require(script.Parent.WeaponPicker)
 
 local HomeScreen = {}
 
-type Page = "Home" | "Customise" | "Soldier" | "Settings" | "HowTo"
+type Page = "Home" | "Customise" | "Soldier" | "Passport" | "Stats" | "Settings" | "HowTo"
 
 local SHOT_SECONDS = 9 -- each menu shot in the tour
 local GLIDE_FORWARD = 0.3 -- studs forward for each stud sideways (MenuGlide measures the room)
@@ -57,7 +61,8 @@ local HOW_TO_PLAY = table.concat({
 	"Domination: stand in zones A, B and C to take them; each one you hold",
 	"earns points; first to 150. Capture the Flag: bring the enemy's flag to",
 	"yours; first to 5. Free For All: everyone is an enemy; first to 25 kills.",
-	"You vote for the next map and mode after each match.",
+	"After each match the group votes on the next map; most votes wins.",
+	"Winning in a city stamps your passport.",
 	"",
 	"<b>Move</b>",
 	"WASD move, Space jump, Shift sprint (tap it twice for a burst of speed)",
@@ -69,6 +74,7 @@ local HOW_TO_PLAY = table.concat({
 	"",
 	"<b>Menus</b>",
 	"B loadout (guns, attachments, skins), Tab scoreboard, M this menu",
+	"M > Stats: your career and everyone else's kill/death ratio",
 	"Settings > Display: first or third person view, death replay on or off",
 	"",
 	"<b>Tips</b>",
@@ -79,6 +85,7 @@ local HOW_TO_PLAY = table.concat({
 	"lobby: change guns if you like and press Deploy or Space to go back in.",
 }, "\n")
 
+local RESULT_WORDS: { [string]: string } = { Win = "won", Loss = "lost", Draw = "drew" }
 local PHASE_NAMES: { [string]: string } = {
 	Waiting = "Waiting for players",
 	WarmUp = "Warm-up",
@@ -97,6 +104,7 @@ local cardHolder: Frame
 local rightColumn: Frame
 local levelBar: LevelBar.Bar
 local walletLabel: TextLabel
+local recordLabel: TextLabel -- career K/D and how the last match went
 local hintLabel: TextLabel
 local matchLabel: TextLabel
 local missionLabel: TextLabel
@@ -214,6 +222,13 @@ local function refreshCard()
 		`<b>{UiKit.thousands(profile.merits)}</b> Merits, <b>{profile.crates}</b> {if profile.crates == 1
 			then "crate"
 			else "crates"}`
+	local last = profile.history[1]
+	recordLabel.Text = `Career K/D <b>{CareerStats.ratioText(profile.kills, profile.deaths)}</b>`
+		.. (
+			if last
+				then `   Last match: <b>{RESULT_WORDS[last.result] or last.result}</b>, {last.kills} kills, {last.deaths} deaths`
+				else ""
+		)
 end
 
 -- Today's three missions with progress, the first-win bonus and the reset.
@@ -376,7 +391,7 @@ end
 
 local function menuButton(parent: Instance, label: string, order: number, onClick: () -> ()): TextButton
 	local button =
-		UiKit.button(parent, label, UDim2.fromOffset(260, 48), UDim2.fromOffset(0, 120 + order * 56), onClick)
+		UiKit.button(parent, label, UDim2.fromOffset(260, 40), UDim2.fromOffset(0, 116 + order * 45), onClick)
 	button.Text = label
 	button.TextSize = 22
 	button.Font = UiKit.FONT_DISPLAY
@@ -394,7 +409,7 @@ local function buildLeft()
 	left.Size = UDim2.fromOffset(300, 500)
 	left.Position = UDim2.fromOffset(48, 70)
 	left.Parent = gui
-	UiKit.fit(left, 900, 580)
+	UiKit.fit(left, 900, 600)
 	local title =
 		UiKit.text(left, "Title", UDim2.fromOffset(520, 48), UDim2.new(), 40, Enum.TextXAlignment.Left)
 	title.FontFace = Font.new(Font.fromEnum(UiKit.FONT_DISPLAY).Family, Enum.FontWeight.Bold)
@@ -418,6 +433,8 @@ local function buildLeft()
 		{
 			{ page = "Customise" :: Page, text = "Customise" },
 			{ page = "Soldier" :: Page, text = "Soldier" },
+			{ page = "Passport" :: Page, text = "Passport" },
+			{ page = "Stats" :: Page, text = "Stats" },
 			{ page = "Settings" :: Page, text = "Settings" },
 			{ page = "HowTo" :: Page, text = "How to play" },
 		}
@@ -444,29 +461,40 @@ local function buildRight()
 	right.Name = "Player"
 	right.BackgroundTransparency = 1
 	right.AnchorPoint = Vector2.new(1, 0)
-	right.Size = UDim2.fromOffset(380, 486)
+	right.Size = UDim2.fromOffset(380, 508)
 	right.Position = UDim2.new(1, -40, 0, 74)
 	right.Parent = gui
-	UiKit.fit(right, 900, 580)
+	UiKit.fit(right, 900, 600)
 	cardHolder = Instance.new("Frame")
 	cardHolder.Name = "CardHolder"
 	cardHolder.BackgroundTransparency = 1
 	cardHolder.Size = UDim2.fromOffset(380, 92)
 	cardHolder.Parent = right
 	levelBar = LevelBar.new(right, 380, UDim2.fromOffset(0, 98))
+	local recordPanel =
+		UiKit.panel(right, "RecordPanel", UDim2.fromOffset(380, 42), UDim2.fromOffset(0, 165), Vector2.zero)
+	recordPanel.BackgroundTransparency = UiKit.SOLID -- readable over a bright map
 	walletLabel = UiKit.text(
-		right,
+		recordPanel,
 		"Wallet",
-		UDim2.fromOffset(380, 20),
-		UDim2.fromOffset(12, 164),
+		UDim2.new(1, -24, 0, 18),
+		UDim2.fromOffset(12, 3),
 		14,
 		Enum.TextXAlignment.Left
 	)
-	HomeLoadout.build(right, 380, UDim2.fromOffset(0, 190), function()
+	recordLabel = UiKit.text(
+		recordPanel,
+		"Record",
+		UDim2.new(1, -24, 0, 18),
+		UDim2.fromOffset(12, 21),
+		14,
+		Enum.TextXAlignment.Left
+	)
+	HomeLoadout.build(right, 380, UDim2.fromOffset(0, 212), function()
 		onLoadout()
 	end)
 	local matchPanel =
-		UiKit.panel(right, "Match", UDim2.fromOffset(380, 74), UDim2.fromOffset(0, 292), Vector2.zero)
+		UiKit.panel(right, "Match", UDim2.fromOffset(380, 74), UDim2.fromOffset(0, 314), Vector2.zero)
 	matchPanel.BackgroundTransparency = UiKit.SOLID
 	levelBar.frame.BackgroundTransparency = UiKit.SOLID
 	matchLabel = UiKit.text(
@@ -480,7 +508,7 @@ local function buildRight()
 	matchLabel.TextYAlignment = Enum.TextYAlignment.Top
 	matchLabel.TextWrapped = true
 	local missionPanel =
-		UiKit.panel(right, "Missions", UDim2.fromOffset(380, 114), UDim2.fromOffset(0, 372), Vector2.zero)
+		UiKit.panel(right, "Missions", UDim2.fromOffset(380, 114), UDim2.fromOffset(0, 394), Vector2.zero)
 	missionLabel = UiKit.text(
 		missionPanel,
 		"Info",
@@ -521,6 +549,8 @@ local function buildPages()
 	SettingsPanel.build(pageFrame("Settings"))
 	CustomisePanel.build(pageFrame("Customise"))
 	SoldierPanel.build(pageFrame("Soldier"))
+	PassportPanel.build(pageFrame("Passport"))
+	StatsPanel.build(pageFrame("Stats"))
 	local howTo = pageFrame("HowTo")
 	local text = UiKit.text(howTo, "Text", UDim2.fromScale(1, 1), UDim2.new(), 16, Enum.TextXAlignment.Left)
 	text.TextYAlignment = Enum.TextYAlignment.Top
@@ -556,7 +586,7 @@ local function buildBackdrop()
 	gradient.Parent = leftFade
 end
 
--- Studio-only test hook: "Play", "Loadout", "Customise", "Soldier", "Settings", "HowTo",
+-- Studio-only test hook: "Play", "Loadout", "Customise", "Soldier", "Stats", "Settings", "HowTo",
 -- "Home", "Toggle", "Step:<setting>:<±1>", "Tab:<Kind>", "Page:<Sound|...>".
 local function onDevCommand()
 	local command = player:GetAttribute("OF_DevHome")
@@ -582,6 +612,8 @@ local function onDevCommand()
 	elseif
 		verb == "Customise"
 		or verb == "Soldier"
+		or verb == "Passport"
+		or verb == "Stats"
 		or verb == "Settings"
 		or verb == "HowTo"
 		or verb == "Home"

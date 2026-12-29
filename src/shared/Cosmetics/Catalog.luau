@@ -10,7 +10,9 @@
 --   "Skin:<id>"            a skin for every gun (level rewards, crates)
 --   "Skin:<id>@<weaponId>" a skin for one gun (camo challenges)
 --   "Outfit:<id>"          a character outfit; "Headgear:<id>" a hat, helmet or mask
---   "Card:<id>", "Title:<id>", "KillEffect:<id>", "Charm:<id>"
+--   "Card:<id>", "Title:<id>", "KillEffect:<id>", "Charm:<id>",
+--   "Sight:<id>"
+-- Items whose source is "Default" belong to everyone and are not stored.
 
 local CatalogTypes = require("./CatalogTypes")
 local Headgear = require("./Headgear")
@@ -35,10 +37,12 @@ Catalog.KINDS = table.freeze({
 	"Title",
 	"KillEffect",
 	"Charm",
+	"Sight",
 }) :: { Kind }
 Catalog.DEFAULT_OUTFIT = "Recruit"
 Catalog.DEFAULT_CARD = "Recruit"
 Catalog.DEFAULT_TITLE = "Recruit"
+Catalog.DEFAULT_SIGHT = "Red"
 -- Kinds you can take off (an empty id): the rest always have one equipped.
 Catalog.OPTIONAL_KINDS =
 	table.freeze({ KillEffect = true, Charm = true, Headgear = true }) :: { [string]: boolean }
@@ -116,7 +120,29 @@ local function charm(id: string, name: string, rarity: Rarity, source: Source, s
 	}
 end
 
+-- The colour of red dots, reticles and front posts. Everyone has the ones that
+-- show up best; a price in Merits marks the two that are only for show.
+local function sight(id: string, name: string, rarity: Rarity, main: RGB, price: number?): Item
+	return {
+		id = id,
+		kind = "Sight",
+		displayName = name,
+		rarity = rarity,
+		source = if price then "Shop" else "Default",
+		colors = { main = main },
+		price = price,
+	}
+end
+
 local ITEMS: { Item } = {
+	-- Sight colours.
+	sight("Red", "Signal Red", "Common", { 255, 60, 50 }),
+	sight("Green", "Range Green", "Common", { 70, 255, 90 }),
+	sight("Amber", "Amber", "Common", { 255, 176, 40 }),
+	sight("Cyan", "Ice Blue", "Common", { 70, 220, 255 }),
+	sight("White", "Flare White", "Common", { 245, 245, 240 }),
+	sight("Pink", "Hot Pink", "Epic", { 255, 80, 175 }, 750),
+	sight("Violet", "Ultraviolet", "Legendary", { 130, 60, 255 }, 1500),
 	-- Calling cards.
 	card(
 		"Recruit",

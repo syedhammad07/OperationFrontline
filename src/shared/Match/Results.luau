@@ -64,6 +64,12 @@ function Results.tookPart(activeSeconds: number, presentSeconds: number): boolea
 	return activeSeconds > 0 and activeSeconds >= presentSeconds / 2
 end
 
+-- Whether a match belongs on someone's record. One spent in the lobby from start
+-- to end does not: it would be a loss they never played.
+function Results.played(activeSeconds: number, kills: number, deaths: number): boolean
+	return activeSeconds > 0 or kills > 0 or deaths > 0
+end
+
 function Results.xpBreakdown(stats: Xp.MatchStats): XpParts
 	local rules = Xp.RULES
 	local parts: XpParts = {

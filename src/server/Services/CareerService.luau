@@ -5,8 +5,10 @@
 --   * EquipCosmetic: put an owned skin on a gun, wear an owned outfit, or
 --     equip headgear, a calling card, title, kill effect or charm (M6); the card, title
 --     and effect are mirrored in player attributes for other clients;
+--   * BuyCosmetic: spend Merits on a cosmetic that has a price (sight colours);
 --   * SaveSettings: the player's settings (Shared/Settings), saved in the profile;
---   * Robux Merit packs (developer products, Shared/Progression/MeritPacks);
+--   * Robux Merit packs and level skips (developer products,
+--     Shared/Progression/MeritPacks and LevelSkips);
 --   * the equipped outfit on every spawned character: uniform colours on the
 --     body, the player's clothing removed, and a team-colour armband.
 -- Every request is shape-checked (Validate), rate limited and then decided by
@@ -21,6 +23,7 @@ local Career = require(ReplicatedStorage.Shared.Progression.Career)
 local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
 local SoldierGear = require(ReplicatedStorage.Shared.Cosmetics.SoldierGear)
 local SoldierKit = require(ReplicatedStorage.Shared.Cosmetics.SoldierKit)
+local LevelSkips = require(ReplicatedStorage.Shared.Progression.LevelSkips)
 local MeritPacks = require(ReplicatedStorage.Shared.Progression.MeritPacks)
 local RateLimiter = require(ReplicatedStorage.Shared.Net.RateLimiter)
 local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
@@ -42,13 +45,21 @@ local CLOTHING_CLASSES = { "Shirt", "Pants", "ShirtGraphic" }
 
 local unlockLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 0.5 })
 local crateLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 1 })
+local buyLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 0.5 })
 local equipLimiter = RateLimiter.new({ capacity = 8, refillPerSecond = 2 })
 -- The client sends settings a moment after the last change; this allows bursts.
 local settingsLimiter = RateLimiter.new({ capacity = 4, refillPerSecond = 0.5 })
 -- Each soldier change rebuilds a preview model (and the live character).
 local soldierLimiter = RateLimiter.new({ capacity = 4, refillPerSecond = 1 })
 local rng = Random.new()
-local remotes: { unlock: RemoteEvent?, crate: RemoteEvent?, equip: RemoteEvent?, soldier: RemoteEvent? } = {}
+local remotes: {
+	unlock: RemoteEvent?,
+	crate: RemoteEvent?,
+	equip: RemoteEvent?,
+	buy: RemoteEvent?,
+	soldier: RemoteEvent?,
+} =
+	{}
 
 local function allowed(limiter: RateLimiter.Limiter, player: Player): boolean
 	return RateLimiter.tryConsume(limiter, tostring(player.UserId), Workspace:GetServerTimeNow())
@@ -281,6 +292,23 @@ local function onEquipCosmetic(player: Player, rawKind: unknown, rawId: unknown,
 	end
 end
 
+local function onBuyCosmetic(player: Player, rawKind: unknown, rawId: unknown)
+	local kind, id = Validate.buyCosmetic(rawKind, rawId)
+	local remote = remotes.buy
+	if not kind or not id or not remote or not allowed(buyLimiter, player) then
+		return
+	end
+	local before = ProgressionService.profile(player)
+	local ok, message = ProgressionService.update(player, function(profile)
+		return Career.buyItem(profile, kind :: Catalog.Kind, id)
+	end)
+	local after = ProgressionService.profile(player)
+	if ok and before and after then
+		AnalyticsReporter.merits(player, after.merits - before.merits, after.merits, "Shop", `{kind}_{id}`)
+	end
+	remote:FireClient(player, ok, message)
+end
+
 local function onSaveSettings(player: Player, raw: unknown)
 	if not Settings.isPlausible(raw) or not allowed(settingsLimiter, player) then
 		return
@@ -297,15 +325,29 @@ end
 
 local function processReceipt(info: { [string]: any }): Enum.ProductPurchaseDecision
 	local pack = MeritPacks.forProduct(info.ProductId)
+	local skip = LevelSkips.forProduct(info.ProductId)
 	local player = Players:GetPlayerByUserId(info.PlayerId)
-	if not pack or not player then
+	if not (pack or skip) or not player then
 		return Enum.ProductPurchaseDecision.NotProcessedYet -- retried when they rejoin
 	end
 	local before = ProgressionService.profile(player)
-	local decision = ProgressionService.grantPurchase(player, tostring(info.PurchaseId), pack.merits)
+	local receiptId = tostring(info.PurchaseId)
+	local decision = ProgressionService.grantPurchase(player, function(profile)
+		local updated = if skip
+			then Career.grantSkip(profile, receiptId, skip.levels)
+			else Career.grantPurchase(profile, receiptId, (pack :: MeritPacks.Pack).merits)
+		return updated
+	end)
 	local after = ProgressionService.profile(player)
 	if before and after and after.merits > before.merits then
-		AnalyticsReporter.merits(player, pack.merits, after.merits, "IAP", "MeritPack")
+		local gained = after.merits - before.merits
+		AnalyticsReporter.merits(
+			player,
+			gained,
+			after.merits,
+			"IAP",
+			if skip then "LevelSkip" else "MeritPack"
+		)
 	end
 	return decision
 end
@@ -326,6 +368,7 @@ local function onPlayerRemoving(player: Player)
 	RateLimiter.forget(unlockLimiter, key)
 	RateLimiter.forget(crateLimiter, key)
 	RateLimiter.forget(equipLimiter, key)
+	RateLimiter.forget(buyLimiter, key)
 	RateLimiter.forget(settingsLimiter, key)
 	RateLimiter.forget(soldierLimiter, key)
 	SoldierService.forget(player)
@@ -339,6 +382,8 @@ function CareerService.start()
 	Remotes.event("UnlockWeapon").OnServerEvent:Connect(onUnlockWeapon)
 	Remotes.event("OpenCrate").OnServerEvent:Connect(onOpenCrate)
 	Remotes.event("EquipCosmetic").OnServerEvent:Connect(onEquipCosmetic)
+	remotes.buy = Remotes.event("BuyCosmetic")
+	Remotes.event("BuyCosmetic").OnServerEvent:Connect(onBuyCosmetic)
 	Remotes.event("SaveSettings").OnServerEvent:Connect(onSaveSettings)
 	remotes.soldier = Remotes.event("EquipSoldier")
 	Remotes.event("EquipSoldier").OnServerEvent:Connect(onEquipSoldier)

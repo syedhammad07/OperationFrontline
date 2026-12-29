@@ -1,10 +1,11 @@
 --!strict
 -- The Customise page of the home screen (docs/M6_DESIGN.md, Customisation):
--- calling cards, titles, kill effects and gun charms (outfits and headgear are on
+-- calling cards, titles, kill effects, gun charms and sight colours (outfits and headgear are on
 -- the Soldier page, next to the soldier wearing them). Each tab lists every
 -- item of its kind: owned ones can be equipped with a click (clicking an
 -- equipped kill effect or charm takes it off); locked ones say how to get
--- them (a level, a career challenge, or supply crates). The top shows the
+-- them (a level, a career challenge, supply crates or a price in Merits, where a
+-- second click buys). The top shows the
 -- player's card as others will see it, and picking a kill effect plays it in
 -- front of the camera. The server decides every equip (CareerService).
 
@@ -32,6 +33,7 @@ local TABS: { Tab } = {
 	{ kind = "Title", label = "Titles", field = "title" },
 	{ kind = "KillEffect", label = "Kill effects", field = "killEffect" },
 	{ kind = "Charm", label = "Charms", field = "charm" },
+	{ kind = "Sight", label = "Sight colours", field = "sight" },
 }
 local RARITY_COLOURS: { [string]: Color3 } = {
 	Common = Color3.fromRGB(200, 200, 195),
@@ -49,6 +51,8 @@ local grid: ScrollingFrame
 local statusLabel: TextLabel
 local tabButtons: { [string]: TextButton } = {}
 local equipRemote: RemoteEvent
+local buyRemote: RemoteEvent
+local confirming: string? = nil -- the priced item clicked once
 
 local function itemsOf(kind: Catalog.Kind): { Catalog.Item }
 	local list = {}
@@ -92,7 +96,30 @@ local function playEffectPreview(effectId: string)
 	end
 end
 
+-- A priced item: the first click says what it costs, the second buys it.
+local function onPricedClicked(item: Catalog.Item, price: number)
+	local name = UiKit.escape(item.displayName)
+	local short = price - ProfileClient.get().merits
+	if short > 0 then
+		confirming = nil
+		statusLabel.Text =
+			`{name} costs {UiKit.thousands(price)} Merits. You need {UiKit.thousands(short)} more.`
+	elseif confirming ~= item.id then
+		confirming = item.id
+		statusLabel.Text = `Click {name} again to buy it for {UiKit.thousands(price)} Merits.`
+	else
+		confirming = nil
+		buyRemote:FireServer(item.kind, item.id)
+		statusLabel.Text = `Buying {name}`
+	end
+end
+
 local function onItemClicked(item: Catalog.Item, owned: boolean, equipped: boolean)
+	if not owned and item.price then
+		onPricedClicked(item, item.price)
+		return
+	end
+	confirming = nil
 	if not owned then
 		statusLabel.Text = `{UiKit.escape(item.displayName)}: {UiKit.escape(ItemSource.describe(item))}`
 		return
@@ -159,6 +186,7 @@ local function cell(item: Catalog.Item, order: number, owned: boolean, equipped:
 	state.Text = if equipped
 		then "✓ Equipped"
 		elseif owned then item.rarity
+		elseif item.price then `Buy for {UiKit.thousands(item.price)} Merits`
 		else `🔒 {UiKit.escape(ItemSource.describe(item))}`
 	state.TextTruncate = Enum.TextTruncate.AtEnd
 end
@@ -192,6 +220,7 @@ function CustomisePanel.showTab(kind: string)
 	for _, tab in TABS do
 		if tab.kind == kind then
 			current = tab
+			confirming = nil
 			redrawGrid()
 		end
 	end
@@ -200,6 +229,12 @@ end
 -- Builds the page inside `parent` (fills it).
 function CustomisePanel.build(parent: Frame)
 	equipRemote = Remotes.event("EquipCosmetic")
+	buyRemote = Remotes.event("BuyCosmetic")
+	buyRemote.OnClientEvent:Connect(function(ok: unknown, message: unknown)
+		statusLabel.Text = if ok == true
+			then "Bought. It's on your sights now."
+			else `Not bought: {UiKit.escape(tostring(message or "try again"))}`
+	end)
 	preview = Instance.new("Frame")
 	preview.Name = "Preview"
 	preview.BackgroundTransparency = 1

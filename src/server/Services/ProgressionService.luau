@@ -17,7 +17,8 @@
 -- services change a profile only through update() and grantPurchase(), and
 -- every change is sent to the player's client (ProfileSync).
 -- In Studio, Workspace attributes grant test progress (docs/M5_DESIGN.md):
--- OF_DevXp, OF_DevMerits, OF_DevCrates (numbers) and OF_DevWeaponKills
+-- OF_DevXp, OF_DevMerits, OF_DevCrates, OF_DevSkip (levels, as a bought skip
+-- pays them) and OF_DevWeaponKills
 -- ("KR7:150"); each is applied to every player and then cleared.
 
 local DataStoreService = game:GetService("DataStoreService")
@@ -43,9 +44,12 @@ local SAVE_ATTEMPTS = 3
 local RELEASE_ATTEMPTS = 6 -- the last chance to keep this session's XP
 local SAVE_QUEUE_POLL_SECONDS = 0.1
 local SHUTDOWN_WAIT_SECONDS = 25
-local DEV_ATTRIBUTES = { "OF_DevXp", "OF_DevMerits", "OF_DevCrates", "OF_DevWeaponKills" }
+local DEV_ATTRIBUTES = { "OF_DevXp", "OF_DevMerits", "OF_DevCrates", "OF_DevWeaponKills", "OF_DevSkip" }
 
 type LoadedListener = (player: Player, profile: Profile.Profile) -> ()
+
+-- What a player did in the match they are leaving, or nil. Called once.
+type LeavingStats = (player: Player) -> Profile.PlayedStats?
 
 type Session = {
 	profile: Profile.Profile,
@@ -53,6 +57,8 @@ type Session = {
 	savingEnabled: boolean,
 	dirty: boolean,
 	pending: { Profile.MatchSummary }, -- matches that ended before loading finished
+	unfinished: Profile.PlayedStats?, -- from a match left before its end
+	collected: boolean, -- `unfinished` was asked for already
 	saving: boolean, -- a save is in flight; the next one waits
 	released: boolean, -- the lock was given up; nothing more is written
 	leaving: boolean, -- the player left; a load that finishes now releases at once
@@ -65,6 +71,7 @@ local store: DataStore? = nil
 local backupStore: DataStore? = nil
 local storeProblem: string? = nil
 local loadedListeners: { LoadedListener } = {}
+local leavingStats: LeavingStats? = nil
 local syncRemote: RemoteEvent? = nil
 local syncLimiter = RateLimiter.new({ capacity = 3, refillPerSecond = 0.5 })
 
@@ -87,6 +94,11 @@ local function publishProgress(player: Player, profile: Profile.Profile)
 	player:SetAttribute("LevelXpNeeded", needed)
 	player:SetAttribute("Merits", profile.merits)
 	player:SetAttribute("Crates", profile.crates)
+	-- Career totals, for the Stats page and the scoreboard of everyone here.
+	player:SetAttribute("CareerKills", profile.kills)
+	player:SetAttribute("CareerDeaths", profile.deaths)
+	player:SetAttribute("CareerWins", profile.wins)
+	player:SetAttribute("CareerMatches", profile.matches)
 	if syncRemote and player.Parent == Players then
 		syncRemote:FireClient(player, snapshot(profile))
 	end
@@ -159,7 +171,35 @@ local function applyPending(player: Player, session: Session)
 		session.dirty = true
 	end
 	table.clear(session.pending)
+	local unfinished = session.unfinished
+	if unfinished then
+		session.profile = Profile.bankStats(session.profile, unfinished)
+		session.unfinished = nil
+		session.dirty = true
+	end
 	publishProgress(player, session.profile)
+end
+
+-- Keeps the kills and deaths of a match the player is leaving, before the last
+-- save. A profile still loading takes them when it lands (applyPending).
+local function collectUnfinished(player: Player, session: Session)
+	if session.collected then
+		return
+	end
+	session.collected = true
+	local ask = leavingStats
+	if not ask then
+		return
+	end
+	local ok, result = pcall(ask, player)
+	if not ok then
+		warn(`[ProgressionService] could not read what {player.Name} did this match: {result}`)
+		return
+	end
+	session.unfinished = result
+	if session.loaded then
+		applyPending(player, session)
+	end
 end
 
 local save: (Player, Session, boolean) -> boolean
@@ -328,19 +368,19 @@ function ProgressionService.update(
 	return true, nil
 end
 
--- Grants a Merit pack for a Robux purchase. Roblox retries a receipt until it
+-- Grants a Robux purchase; `grant` must give nothing for a receipt it has
+-- already seen (Career.grantPurchase, Career.grantSkip). Roblox retries a receipt until it
 -- hears PurchaseGranted, so that answer is given only once the grant is saved;
 -- the purchase id stored with it stops a retry from granting twice.
 function ProgressionService.grantPurchase(
 	player: Player,
-	receiptId: string,
-	merits: number
+	grant: (Profile.Profile) -> Profile.Profile
 ): Enum.ProductPurchaseDecision
 	local session = sessions[player]
 	if not session or not session.loaded or not session.savingEnabled or session.released then
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
-	local updated = Career.grantPurchase(session.profile, receiptId, merits)
+	local updated = grant(session.profile)
 	if updated ~= session.profile then
 		session.profile = updated
 		session.dirty = true
@@ -350,6 +390,11 @@ function ProgressionService.grantPurchase(
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end
 	return Enum.ProductPurchaseDecision.NotProcessedYet
+end
+
+-- Who to ask for the stats of a match a player is leaving (MatchService).
+function ProgressionService.setLeavingStats(ask: LeavingStats)
+	leavingStats = ask
 end
 
 -- Called once per player when their profile has loaded (or saving was turned
@@ -365,6 +410,8 @@ local function onPlayerAdded(player: Player)
 		savingEnabled = true,
 		dirty = false,
 		pending = {},
+		unfinished = nil,
+		collected = false,
 		saving = false,
 		released = false,
 		leaving = false,
@@ -380,6 +427,7 @@ local function onPlayerRemoving(player: Player)
 	if session then
 		session.leaving = true -- a load still in flight releases when it lands
 		sessions[player] = nil
+		collectUnfinished(player, session)
 		save(player, session, true)
 	end
 end
@@ -413,6 +461,7 @@ local function applyDevGrant(name: string)
 	local xp = if name == "OF_DevXp" and typeof(value) == "number" then value else 0
 	local merits = if name == "OF_DevMerits" and typeof(value) == "number" then value else 0
 	local crates = if name == "OF_DevCrates" and typeof(value) == "number" then math.floor(value) else 0
+	local skip = if name == "OF_DevSkip" and typeof(value) == "number" then math.floor(value) else 0
 	local weaponId, kills = nil, nil
 	if name == "OF_DevWeaponKills" and typeof(value) == "string" then
 		local id, count = string.match(value, "^([%w_]+):(%d+)$")
@@ -420,6 +469,10 @@ local function applyDevGrant(name: string)
 	end
 	for player in sessions do
 		ProgressionService.update(player, function(profile)
+			if skip > 0 then
+				local skipped = Career.grantSkip(profile, `dev_{os.time()}`, skip)
+				return skipped, nil
+			end
 			local updated = Career.devGrant(profile, xp, merits, weaponId, kills)
 			return Profile.edit(updated, function(u)
 				u.crates += math.max(0, crates)
@@ -471,8 +524,9 @@ function ProgressionService.start()
 	end)
 	game:BindToClose(function()
 		-- Mark everyone as leaving first, so a load that lands now releases.
-		for _, session in sessions do
+		for player, session in sessions do
 			session.leaving = true
+			collectUnfinished(player, session)
 		end
 		local remaining = 0
 		for player, session in sessions do

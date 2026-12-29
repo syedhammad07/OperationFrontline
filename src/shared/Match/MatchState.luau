@@ -52,10 +52,11 @@ export type State = {
 }
 
 MatchState.DEFAULT_TIMING = table.freeze({
-	-- Half a minute between fights in all (AUDIT_2026-12-22 measured 50 s).
+	-- About 23 s between fights when everyone votes at once, 40 s at the most
+	-- (AUDIT_2026-12-22 measured 50 s).
 	warmUpSeconds = 8,
 	resultsSeconds = 12,
-	voteSeconds = 10,
+	voteSeconds = 20, -- every map is on offer; it closes early once all have voted
 	joinCutoffSeconds = 120, -- GDD: joinable until 2 minutes remain
 }) :: Timing
 
@@ -142,6 +143,15 @@ function MatchState.update(state: State, mode: Mode, timing: Timing, now: number
 		)
 	end
 	return startWarmUp(state.matchNumber + 1, timing, now) -- after the vote
+end
+
+-- Ends the current phase within `seconds` if it would have run longer.
+function MatchState.hurry(state: State, now: number, seconds: number): State
+	local endsAt = state.phaseEndsAt
+	if not endsAt or endsAt <= now + seconds then
+		return state
+	end
+	return make(state.phase, state.matchNumber, now + seconds, state.scores, state.winner, state.endReason)
 end
 
 -- Takes new scores into a live match; the score limit ends it.

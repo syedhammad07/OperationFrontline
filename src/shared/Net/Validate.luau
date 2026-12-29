@@ -10,7 +10,7 @@ local Validate = {}
 
 Validate.MAX_PELLETS = 12
 Validate.MAX_COORDINATE = 1e5 -- studs; maps are far smaller
-Validate.MAX_VOTE_CHOICES = 3
+Validate.MAX_VOTE_CHOICES = 15 -- every map; the vote screen has room for 15
 Validate.MAX_ATTACHMENTS = 5 -- Attachments.MAX_GAMEPLAY
 Validate.MAX_ATTACHMENT_ID_LENGTH = 24 -- Attachments.MAX_ID_LENGTH
 local MAX_ID = 2 ^ 31
@@ -211,9 +211,13 @@ function Validate.equipCosmetic(kind: unknown, id: unknown, weaponId: unknown): 
 			return "Skin", id :: string, weaponId :: string
 		end
 	end
-	-- M6: cards and titles always name an item; kill effects and charms may be
+	-- M6: cards, titles and sight colours always name an item; kill effects and charms may be
 	-- "" to take them off.
-	if (kind == "Card" or kind == "Title") and isWord(id, MAX_WEAPON_ID_LENGTH) and weaponId == nil then
+	if
+		(kind == "Card" or kind == "Title" or kind == "Sight")
+		and isWord(id, MAX_WEAPON_ID_LENGTH)
+		and weaponId == nil
+	then
 		return kind :: string, id :: string, nil
 	end
 	if (kind == "KillEffect" or kind == "Charm" or kind == "Headgear") and weaponId == nil then
@@ -222,6 +226,14 @@ function Validate.equipCosmetic(kind: unknown, id: unknown, weaponId: unknown): 
 		end
 	end
 	return nil, nil, nil
+end
+
+-- BuyCosmetic: a kind and an id. Whether it is for sale is Career's check.
+function Validate.buyCosmetic(kind: unknown, id: unknown): (string?, string?)
+	if isWord(kind, MAX_WEAPON_ID_LENGTH) and isWord(id, MAX_WEAPON_ID_LENGTH) then
+		return kind :: string, id :: string
+	end
+	return nil, nil
 end
 
 -- EquipSoldier (M7): a table of at most the six look slots, each a short

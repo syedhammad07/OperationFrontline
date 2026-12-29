@@ -163,7 +163,8 @@ T.describe("Small remotes", function()
 
 	T.it("MapVote takes a whole number from 1 to 3", function()
 		T.equal(Validate.vote(2), 2)
-		for _, bad in { 0, 4, 1.5, NAN, INF, "2", true, nil } do
+		T.equal(Validate.vote(Validate.MAX_VOTE_CHOICES), Validate.MAX_VOTE_CHOICES)
+		for _, bad in { 0, Validate.MAX_VOTE_CHOICES + 1, 1.5, NAN, INF, "2", true, nil } do
 			T.equal(Validate.vote(bad), nil)
 		end
 	end)

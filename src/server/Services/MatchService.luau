@@ -3,7 +3,7 @@
 -- clock, the scoreboard roster, kill scoring, results and XP, and the map
 -- vote. Clients read everything from attributes on ReplicatedStorage.Match:
 --   Match:  Mode, Goal (what wins it), Objective ("Zones", "Flags" or none), Teams, Map, Phase, PhaseEndsAt, MatchNumber, ScoreLimit,
---           Winner, WinnerName, EndReason, Score_<team>, Vote1..Vote3 (live
+--           Winner, WinnerName, EndReason, Score_<team>, Vote1..Vote<n> (live
 --           vote counts). Teams is empty in Free For All, where the roster's
 --           Kills are the scores.
 --   Match.Roster.<id>: Name, Team, IsBot, UserId, Score, Kills, Deaths,
@@ -15,7 +15,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Ballot = require(ReplicatedStorage.Shared.Match.Ballot)
 local BotSkill = require(ReplicatedStorage.Shared.Match.BotSkill)
+local CareerStats = require(ReplicatedStorage.Shared.Progression.CareerStats)
+local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
 local MatchState = require(ReplicatedStorage.Shared.Match.MatchState)
 local ModeList = require(ReplicatedStorage.Shared.Match.ModeList)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
@@ -75,6 +78,7 @@ local voteChoices: { VoteChoice } = {}
 -- Chance a vote choice shows its map at the time it was made for; the rest
 -- are spread over the other three times.
 local NATIVE_TIME_CHANCE = 0.4
+local VOTED_SECONDS = 3 -- left on the clock once everyone has voted
 local votes: { [Player]: number } = {}
 local remotes: {
 	killFeed: RemoteEvent?,
@@ -145,6 +149,30 @@ local function resetStats()
 	end
 end
 
+-- What a player who is leaving did in the match being played, and takes them off
+-- the roster, so coming straight back starts from zero and nothing is counted
+-- twice. Nil outside a live match: a finished one was already saved.
+local function takeUnfinished(player: Player): any
+	local id = TargetRegistry.playerId(player)
+	local entry = stats[id]
+	local tally = ShotTally.take(player) -- cleared whatever the phase
+	if state.phase ~= "Live" or not entry then
+		return nil
+	end
+	entry.row:Destroy()
+	stats[id] = nil
+	return {
+		kills = entry.kills,
+		deaths = entry.deaths,
+		assists = entry.assists,
+		headshots = entry.headshots,
+		secondsPlayed = math.floor(entry.activeSeconds),
+		shotsFired = tally.shotsFired,
+		shotsHit = tally.shotsHit,
+		weapons = tally.weapons,
+	}
+end
+
 -- Keeps one row per player and bot; called every second.
 local function syncRoster()
 	local present: { [string]: boolean } = {}
@@ -208,6 +236,17 @@ local function sideOf(id: string, entry: Stats): string?
 	return if #mode.teams > 0 then entry.team else id
 end
 
+-- Everything each team scored, for a player's share of it. Empty without teams.
+local function teamTotals(): { [string]: number }
+	local totals: { [string]: number } = {}
+	for _, entry in stats do
+		if #mode.teams > 0 and entry.team then
+			totals[entry.team] = (totals[entry.team] or 0) + scoreOf(entry)
+		end
+	end
+	return totals
+end
+
 local function rowsForResults(): { Results.Row }
 	local rows: { Results.Row } = {}
 	for _, entry in stats do
@@ -226,6 +265,7 @@ local function finishMatch()
 	local t = now()
 	local top = Results.topThree(rowsForResults())
 	local mapId = MapService.current() or "Unknown"
+	local totals = teamTotals()
 	for id, entry in stats do
 		local player = entry.player
 		if player then
@@ -233,23 +273,28 @@ local function finishMatch()
 			local seconds =
 				math.min(entry.activeSeconds, if entry.playingSince then t - entry.playingSince else 0)
 			local present = if entry.playingSince then t - entry.playingSince else 0
+			local tookPart = Results.tookPart(seconds, present)
 			local xp = Results.xpBreakdown({
 				kills = entry.kills,
 				assists = entry.assists,
 				headshots = entry.headshots,
 				objectives = entry.objectives,
-				won = outcome == "Win" and Results.tookPart(seconds, present),
+				won = outcome == "Win" and tookPart,
 				secondsPlayed = seconds,
 			})
 			local tally = ShotTally.take(player)
-			local rewards = ProgressionService.applyMatch(player, {
+			local summary: Profile.MatchSummary = {
 				shotsFired = tally.shotsFired,
 				shotsHit = tally.shotsHit,
 				weapons = tally.weapons :: any, -- ShotTally.WeaponTally has Profile.WeaponStats' fields
 				mode = mode.id,
 				map = mapId,
 				result = outcome,
+				idle = not tookPart, -- no passport stamp for standing about
 				score = scoreOf(entry),
+				share = if entry.team and totals[entry.team]
+					then CareerStats.share(scoreOf(entry), totals[entry.team])
+					else nil,
 				kills = entry.kills,
 				deaths = entry.deaths,
 				assists = entry.assists,
@@ -257,9 +302,13 @@ local function finishMatch()
 				secondsPlayed = math.floor(seconds),
 				xp = xp.total,
 				at = os.time(),
-			})
-			AnalyticsReporter.match(player, mode.id, mapId, outcome, entry.kills)
-			AnalyticsReporter.step(player, "FirstMatch")
+			}
+			local rewards = nil
+			if Results.played(entry.activeSeconds, entry.kills, entry.deaths) then
+				rewards = ProgressionService.applyMatch(player, summary)
+				AnalyticsReporter.match(player, mode.id, mapId, outcome, entry.kills)
+				AnalyticsReporter.step(player, "FirstMatch")
+			end
 			local profile = ProgressionService.profile(player)
 			if profile and rewards then
 				AnalyticsReporter.merits(player, rewards.merits, profile.merits, "Gameplay", "Match")
@@ -278,7 +327,7 @@ local function finishMatch()
 					scores = state.scores,
 					top = top,
 					xp = xp,
-					rewards = rewards, -- nil while the profile is still loading
+					rewards = rewards, -- nil for a match not played, or while the profile loads
 					map = MapService.displayName(mapId),
 					totalXp = if profile and rewards then profile.xp else nil,
 				})
@@ -312,62 +361,73 @@ end
 
 -- Map vote -----------------------------------------------------------------
 
--- "Canal Dorato · Evening"; a map under a roof has no hour worth naming.
-local function voteName(choice: VoteChoice): string
-	local name = MapService.displayName(choice.id)
-	return if MapService.indoors(choice.id) then name else `{name} · {TimeOfDay.NAMES[choice.time]}`
+-- What every client is sent: the choices, in map order so a city is always in
+-- the same place. The mode and hour of each are drawn anew for every vote.
+local function votePayload(): { { [string]: string } }
+	local payload = {}
+	for _, choice in voteChoices do
+		local offer: { [string]: string } = {
+			id = choice.id,
+			name = MapService.displayName(choice.id),
+			time = if MapService.indoors(choice.id) then "" else TimeOfDay.NAMES[choice.time],
+			mode = choice.mode.displayName,
+		}
+		table.insert(payload, offer)
+	end
+	return payload
 end
 
+local function timeFor(id: string): TimeOfDay.Time
+	local native = MapService.nativeTime(id)
+	if MapService.indoors(id) or math.random() < NATIVE_TIME_CHANCE then
+		return native
+	end
+	local others = {}
+	for _, other in TimeOfDay.TIMES do
+		if other ~= native then
+			table.insert(others, other)
+		end
+	end
+	return others[math.random(#others)]
+end
+
+local function publishVotes()
+	for index, count in Ballot.tally(#voteChoices, votes) do
+		matchFolder:SetAttribute(`Vote{index}`, count)
+	end
+end
+
+-- Every map is on offer, so a group can go to any city it likes.
 local function openVote()
 	local ids = MapService.ids()
-	local shuffled = table.clone(ids)
-	for index = #shuffled, 2, -1 do
-		local other = math.random(index)
-		shuffled[index], shuffled[other] = shuffled[other], shuffled[index]
-	end
-	voteChoices = {}
-	local count = math.min(Validate.MAX_VOTE_CHOICES, #shuffled)
+	local count = math.min(Validate.MAX_VOTE_CHOICES, #ids)
 	local modes = ModeList.forVote(count, function(): number
 		return math.random()
 	end)
+	voteChoices = {}
 	for index = 1, count do
-		local id = shuffled[index]
-		local native = MapService.nativeTime(id)
-		local time = native
-		if not MapService.indoors(id) and math.random() >= NATIVE_TIME_CHANCE then
-			local others = {}
-			for _, other in TimeOfDay.TIMES do
-				if other ~= native then
-					table.insert(others, other)
-				end
-			end
-			time = others[math.random(#others)]
-		end
-		table.insert(voteChoices, { id = id, time = time, mode = modes[index] })
+		table.insert(voteChoices, { id = ids[index], time = timeFor(ids[index]), mode = modes[index] })
 	end
 	table.clear(votes)
-	local payload = {}
-	for index, choice in voteChoices do
-		table.insert(payload, {
-			id = choice.id,
-			time = choice.time,
-			name = voteName(choice),
-			mode = choice.mode.displayName,
-		})
-		matchFolder:SetAttribute(`Vote{index}`, 0)
-	end
+	publishVotes()
 	local voteRemote = remotes.mapVote
 	if voteRemote then
-		voteRemote:FireAllClients(payload, state.phaseEndsAt)
+		voteRemote:FireAllClients(votePayload(), state.phaseEndsAt)
 	end
 end
 
-local function countVotes(): { number }
-	local counts = table.create(#voteChoices, 0)
-	for _, choice in votes do
-		counts[choice] += 1
+-- Once everyone here has voted the rest of the time is cut short, with a
+-- moment left to change your mind. Asked every tick: the last person who had
+-- not voted may also have left.
+local function hurryVote()
+	if state.phase ~= "Vote" or not Ballot.complete(votes, #Players:GetPlayers()) then
+		return
 	end
-	return counts
+	local hurried = MatchState.hurry(state, now(), VOTED_SECONDS)
+	if hurried ~= state then
+		state = hurried
+		publishState()
+	end
 end
 
 local function onVote(player: Player, rawChoice: unknown)
@@ -379,25 +439,39 @@ local function onVote(player: Player, rawChoice: unknown)
 		return
 	end
 	votes[player] = choice
-	for index, count in countVotes() do
-		matchFolder:SetAttribute(`Vote{index}`, count)
+	publishVotes()
+end
+
+-- Someone who joins while the others are voting gets a say too.
+local function onJoined(player: Player)
+	local voteRemote = remotes.mapVote
+	if voteRemote and state.phase == "Vote" and #voteChoices > 0 then
+		voteRemote:FireClient(player, votePayload(), state.phaseEndsAt)
 	end
 end
 
--- Most votes wins; ties and no votes are settled at random.
+local function onLeaving(player: Player)
+	RateLimiter.forget(voteLimiter, tostring(player.UserId))
+	if votes[player] then
+		votes[player] = nil
+		publishVotes()
+	end
+end
+
+-- Most votes wins; a tie is settled at random, and so is a vote nobody took part
+-- in (but never for the map just played).
 local function closeVote()
 	if #voteChoices == 0 then
 		return
 	end
-	local counts = countVotes()
-	local best = math.max(table.unpack(counts))
-	local leaders: { VoteChoice } = {}
-	for index, count in counts do
-		if count == best then
-			table.insert(leaders, voteChoices[index])
+	local played: number? = nil
+	for index, choice in voteChoices do
+		if choice.id == MapService.current() then
+			played = index
 		end
 	end
-	local winner = leaders[math.random(#leaders)]
+	local counts = Ballot.tally(#voteChoices, votes)
+	local winner = voteChoices[Ballot.winner(counts, math.random(), played)]
 	setMode(winner.mode)
 	for index = 1, Validate.MAX_VOTE_CHOICES do
 		matchFolder:SetAttribute(`Vote{index}`, nil)
@@ -599,6 +673,7 @@ local lastRoster, lastPing = 0, 0
 
 local function tick()
 	local t = now()
+	hurryVote()
 	setState(MatchState.update(state, mode, timing, now(), #Players:GetPlayers()))
 	if t - lastRoster >= ROSTER_SECONDS then
 		countActive(math.min(t - lastRoster, 2 * ROSTER_SECONDS))
@@ -660,11 +735,10 @@ function MatchService.start()
 		warn(`[MatchService] the first map ({first}) failed to build`)
 	end
 	DamageService.onKill(onKill)
+	ProgressionService.setLeavingStats(takeUnfinished)
 	ObjectiveService.onScored(onObjective)
-	Players.PlayerRemoving:Connect(function(player)
-		votes[player] = nil
-		RateLimiter.forget(voteLimiter, tostring(player.UserId))
-	end)
+	Players.PlayerAdded:Connect(onJoined)
+	Players.PlayerRemoving:Connect(onLeaving)
 	publishState()
 	task.spawn(loop)
 end

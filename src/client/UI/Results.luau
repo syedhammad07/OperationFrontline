@@ -8,10 +8,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
+local Passport = require(ReplicatedStorage.Shared.Progression.Passport)
 local Registry = require(ReplicatedStorage.Shared.Weapons.Registry)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local Rewards = require(ReplicatedStorage.Shared.Progression.Rewards)
 local AudioController = require(script.Parent.Parent.Audio.AudioController)
 local LevelBar = require(script.Parent.LevelBar)
+local StampMark = require(script.Parent.StampMark)
 local UiKit = require(script.Parent.UiKit)
 local WeaponPicker = require(script.Parent.WeaponPicker)
 
@@ -41,6 +44,8 @@ local XP_PARTS = {
 	{ key = "time", text = "Time played", always = true },
 }
 local MAX_GUNS, MAX_ITEMS = 4, 3
+local PATCH = Vector2.new(184, 94) -- the bit of passport page a win is stamped on
+local STAMP_DELAY = 0.7
 local KIND_NAMES: { [string]: string } = { KillEffect = "kill effect", Headgear = "(headgear)" }
 
 local function numberOr(value: unknown): number
@@ -87,6 +92,10 @@ local function rewardLines(rewards: { [string]: any }): { string }
 	end
 	local items = {}
 	for _, key in if typeof(rewards.items) == "table" then rewards.items else {} do
+		if key == Rewards.PASSPORT_KEY then
+			table.insert(lines, "Passport full: <b>Grand Tour skin for every gun</b>")
+			continue
+		end
 		local kind, id, weaponId = Catalog.parseKey(tostring(key))
 		local item = if kind and id then Catalog.get(kind, id) else nil
 		if item then
@@ -216,6 +225,26 @@ local function describe(data: { [string]: any }): string
 	return if ours and theirs then `{text}. Final score <b>{ours} to {theirs}</b>` else text
 end
 
+-- A win on a city map: its new passport stamp comes down beside the title.
+-- Returns whether there is one, since it takes room from the line below.
+local function drawStamp(rewards: unknown): boolean
+	local stamp = if typeof(rewards) == "table" then (rewards :: any).stamp else nil
+	local city = if typeof(stamp) == "table" then Passport.get(tostring(stamp.map)) else nil
+	if not city then
+		return false
+	end
+	local patch = Instance.new("Frame")
+	patch.Name = "PassportStamp"
+	patch.BorderSizePixel = 0
+	patch.BackgroundColor3 = StampMark.PAPER
+	patch.Position = UDim2.fromOffset(WIDTH - MARGIN - PATCH.X, 8)
+	patch.Size = UDim2.fromOffset(PATCH.X, PATCH.Y)
+	patch.Parent = content
+	StampMark.press(StampMark.draw(patch, city, UDim2.fromScale(0.43, 0.48), -4, 0), STAMP_DELAY)
+	StampMark.count(patch, numberOr(stamp.count))
+	return true
+end
+
 local function show(results: unknown)
 	if typeof(results) ~= "table" then
 		return
@@ -237,6 +266,11 @@ local function show(results: unknown)
 	local about = line("About", MARGIN, 66, wide, 15)
 	about.TextColor3 = UiKit.MUTED
 	about.Text = describe(data)
+	if drawStamp(data.rewards) then
+		about.Size = UDim2.fromOffset(wide - PATCH.X - 12, 34)
+		about.TextYAlignment = Enum.TextYAlignment.Top
+		about.TextWrapped = true
+	end
 
 	local half = (wide - COLUMN_GAP) / 2
 	if typeof(data.top) == "table" then

@@ -355,8 +355,9 @@ local function step(dt: number)
 	local camera = Workspace.CurrentCamera
 	local eye = if camera then camera.CFrame.Position else Vector3.zero
 	for character, rig in rigs do
-		if rig.humanoid.Health <= 0 then
-			rigs[character] = nil -- Ragdoll has the body now
+		local hips = rig.joints.root
+		if rig.humanoid.Health <= 0 or not hips.Attachment0 or not hips.Attachment1 then
+			rigs[character] = nil -- Ragdoll has the body now, or it was taken away or rebuilt
 			continue
 		end
 		rig.waited += dt

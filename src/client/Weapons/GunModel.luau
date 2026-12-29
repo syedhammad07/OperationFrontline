@@ -9,12 +9,18 @@ local Attachments = require(ReplicatedStorage.Shared.Weapons.Attachments)
 local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
 local SkinPaint = require(ReplicatedStorage.Shared.Cosmetics.SkinPaint)
 local GunDetail = require(script.Parent.GunDetail)
+local GunParts = require(script.Parent.GunParts)
 local PlaceholderModels = require(script.Parent.PlaceholderModels)
 
 local GunModel = {}
 
 local Shapes = ReplicatedStorage:WaitForChild("GunShapes")
 local PLAIN: { [string]: Enum.PartType } = { Ball = Enum.PartType.Ball, Wedge = Enum.PartType.Wedge }
+
+-- The pieces that light up in the sight colour the player chose.
+local RETICLE_PARTS: { [string]: boolean } = { OpticDot = true, OpticFibre = true, FrontPostTip = true }
+local reticle = GunParts.RETICLE
+local reticleNeon = reticle -- the same colour for glowing parts
 
 export type Skin = Catalog.Item
 export type Built = {
@@ -114,6 +120,21 @@ function GunModel.attachment(id: string, attachment: string): { Built }
 	return assemble(GunDetail.added(id, spec, attachment), false, true)
 end
 
+-- Neon brightens the middle of each channel so much that amber glows yellow and
+-- violet pink. This is the part colour that shows up as `wanted` (measured on the
+-- red dot: 60 shows as 41, 80 as 109, 105 as 192, 120 as 231).
+local function forNeon(wanted: Color3): Color3
+	local function channel(value: number): number
+		return if value > 0.94 then value else 0.176 + value * 0.33
+	end
+	return Color3.new(channel(wanted.R), channel(wanted.G), channel(wanted.B))
+end
+
+-- The colour of dots, rings and front posts from the next paint on.
+function GunModel.setReticle(color: Color3)
+	reticle, reticleNeon = color, forNeon(color)
+end
+
 -- Paints a built gun with its skin, or back to its plain look.
 function GunModel.paint(list: { Built }, skin: Skin?)
 	local front: number, back: number = math.huge, -math.huge
@@ -126,6 +147,9 @@ function GunModel.paint(list: { Built }, skin: Skin?)
 	local length = math.max(back - front, 0.01)
 	for _, built in list do
 		local color = built.color
+		if RETICLE_PARTS[built.part.Name] then
+			color = if built.material == Enum.Material.Neon then reticleNeon else reticle
+		end
 		local material = built.material
 		if skin and built.role then
 			local along = (built.rest.Z - front) / length

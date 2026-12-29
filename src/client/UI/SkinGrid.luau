@@ -80,6 +80,11 @@ local function howToGet(id: string): string
 			return `Unlocks for every gun at level {level}.`
 		end
 	end
+	for _, challenge in Rewards.CAREER do
+		if challenge.kind == "Skin" and challenge.item == id then
+			return `Unlocks for every gun with {challenge.label}.`
+		end
+	end
 	return "Found in supply crates."
 end
 

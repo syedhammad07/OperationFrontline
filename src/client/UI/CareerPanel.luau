@@ -5,15 +5,15 @@
 -- their odds, and Merit packs when the developer products exist. The server
 -- decides every request; this panel only shows the profile and asks.
 
-local MarketplaceService = game:GetService("MarketplaceService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Career = require(ReplicatedStorage.Shared.Progression.Career)
 local Catalog = require(ReplicatedStorage.Shared.Cosmetics.Catalog)
 local MeritPacks = require(ReplicatedStorage.Shared.Progression.MeritPacks)
+local Passport = require(ReplicatedStorage.Shared.Progression.Passport)
 local Profile = require(ReplicatedStorage.Shared.Progression.Profile)
 local ProfileClient = require(script.Parent.Parent.Progression.ProfileClient)
+local ProductShop = require(script.Parent.ProductShop)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
 local Rewards = require(ReplicatedStorage.Shared.Progression.Rewards)
 local SkinGrid = require(script.Parent.SkinGrid)
@@ -82,7 +82,7 @@ end
 -- "kills 12/50, headshots 3/25" for a challenge goal.
 local function progressText(goal: Rewards.Goal, stats: { [string]: number }): string
 	local parts = {}
-	for _, field in { "kills", "headshots", "wins", "accurateMatches" } do
+	for _, field in { "kills", "headshots", "wins", "accurateMatches", "matches", "cities" } do
 		local needed = (goal :: any)[field]
 		if needed then
 			local label = if field == "accurateMatches" then "accurate matches" else field
@@ -100,7 +100,8 @@ local function nextChallenge(
 ): string
 	for _, challenge in list do
 		if not Rewards.met(challenge.goal, stats) then
-			return `{rarityText(Catalog.get(kind, challenge.item))}: {progressText(challenge.goal, stats)}`
+			local item = Catalog.get(challenge.kind or kind, challenge.item)
+			return `{rarityText(item)}: {progressText(challenge.goal, stats)}`
 		end
 	end
 	return "all done"
@@ -181,7 +182,9 @@ function CareerPanel.refresh()
 	end)
 	outfitButton.Text =
 		`Outfit: {rarityText(Catalog.get("Outfit", profile.equipped.outfit))}  ({outfits}/{countOf("Outfit")})`
-	careerLine.Text = `Next outfit: {nextChallenge(Rewards.CAREER, profile :: any, "Outfit")}`
+	local career: { [string]: number } = table.clone(profile :: any)
+	career.cities = Passport.cities(profile.stamps)
+	careerLine.Text = `Next reward: {nextChallenge(Rewards.CAREER, career, "Outfit")}`
 	crateButton.Text = `Open supply crate ({profile.crates})`
 	crateButton.TextColor3 = if profile.crates > 0 then UiKit.ACCENT else UiKit.MUTED
 end
@@ -205,22 +208,6 @@ local function oddsText(): string
 	return "Odds: " .. table.concat(parts, ", ")
 end
 
--- Packs whose developer product is on sale right now. A pack that is off sale,
--- or whose info cannot be fetched, is left out rather than shown as a button
--- that only produces Roblox's "not for sale" error.
-local function onSale(packs: { MeritPacks.Pack }): { MeritPacks.Pack }
-	local out = {}
-	for _, pack in packs do
-		local ok, info = pcall(function()
-			return MarketplaceService:GetProductInfoAsync(pack.productId :: number, Enum.InfoType.Product)
-		end)
-		if ok and info.IsForSale == true then
-			table.insert(out, pack)
-		end
-	end
-	return out
-end
-
 local function addPackButtons(column: Frame, y: number, packs: { MeritPacks.Pack })
 	label(column, "PacksTitle", y, 20, 14).Text = "<b>MERITS</b>"
 	for index, pack in packs do
@@ -231,7 +218,7 @@ local function addPackButtons(column: Frame, y: number, packs: { MeritPacks.Pack
 			UDim2.fromOffset(WIDTH, 28),
 			UDim2.fromOffset(0, y + 22 + (index - 1) * 32),
 			function()
-				MarketplaceService:PromptProductPurchase(Players.LocalPlayer, productId)
+				ProductShop.buy(productId)
 			end
 		)
 		button.Text = `Buy {pack.displayName}`
@@ -246,7 +233,10 @@ local function buildPacks(column: Frame, y: number)
 		return
 	end
 	task.spawn(function()
-		local selling = onSale(packs)
+		local selling = {}
+		for _, sale in ProductShop.onSale(packs) do
+			table.insert(selling, sale.product)
+		end
 		if #selling > 0 and column.Parent then
 			addPackButtons(column, y, selling)
 		end

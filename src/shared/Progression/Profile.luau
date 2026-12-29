@@ -11,11 +11,12 @@
 local Missions = require("./Missions")
 local Settings = require("../Settings/Settings")
 local Soldier = require("../Cosmetics/Soldier")
+local Passport = require("./Passport")
 local Xp = require("./Xp")
 
 local Profile = {}
 
-Profile.SCHEMA_VERSION = 4
+Profile.SCHEMA_VERSION = 5
 local HISTORY_LIMIT = 20 -- GDD: match history keeps the last 20 matches
 Profile.RECEIPT_LIMIT = 50 -- purchase ids kept to refuse a repeated grant
 -- Room for every gun and every camo on every gun (60 guns, 9 camos each), twice
@@ -23,11 +24,13 @@ Profile.RECEIPT_LIMIT = 50 -- purchase ids kept to refuse a repeated grant
 local MAX_WEAPONS = 256
 local MAX_OWNED = 2048
 local MAX_ID_LENGTH = 32
+local MAX_STAMPED_MAPS = 128
 local MAX_KEY_LENGTH = 72
 local MAX_RECEIPT_LENGTH = 64
 local DEFAULT_OUTFIT = "Recruit"
 local DEFAULT_CARD = "Recruit"
 local DEFAULT_TITLE = "Recruit"
+local DEFAULT_SIGHT = "Red"
 -- Owned by everyone, whatever the save says.
 local STARTER_KEYS =
 	table.freeze({ `Outfit:{DEFAULT_OUTFIT}`, `Card:{DEFAULT_CARD}`, `Title:{DEFAULT_TITLE}` })
@@ -42,6 +45,10 @@ export type HistoryEntry = {
 	read kills: number,
 	read deaths: number,
 	read at: number, -- Unix seconds
+	-- Missing on matches saved before 2026-12-28:
+	read assists: number?,
+	read headshots: number?,
+	read share: number?, -- percent of the team's score; nil without teams
 }
 
 export type WeaponStats = {
@@ -59,6 +66,7 @@ export type Equipped = {
 	read killEffect: string, -- "" for none
 	read charm: string, -- "" for none
 	read headgear: string, -- M9; "" for none
+	read sight: string, -- the colour of dots and reticles
 	read soldier: Soldier.Look, -- M7; missing or unknown fields read as defaults
 }
 
@@ -96,6 +104,19 @@ export type Profile = {
 	read receipts: { string }, -- newest last
 	read settings: Settings.Settings,
 	read missions: Missions.State,
+	read stamps: { [string]: number }, -- city map id -> wins there (Passport)
+}
+
+-- What a player did, whether or not the match was finished.
+export type PlayedStats = {
+	read kills: number,
+	read deaths: number,
+	read assists: number,
+	read headshots: number,
+	read secondsPlayed: number,
+	read shotsFired: number?,
+	read shotsHit: number?,
+	read weapons: { [string]: WeaponStats }?,
 }
 
 export type MatchSummary = {
@@ -110,6 +131,8 @@ export type MatchSummary = {
 	read secondsPlayed: number,
 	read xp: number,
 	read at: number,
+	read share: number?, -- percent of the team's score
+	read idle: boolean?, -- took too little part to earn the win
 	read shotsFired: number?,
 	read shotsHit: number?,
 	read weapons: { [string]: WeaponStats }?,
@@ -137,6 +160,7 @@ local COUNTERS = table.freeze({
 })
 local WEAPON_COUNTERS = table.freeze({ "kills", "headshots", "shotsFired", "shotsHit" })
 
+local HISTORY_EXTRAS = table.freeze({ "assists", "headshots", "share" })
 local RESULTS: { [string]: boolean } = { Win = true, Loss = true, Draw = true }
 local MAX_COUNTER = 2 ^ 53
 
@@ -182,12 +206,14 @@ function Profile.default(): Profile
 			killEffect = "",
 			charm = "",
 			headgear = "",
+			sight = DEFAULT_SIGHT,
 			soldier = Soldier.DEFAULT,
 		},
 		loadout = nil,
 		receipts = {},
 		settings = Settings.default(),
 		missions = Missions.new(),
+		stamps = {},
 	}
 	for _, field in COUNTERS do
 		profile[field] = 0
@@ -249,7 +275,13 @@ local function readHistory(raw: unknown): ({ HistoryEntry }?, string?)
 		if not isCount(item.deaths) or not isCount(item.at) then
 			return nil, `history entry {index} has bad values`
 		end
-		table.insert(entries, table.clone(item))
+		local entry = table.clone(item)
+		for _, field in HISTORY_EXTRAS do -- nice to have: a bad one is only left out
+			if not isCount(entry[field]) then
+				entry[field] = nil
+			end
+		end
+		table.insert(entries, entry)
 		if #entries >= HISTORY_LIMIT then
 			break
 		end
@@ -332,6 +364,7 @@ local function readEquipped(raw: unknown): (Equipped?, string?)
 			killEffect = "",
 			charm = "",
 			headgear = "",
+			sight = DEFAULT_SIGHT,
 			soldier = Soldier.DEFAULT,
 		},
 			nil
@@ -367,8 +400,9 @@ local function readEquipped(raw: unknown): (Equipped?, string?)
 	local killEffect = readSlot(data.killEffect, "", true)
 	local charm = readSlot(data.charm, "", true)
 	local headgear = readSlot(data.headgear, "", true)
-	if not card or not title or not killEffect or not charm or not headgear then
-		return nil, "equipped card, title, kill effect, charm or headgear is invalid"
+	local sight = readSlot(data.sight, DEFAULT_SIGHT, false)
+	if not card or not title or not killEffect or not charm or not headgear or not sight then
+		return nil, "equipped card, title, kill effect, charm, headgear or sight is invalid"
 	end
 	return {
 		outfit = outfit :: string,
@@ -378,6 +412,7 @@ local function readEquipped(raw: unknown): (Equipped?, string?)
 		killEffect = killEffect,
 		charm = charm,
 		headgear = headgear,
+		sight = sight,
 		soldier = Soldier.sanitize(data.soldier),
 	},
 		nil
@@ -475,6 +510,27 @@ end
 
 -- Reads what the data store returned. nil means a new player. Returns nil and
 -- a reason when the data must not be used (and must not be overwritten).
+-- Passport stamps by map (schema 5; missing before that). A map that no longer
+-- exists keeps its stamps: it may come back.
+local function readStamps(raw: unknown): ({ [string]: number }?, string?)
+	local out = {}
+	if raw == nil then
+		return out, nil
+	elseif typeof(raw) ~= "table" then
+		return nil, "stamps is not a table"
+	end
+	local count = 0
+	for mapId, stamps in raw :: { [unknown]: unknown } do
+		count += 1
+		local whole = isCount(stamps) and (stamps :: number) % 1 == 0
+		if count > MAX_STAMPED_MAPS or not isWord(mapId, MAX_ID_LENGTH) or not whole then
+			return nil, "stamps are invalid"
+		end
+		out[mapId :: string] = stamps :: number
+	end
+	return out, nil
+end
+
 function Profile.fromStored(raw: unknown): (Profile?, string?)
 	if raw == nil then
 		return Profile.default(), nil
@@ -515,6 +571,11 @@ function Profile.fromStored(raw: unknown): (Profile?, string?)
 		return nil, missionsReason
 	end
 	profile.missions = missions
+	local stamps, stampsReason = readStamps(data.stamps)
+	if not stamps then
+		return nil, stampsReason
+	end
+	profile.stamps = stamps
 	if schema < 2 or data.rewardedLevel == nil then
 		-- Upgrade 1 -> 2: rewards start from the level already reached, so an
 		-- existing player isn't paid again for levels earned before M5.
@@ -529,32 +590,47 @@ function Profile.toStored(profile: Profile): { [string]: any }
 	return Profile.deepCopy(profile)
 end
 
+local function addPlayed(updated: any, played: PlayedStats)
+	updated.kills += played.kills
+	updated.deaths += played.deaths
+	updated.assists += played.assists
+	updated.headshots += played.headshots
+	updated.secondsPlayed += played.secondsPlayed
+	updated.shotsFired += played.shotsFired or 0
+	updated.shotsHit += played.shotsHit or 0
+	for weaponId, stats in played.weapons or {} do
+		local entry = updated.weapons[weaponId] or emptyWeapon()
+		for _, field in WEAPON_COUNTERS do
+			entry[field] += (stats :: any)[field] or 0
+		end
+		updated.weapons[weaponId] = entry
+	end
+end
+
+-- Adds what a player did in a match they left before the end: kills, deaths and
+-- the rest count, but it is not a finished match and earns no XP.
+function Profile.bankStats(profile: Profile, played: PlayedStats): Profile
+	return Profile.edit(profile, function(updated)
+		addPlayed(updated, played)
+	end)
+end
+
 -- Adds a finished match's totals and history. Rewards and challenges are
 -- applied on top by Career.finishMatch.
 function Profile.applyMatch(profile: Profile, summary: MatchSummary): Profile
 	return Profile.edit(profile, function(updated)
 		updated.xp += summary.xp
-		updated.kills += summary.kills
-		updated.deaths += summary.deaths
-		updated.assists += summary.assists
-		updated.headshots += summary.headshots
 		updated.matches += 1
-		updated.secondsPlayed += summary.secondsPlayed
-		updated.shotsFired += summary.shotsFired or 0
-		updated.shotsHit += summary.shotsHit or 0
+		addPlayed(updated, summary)
 		if summary.result == "Win" then
 			updated.wins += 1
+			if not summary.idle and Passport.get(summary.map) then
+				updated.stamps[summary.map] = (updated.stamps[summary.map] or 0) + 1
+			end
 		elseif summary.result == "Loss" then
 			updated.losses += 1
 		else
 			updated.draws += 1
-		end
-		for weaponId, stats in summary.weapons or {} do
-			local entry = updated.weapons[weaponId] or emptyWeapon()
-			for _, field in WEAPON_COUNTERS do
-				entry[field] += (stats :: any)[field] or 0
-			end
-			updated.weapons[weaponId] = entry
 		end
 		local history: { HistoryEntry } = {
 			{
@@ -565,6 +641,9 @@ function Profile.applyMatch(profile: Profile, summary: MatchSummary): Profile
 				kills = summary.kills,
 				deaths = summary.deaths,
 				at = summary.at,
+				assists = summary.assists,
+				headshots = summary.headshots,
+				share = summary.share,
 			},
 		}
 		for _, entry in updated.history do

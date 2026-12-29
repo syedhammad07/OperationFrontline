@@ -358,6 +358,12 @@ T.describe("Idle players", function()
 		T.equal(Results.tookPart(100, 300), false)
 		T.equal(Results.tookPart(0, 0), false)
 	end)
+
+	T.it("get no match on their record for one spent in the lobby", function()
+		T.equal(Results.played(0, 0, 0), false)
+		T.equal(Results.played(12, 0, 0), true)
+		T.equal(Results.played(0, 0, 1), true)
+	end)
 end)
 
 return T.finish()

@@ -44,7 +44,8 @@ function Lobby.wanted(): boolean
 	if state == "Waiting" then
 		return not betweenMatches() and not Killcam.watching()
 	end
-	return state == "Joining"
+	-- Not deployed yet: the menu stays, but steps aside so they can vote too.
+	return state == "Joining" and matchAttribute("Phase") ~= "Vote"
 end
 
 function Lobby.deploy()

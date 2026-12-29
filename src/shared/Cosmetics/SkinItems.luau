@@ -47,6 +47,36 @@ local function finished(
 end
 
 local SKINS: { Item } = {
+	-- The thank-you for a second finished match (Rewards.THANKS_SKIN).
+	finished(
+		"FirstTour",
+		"First Tour",
+		"Rare",
+		"Challenge",
+		{ 44, 92, 104 },
+		{ 206, 158, 92 },
+		{ 72, 76, 82 },
+		{
+			pattern = "Fade",
+			tones = { { 28, 54, 74 }, { 44, 104, 112 }, { 196, 160, 104 }, { 224, 186, 122 } },
+			materials = { metal = "Metal" },
+		}
+	),
+	-- For a stamp from every city (Progression/Passport): passport cover and gilt.
+	finished(
+		"GrandTour",
+		"Grand Tour",
+		"Legendary",
+		"Challenge",
+		{ 26, 44, 92 },
+		{ 116, 26, 44 },
+		{ 222, 184, 92 },
+		{
+			pattern = "Fade",
+			tones = { { 20, 36, 84 }, { 72, 30, 78 }, { 128, 28, 46 }, { 222, 184, 92 } },
+			materials = { metal = "Foil" },
+		}
+	),
 	-- Camo challenge skins: earned per gun (Shared/Progression/Challenges).
 	skin("Ash", "Ash", "Common", "Challenge", { 120, 118, 112 }, { 88, 86, 82 }, { 60, 60, 62 }),
 	skin("OliveDrab", "Olive Drab", "Common", "Challenge", { 92, 98, 64 }, { 70, 74, 50 }, { 48, 50, 44 }),

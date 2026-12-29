@@ -4,9 +4,11 @@
 -- challenges (outfits). Data plus small pure helpers; Career applies them.
 --
 -- Crates are free only: they come from finished matches and levels, never
--- from Robux or Merits, so they are not paid random items.
+-- from Robux or Merits, so they are not paid random items (a level skipped for
+-- Robux pays Merits where it would have given a crate).
 
 local Catalog = require("../Cosmetics/Catalog")
+local Passport = require("./Passport")
 
 local Rewards = {}
 
@@ -14,6 +16,7 @@ Rewards.MERITS_PER_MATCH_XP = 0.1 -- match XP / 10
 Rewards.MERITS_PER_LEVEL = 100
 Rewards.MATCHES_PER_CRATE = 3
 Rewards.FIRST_CRATE_LEVEL = 20 -- from here, every level also gives a crate
+Rewards.CRATE_SWAP_MERITS = 150 -- instead of a crate on a level skipped for Robux
 
 -- Named cosmetics on levels: something at almost every level to 19 (M6:
 -- titles, cards, kill effects, charms), then every fifth level from 20.
@@ -73,6 +76,8 @@ export type Goal = {
 	read headshots: number?,
 	read wins: number?,
 	read accurateMatches: number?,
+	read matches: number?,
+	read cities: number?, -- different cities stamped in the passport
 }
 
 export type Challenge = {
@@ -99,6 +104,7 @@ Rewards.CAMO = table.freeze({
 -- Career challenges over the whole profile; each gives an outfit, or (M6) a
 -- calling card or title. Listed in the order the screens suggest them.
 Rewards.CAREER = table.freeze({
+	{ item = "FirstTour", kind = "Skin", goal = { matches = 2 }, label = "2 finished matches" },
 	{ item = "Field", goal = { kills = 100 }, label = "100 kills" },
 	{ item = "MarksmanKit", goal = { headshots = 50 }, label = "50 headshots" },
 	{ item = "Veteran", goal = { wins = 10 }, label = "10 wins" },
@@ -110,6 +116,12 @@ Rewards.CAREER = table.freeze({
 	{ item = "Headhunter", kind = "Card", goal = { headshots = 100 }, label = "100 headshots" },
 	{ item = "Centurion", kind = "Card", goal = { kills = 250 }, label = "250 kills" },
 	{ item = "Victor", kind = "Card", goal = { wins = 25 }, label = "25 wins" },
+	{
+		item = "GrandTour",
+		kind = "Skin",
+		goal = { cities = #Passport.CITIES },
+		label = `a win in all {#Passport.CITIES} cities`,
+	},
 	{ item = "Headhunter", kind = "Title", goal = { headshots = 150 }, label = "150 headshots" },
 	{
 		item = "SharpEye",
@@ -120,6 +132,14 @@ Rewards.CAREER = table.freeze({
 	{ item = "Victor", kind = "Title", goal = { wins = 50 }, label = "50 wins" },
 	{ item = "Unstoppable", kind = "Title", goal = { kills = 500 }, label = "500 kills" },
 }) :: { Challenge }
+
+-- The thank-you skin above: the client shows a card when it is earned. It is for
+-- playing, never for a rating or a review.
+Rewards.THANKS_SKIN = "FirstTour"
+Rewards.THANKS_KEY = Catalog.key("Skin", Rewards.THANKS_SKIN)
+
+-- The skin for a stamp from every city, announced by name on the results.
+Rewards.PASSPORT_KEY = Catalog.key("Skin", "GrandTour")
 
 -- A match counts as accurate with this many shots and this share on target.
 Rewards.ACCURATE_MIN_SHOTS = 50

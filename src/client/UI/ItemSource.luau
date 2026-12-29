@@ -20,6 +20,9 @@ function ItemSource.describe(item: Catalog.Item): string
 			return challenge.label
 		end
 	end
+	if item.source == "Shop" and item.price then
+		return `{item.price} Merits`
+	end
 	return if item.source == "Crate" then "Supply crates" else "Locked"
 end
 

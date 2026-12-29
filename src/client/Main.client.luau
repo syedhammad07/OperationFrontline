@@ -21,6 +21,7 @@ local DamageArrows = require(Client.UI.DamageArrows)
 local Doors = require(Client.Effects.Doors)
 local Reach = require(Client.Effects.Reach)
 local Glass = require(Client.Effects.Glass)
+local GunModel = require(Client.Weapons.GunModel)
 local HomeScreen = require(Client.UI.HomeScreen)
 local Hud = require(Client.UI.Hud)
 local KillEffects = require(Client.Effects.KillEffects)
@@ -42,9 +43,11 @@ local Projectiles = require(Client.Weapons.Projectiles)
 local ReplayLog = require(Client.Replay.ReplayLog)
 local Results = require(Client.UI.Results)
 local Scoreboard = require(Client.UI.Scoreboard)
+local ScopeOverlay = require(Client.UI.ScopeOverlay)
 local Settings = require(game:GetService("ReplicatedStorage").Shared.Settings.Settings)
 local SettingsClient = require(Client.Settings.SettingsClient)
 local TeamTags = require(Client.Effects.TeamTags)
+local ThankYou = require(Client.UI.ThankYou)
 local ThirdPerson = require(Client.Camera.ThirdPerson)
 local PromptHud = require(Client.UI.PromptHud)
 local Tips = require(Client.UI.Tips)
@@ -76,6 +79,14 @@ ProfileClient.onChanged(function(profile)
 		if skin then
 			byWeapon[weaponId] = skin
 		end
+	end
+	-- The sight colour first: painting the skins also paints the sights.
+	local sight = Catalog.get("Sight", profile.equipped.sight) or Catalog.get("Sight", Catalog.DEFAULT_SIGHT)
+	if sight then
+		local rgb = sight.colors.main
+		local color = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+		GunModel.setReticle(color)
+		ScopeOverlay.setColor(color)
 	end
 	ViewModel.setSkins(byWeapon)
 	-- The equipped gun charm (M6) hangs on every gun.
@@ -117,6 +128,7 @@ XpPops.start()
 Killcam.start()
 MusicPlayer.start()
 HomeScreen.start()
+ThankYou.start()
 TouchControls.start()
 PromptHud.start()
 Tips.start()
