@@ -71,6 +71,8 @@ local HOW_TO_PLAY = table.concat({
 	"<b>Fight</b>",
 	"Left mouse fire, Right mouse aim, R reload, V fire mode",
 	"1 / 2 or mouse wheel switch weapon",
+	"E pick up a knife, stick or bottle, F swap it with your gun, G drop it",
+	"Right mouse throw what you picked up (Settings > Display turns this off)",
 	"",
 	"<b>Menus</b>",
 	"B loadout (guns, attachments, skins), Tab scoreboard, M this menu",
@@ -551,8 +553,17 @@ local function buildPages()
 	SoldierPanel.build(pageFrame("Soldier"))
 	PassportPanel.build(pageFrame("Passport"))
 	StatsPanel.build(pageFrame("Stats"))
-	local howTo = pageFrame("HowTo")
-	local text = UiKit.text(howTo, "Text", UDim2.fromScale(1, 1), UDim2.new(), 16, Enum.TextXAlignment.Left)
+	local howTo = Instance.new("ScrollingFrame")
+	howTo.Name = "Rows"
+	howTo.BackgroundTransparency = 1
+	howTo.BorderSizePixel = 0
+	howTo.Size = UDim2.fromScale(1, 1)
+	howTo.ScrollBarThickness = 6
+	howTo.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	howTo.CanvasSize = UDim2.new()
+	howTo.Parent = pageFrame("HowTo")
+	local text = UiKit.text(howTo, "Text", UDim2.new(1, -14, 0, 0), UDim2.new(), 16, Enum.TextXAlignment.Left)
+	text.AutomaticSize = Enum.AutomaticSize.Y
 	text.TextYAlignment = Enum.TextYAlignment.Top
 	text.TextWrapped = true
 	text.Text = HOW_TO_PLAY

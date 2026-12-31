@@ -43,6 +43,14 @@ T.describe("Settings", function()
 		T.equal(Settings.clean({ view = "Overhead" }).view, "First")
 	end)
 
+	T.it("throws picked-up items unless told not to", function()
+		local defaults = Settings.default()
+		T.equal(defaults.throwItems, true)
+		T.equal(Settings.display(defaults, "throwItems"), "On")
+		T.equal(Settings.step(defaults, "throwItems", 1).throwItems, false)
+		T.equal(Settings.clean({ throwItems = "yes" }).throwItems, true)
+	end)
+
 	T.it("draws a moving, dark-edged crosshair that turns red on enemies unless told not to", function()
 		local defaults = Settings.default()
 		for _, key in { "crosshairOutline", "crosshairMotion", "crosshairEnemy" } do

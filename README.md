@@ -49,7 +49,7 @@ A modern military multiplayer FPS for Roblox.
 - **Thank-you skin:** the second finished match gives the First Tour gun skin, with a card that asks for feedback. The skin never depends on a rating or a review.
 - **Level skips** (Robux) are built but hidden until their developer products exist (`src/shared/Progression/LevelSkips.luau`). A skipped level pays Merits where it would have given a crate, so no random item is ever sold.
 - **Daily missions:** three a day plus a first-win bonus, paid in Merits (`src/shared/Progression/Missions.luau`). Standing still earns nothing.
-- **Knife, stick and bottle:** they lie about every map. E picks one up, F swaps between it and your gun, G drops it; the bottle can also be thrown (aim). The server decides every hit (`src/server/Services/MeleeService.luau`).
+- **Knife, stick and bottle:** they lie about every map. E picks one up, F swaps between it and your gun, G drops it, and right mouse (LT, or THROW on a phone) throws it at an enemy: 60 damage for the knife, 45 for the bottle, 35 for the stick. The bottle breaks; the others fall where they hit and can be picked up again. Settings > Display > Throw picked-up items turns throwing off. The server decides every hit (`src/server/Services/MeleeService.luau`).
 - **Things that break:** windows, bottles, pots and small furniture, and wooden crates and wardrobes that are cover until they have taken enough damage. The Kill House's doors open and can be shot down.
 - **Phones and tablets** get on-screen buttons for everything (`src/client/UI/TouchControls.luau`).
 

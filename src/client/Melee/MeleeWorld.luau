@@ -1,7 +1,8 @@
 --!strict
 -- Knives, sticks and bottles in soldiers' hands as everyone sees them (and the
--- player's own in third person), the blows, and bottles in the air. The item
--- rides in the right hand; the gun is slung on the back meanwhile (WorldGuns).
+-- player's own in third person), the blows, and what flies through the air. The
+-- item rides in the right hand; the gun is slung on the back meanwhile
+-- (WorldGuns).
 -- The server says what happened (MeleeFx); this shows and sounds it.
 
 local Players = game:GetService("Players")
@@ -38,7 +39,7 @@ type Bearer = {
 	swings: number,
 	leaving: boolean, -- thrown or broken: only the end of the move is left
 }
-type Bottle = {
+type Thrown = {
 	parts: { MeleeModels.Built },
 	model: Model,
 	at: Vector3,
@@ -48,7 +49,7 @@ type Bottle = {
 }
 
 local bearers: { [Model]: Bearer } = {}
-local bottles: { Bottle } = {}
+local thrown: { Thrown } = {}
 
 local function dismiss(bearer: Bearer)
 	bearers[bearer.character] = nil
@@ -154,34 +155,34 @@ local function animate()
 end
 
 local function fly(dt: number)
-	for index = #bottles, 1, -1 do
-		local bottle = bottles[index]
-		bottle.age += dt
+	for index = #thrown, 1, -1 do
+		local flying = thrown[index]
+		flying.age += dt
 		local down = Vector3.new(0, -Melee.THROW_GRAVITY, 0)
-		local step = bottle.velocity * dt + down * (dt * dt / 2)
+		local step = flying.velocity * dt + down * (dt * dt / 2)
 		local params = RaycastParams.new()
-		params.FilterDescendantsInstances = { bottle.owner :: any, Effects.folder() }
-		if HitCast.cast(Workspace, bottle.at, step, params) or bottle.age > Melee.THROW_SECONDS then
-			bottle.model:Destroy() -- the server says where it broke
-			table.remove(bottles, index)
+		params.FilterDescendantsInstances = { flying.owner :: any, Effects.folder() }
+		if HitCast.cast(Workspace, flying.at, step, params) or flying.age > Melee.THROW_SECONDS then
+			flying.model:Destroy() -- the server says where it landed
+			table.remove(thrown, index)
 			continue
 		end
-		bottle.at += step
-		bottle.velocity += down * dt
-		local frame = CFrame.lookAlong(bottle.at, bottle.velocity.Unit)
-			* CFrame.Angles(-SPIN * bottle.age, 0, 0)
-		for _, built in bottle.parts do
+		flying.at += step
+		flying.velocity += down * dt
+		local frame = CFrame.lookAlong(flying.at, flying.velocity.Unit)
+			* CFrame.Angles(-SPIN * flying.age, 0, 0)
+		for _, built in flying.parts do
 			built.part.CFrame = frame * built.rest
 		end
 	end
 end
 
--- The server says it has broken, perhaps on someone this client saw it miss.
+-- The server says it has landed, perhaps on someone this client saw it miss.
 local function catch(character: Model?)
-	for index, bottle in bottles do
-		if bottle.owner == character then
-			bottle.model:Destroy()
-			table.remove(bottles, index)
+	for index, flying in thrown do
+		if flying.owner == character then
+			flying.model:Destroy()
+			table.remove(thrown, index)
 			return
 		end
 	end
@@ -198,7 +199,7 @@ local function throw(character: Model?, id: string, from: Vector3, velocity: Vec
 	end
 	model.Parent = Effects.folder()
 	table.insert(
-		bottles,
+		thrown,
 		{ parts = parts, model = model, at = from, velocity = velocity, age = 0, owner = character }
 	)
 end
@@ -254,11 +255,14 @@ local function onFx(kind: unknown, rawCharacter: unknown, id: unknown, first: un
 		if item.uses == 1 then
 			splash(first)
 		end
-	elseif kind == "Wall" or kind == "Shatter" then
-		AudioController.prop(`Wall{item.sound}`, first)
-		if kind == "Shatter" then
+	elseif kind == "Wall" or kind == "Land" then
+		if kind == "Land" then
 			catch(character)
+			if second == true then
+				return -- it struck a soldier: "Hit" has shown and sounded that
+			end
 		end
+		AudioController.prop(`Wall{item.sound}`, first)
 		if item.uses == 1 then
 			splash(first)
 		end

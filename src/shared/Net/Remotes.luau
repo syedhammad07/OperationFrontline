@@ -70,7 +70,7 @@ local Remotes = {}
 -- Melee:     client -> server (action: "Swing" | "Throw" | "Draw" | "Stow" | "Drop",
 --            direction: Vector3? for the first two) with the item carried. What a
 --            soldier carries is in the character's attributes (Combat/Melee.ATTRIBUTES).
--- MeleeFx:   server -> all clients (kind: "Swing" | "Hit" | "Wall" | "Throw" | "Shatter" |
+-- MeleeFx:   server -> all clients (kind: "Swing" | "Hit" | "Wall" | "Throw" | "Land" |
 --            "Grab", character: Model?, itemId: string, ...) for sights and sounds
 -- ShotRelay (unreliable, cosmetic only): server -> other clients
 --            (shooter: Player | Model (a bot), origin: Vector3, directions: { Vector3 }, weaponId: string,

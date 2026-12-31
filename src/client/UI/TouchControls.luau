@@ -19,6 +19,7 @@ local HomeScreen = require(script.Parent.HomeScreen)
 local Hud = require(script.Parent.Hud)
 local InputController = require(Client.Input.InputController)
 local Melee = require(ReplicatedStorage.Shared.Combat.Melee)
+local MeleeController = require(Client.Melee.MeleeController)
 local Scoreboard = require(script.Parent.Scoreboard)
 local ReplayLog = require(script.Parent.Parent.Replay.ReplayLog)
 local Lobby = require(script.Parent.Lobby)
@@ -234,6 +235,7 @@ function TouchControls.update()
 	local character = Players.LocalPlayer.Character
 	local carrying = character ~= nil and character:GetAttribute(Melee.ATTRIBUTES.ITEM) ~= nil
 	itemButton.Visible, dropButton.Visible = carrying, carrying
+	aimButton.Text = if MeleeController.canThrow() then "THROW" else "AIM"
 	aimButton.TextColor3 = if InputController.touchAiming() then UiKit.ACCENT else UiKit.TEXT
 	runButton.TextColor3 = if InputController.touchRunning() then UiKit.ACCENT else UiKit.TEXT
 end

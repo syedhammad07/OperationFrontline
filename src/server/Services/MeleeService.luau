@@ -38,11 +38,13 @@ type Held = {
 type Flying = {
 	owner: Target,
 	item: Melee.Item,
+	uses: number?,
 	position: Vector3,
 	velocity: Vector3,
 	endsAt: number,
 }
-export type DropListener = (item: Melee.Item, uses: number?, character: Model) -> ()
+-- `places` are where to lay it, the best first.
+export type DropListener = (item: Melee.Item, uses: number?, places: { CFrame }) -> ()
 
 local TIMING_SLACK = 0.12 -- seconds of latency jitter forgiven on every timer
 local REACH_SLACK = 1.2 -- studs forgiven, for people who are moving
@@ -50,7 +52,9 @@ local VIEW_DELAY = 0.15 -- how far behind the server a client sees others, beyon
 local MAX_REWIND = 0.5
 local CHEST = Vector3.new(0, 0.6, 0)
 local EYES = Vector3.new(0, 1.5, 0)
-local THROW_AHEAD = 1.2 -- studs in front of the eyes a bottle leaves from
+local THROW_AHEAD = 1.2 -- studs in front of the eyes a throw leaves from
+local LAND_BACK = 0.8 -- studs short of what it struck, so it falls clear of it
+local DROP_AHEAD = CFrame.new(0, 0, -1.5)
 
 local held: { [Player]: Held } = {}
 local flying: { Flying } = {}
@@ -190,6 +194,7 @@ local function release(player: Player, entry: Held, direction: Vector3)
 	if held[player] ~= entry or not attacker or attacker.humanoid.Health <= 0 then
 		return
 	end
+	local uses = entry.uses
 	clear(player)
 	local eyes = attacker.root.Position + EYES
 	local wall = Workspace:Raycast(eyes, direction * THROW_AHEAD, mapOnly())
@@ -198,6 +203,7 @@ local function release(player: Player, entry: Held, direction: Vector3)
 	table.insert(flying, {
 		owner = attacker,
 		item = entry.item,
+		uses = uses,
 		position = from,
 		velocity = velocity,
 		endsAt = now() + Melee.THROW_SECONDS,
@@ -205,22 +211,33 @@ local function release(player: Player, entry: Held, direction: Vector3)
 	tell("Throw", attacker.model, entry.item.id, from, velocity)
 end
 
-local function shatter(shot: Flying, at: Vector3)
-	tell("Shatter", shot.owner.model, shot.item.id, at)
+local function layDown(item: Melee.Item, uses: number?, places: { CFrame })
+	for _, listener in dropListeners do
+		task.spawn(listener, item, uses, places)
+	end
 end
 
--- A bottle in the air has met `victim`, or `part` of the map, at `at`.
+-- A thrown thing has met `victim`, or `part` of the map, at `at`. The bottle
+-- breaks; the rest falls there for anyone to pick up.
 local function land(shot: Flying, victim: Target?, part: Instance?, at: Vector3)
 	local player = shot.owner.player
+	local struck = false
 	if victim and player and DamageService.canDamage(shot.owner, victim) then
-		hurt(player, shot.owner, victim, shot.item.throwDamage or shot.item.damage, shot.item, at)
+		struck = true
+		hurt(player, shot.owner, victim, shot.item.throwDamage, shot.item, at)
 	elseif not victim and part then
 		BreakService.strike(part, shot.item.damage)
 	end
-	shatter(shot, at)
+	tell("Land", shot.owner.model, shot.item.id, at, struck)
+	local uses = Melee.landed(shot.uses)
+	if uses ~= 0 then
+		local way = shot.velocity.Unit
+		local turned = CFrame.Angles(0, math.atan2(-way.X, -way.Z), 0)
+		layDown(shot.item, uses, { CFrame.new(at - way * LAND_BACK) * turned })
+	end
 end
 
--- The first enemy a bottle brushes on this step, and how far along it.
+-- The first enemy a throw brushes on this step, and how far along it.
 local function brushed(shot: Flying, step: Vector3): (Target?, number)
 	local first: Target?, nearest = nil, math.huge
 	for _, target in TargetRegistry.all() do
@@ -274,9 +291,6 @@ local function begin(player: Player, entry: Held, action: string, direction: Vec
 	then
 		return
 	end
-	if action == "Throw" and not item.throwDamage then
-		return
-	end
 	entry.swungAt = t
 	DamageService.unprotect(entry.character) -- like firing (GDD)
 	MovementService.acted(player)
@@ -328,16 +342,18 @@ function MeleeService.give(player: Player, id: string, uses: number?): boolean
 	return true
 end
 
--- Lets go of what the player carries, for the listeners to lay on the ground.
+-- Lets go of what the player carries, to lie at their feet.
 function MeleeService.drop(player: Player)
 	local entry = held[player]
 	if not entry then
 		return
 	end
 	clear(player)
-	for _, listener in dropListeners do
-		task.spawn(listener, entry.item, entry.uses, entry.character)
-	end
+	local at = entry.character:GetPivot()
+	local ahead = at * DROP_AHEAD
+	-- Facing a crate or a wall, `ahead` is inside it, where nobody could reach.
+	local blocked = Workspace:Raycast(at.Position, ahead.Position - at.Position, mapOnly())
+	layDown(entry.item, entry.uses, if blocked then { at } else { ahead, at })
 end
 
 function MeleeService.onDropped(listener: DropListener)

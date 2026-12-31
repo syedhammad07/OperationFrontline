@@ -209,7 +209,7 @@ function InputController.touch(action: TouchAction, down: boolean)
 	end
 end
 
--- One tap of AIM throws a bottle; it does not leave the gun aimed after.
+-- One tap throws what is in hand; it does not leave the gun aimed after.
 function InputController.releaseAim()
 	touchAim = false
 end

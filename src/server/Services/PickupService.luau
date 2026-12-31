@@ -2,8 +2,8 @@
 -- Knives, sticks and bottles lying about the map, each with a prompt to pick
 -- it up. The server hands each to one player only: it is taken off the ground
 -- before anything else happens, so two people pressing at once cannot both get
--- it. Taken items come back to their place after a while; dropped ones lie
--- where they fell until someone takes them or they are cleared away.
+-- it. Taken items come back to their place after a while; dropped and thrown
+-- ones lie where they fell until someone takes them or they are cleared away.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -29,6 +29,9 @@ local DROPPED_SECONDS = 40
 local MAX_DROPPED = 12
 local MIX = { "CombatKnife", "WoodenStick", "GlassBottle", "WoodenStick", "GlassBottle" }
 local LOOK_UP, LOOK_DOWN = 3, 16
+-- For what fell: from where it is, or a throw at the ceiling lands upstairs,
+-- and as far down as the street under a rooftop.
+local FALL_UP, FALL_DOWN = 0.2, 120
 
 local EYES = Vector3.new(0, 1.5, 0) -- from the root, as MeleeService has it
 local HEADROOM = 0.3 -- kept between the prompt and a table top or low ceiling
@@ -49,8 +52,8 @@ local function mapOnly(): RaycastParams
 	return params
 end
 
-local function floorBelow(position: Vector3): RaycastResult?
-	return Workspace:Raycast(position + Vector3.new(0, LOOK_UP, 0), Vector3.new(0, -LOOK_DOWN, 0), mapOnly())
+local function floorBelow(position: Vector3, up: number, down: number): RaycastResult?
+	return Workspace:Raycast(position + Vector3.new(0, up, 0), Vector3.new(0, -down, 0), mapOnly())
 end
 
 local place: (string, number?, CFrame, boolean) -> Pickup?
@@ -137,7 +140,9 @@ end
 -- Lays an item on the floor under `at`, flat, turned the way `at` is.
 function place(id: string, uses: number?, at: CFrame, isHome: boolean): Pickup?
 	local item, parent = Melee.get(id), folder
-	local floor = floorBelow(at.Position)
+	local floor = if isHome
+		then floorBelow(at.Position, LOOK_UP, LOOK_DOWN)
+		else floorBelow(at.Position, FALL_UP, FALL_DOWN)
 	if not item or not parent or not floor then
 		return nil
 	end
@@ -214,12 +219,15 @@ local function refill()
 	end
 end
 
-local function onDropped(item: Melee.Item, uses: number?, character: Model)
+local function onDropped(item: Melee.Item, uses: number?, places: { CFrame })
 	if uses and uses <= 0 then
 		return
 	end
-	local at = character:GetPivot()
-	local pickup = place(item.id, uses, at * CFrame.new(0, 0, -1.5), false) or place(item.id, uses, at, false)
+	local found: Pickup? = nil
+	for _, at in places do
+		found = found or place(item.id, uses, at, false)
+	end
+	local pickup = found
 	if not pickup then
 		return -- over a drop: gone
 	end

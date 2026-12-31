@@ -51,6 +51,11 @@ local TIPS: { Tip } = {
 		touch = "Stand by a knife, stick or bottle and tap <b>Pick up</b>, <b>ITEM</b> swaps it with your gun",
 	},
 	{
+		keyboard = "<b>RIGHT MOUSE</b> throws what you picked up at an enemy",
+		gamepad = "<b>LT</b> throws what you picked up at an enemy",
+		touch = "Tap <b>THROW</b> to throw what you picked up at an enemy",
+	},
+	{
 		keyboard = "<b>B</b> change guns, <b>TAB</b> scores, <b>M</b> menu",
 		gamepad = "Hurt? Get behind something: health comes back after 5 seconds",
 		touch = "<b>LOADOUT</b>, top left, changes your guns",

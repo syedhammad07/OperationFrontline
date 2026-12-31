@@ -39,6 +39,7 @@ export type Settings = {
 	read homeShot: string,
 	read view: string,
 	read killcam: boolean,
+	read throwItems: boolean,
 }
 
 export type Category = "weapons" | "effects" | "music" | "interface"
@@ -99,6 +100,7 @@ Settings.ORDER = table.freeze({
 	"killSound",
 	"view",
 	"killcam",
+	"throwItems",
 	"theme",
 	"largeText",
 	"outlines",
@@ -130,7 +132,7 @@ Settings.PAGES = table.freeze({
 		"hitSound",
 		"killSound",
 	}),
-	Display = table.freeze({ "view", "killcam", "theme", "largeText", "outlines", "homeShot" }),
+	Display = table.freeze({ "view", "killcam", "throwItems", "theme", "largeText", "outlines", "homeShot" }),
 	Crosshair = table.freeze({
 		"crosshairStyle",
 		"crosshairColor",
@@ -172,6 +174,7 @@ Settings.SPEC = table.freeze({
 	largeText = { kind = "boolean", default = false },
 	view = { kind = "choice", default = "First", choices = Settings.VIEWS },
 	killcam = { kind = "boolean", default = true },
+	throwItems = { kind = "boolean", default = true },
 	homeShot = { kind = "choice", default = "Tour", choices = Settings.HOME_SHOTS },
 } :: { [string]: any })
 
@@ -204,6 +207,7 @@ Settings.LABELS = table.freeze({
 	homeShot = "Home background",
 	view = "View",
 	killcam = "Death replay",
+	throwItems = "Throw picked-up items",
 } :: { [string]: string })
 
 local function snap(field: any, value: number): number

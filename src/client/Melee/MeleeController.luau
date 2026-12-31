@@ -2,8 +2,9 @@
 -- The player's own knife, stick or bottle. The server owns what they carry
 -- (attributes on the character); this turns keys into swings, throws and
 -- drops, keeps the gun quiet while something else is in hand, and shows it at
--- once. F (or the gamepad's left D-pad) swaps between it and the gun, G (right
--- D-pad) drops it, and choosing a gun puts it away.
+-- once. F (or the gamepad's left D-pad) swaps between it and the gun, the aim
+-- button throws it (a setting turns that off), G (right D-pad) drops it, and
+-- choosing a gun puts it away.
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -24,6 +25,7 @@ local MeleeView = require(script.Parent.MeleeView)
 local MeleeWorld = require(script.Parent.MeleeWorld)
 local MovementController = require(Client.Movement.MovementController)
 local Remotes = require(ReplicatedStorage.Shared.Net.Remotes)
+local SettingsClient = require(Client.Settings.SettingsClient)
 local ThirdPerson = require(Client.Camera.ThirdPerson)
 
 local MeleeController = {}
@@ -72,6 +74,11 @@ local function busy(item: Melee.Item): boolean
 	return t < swungAt + item.cooldown or t < drawnAt + Melee.DRAW_SECONDS
 end
 
+-- Whether the aim button throws what is in hand.
+function MeleeController.canThrow(): boolean
+	return out and SettingsClient.get().throwItems
+end
+
 local function attack(item: Melee.Item, action: string)
 	local camera, character = Workspace.CurrentCamera, player.Character
 	if busy(item) or not camera or not character then
@@ -115,8 +122,10 @@ function MeleeController.update(frame: InputController.Frame): InputController.F
 	if not out then
 		return frame
 	end
-	if aimPressed and item.throwDamage then
-		InputController.releaseAim()
+	-- Also for a gun aimed by touch before the pickup, or the first tap would
+	-- only lower it.
+	InputController.releaseAim()
+	if aimPressed and MeleeController.canThrow() then
 		attack(item, "Throw")
 	elseif frame.firePressed or frame.fireHeld then
 		attack(item, "Swing")
@@ -139,14 +148,15 @@ function MeleeController.setPrompts(enabled: boolean)
 	end
 end
 
-local function hints(item: Melee.Item): string
+local function hints(): string
 	local preferred = UserInputService.PreferredInput
+	local throws = MeleeController.canThrow()
 	if preferred == Enum.PreferredInput.Touch then
-		return if item.throwDamage then "Tap AIM to throw" else "Tap ITEM for your gun"
+		return if throws then "Tap THROW to throw it" else "Tap ITEM for your gun"
 	elseif preferred == Enum.PreferredInput.Gamepad then
-		return if item.throwDamage then "LT throw, D-pad left for your gun" else "D-pad left for your gun"
+		return if throws then "LT throw, D-pad left for your gun" else "D-pad left for your gun"
 	end
-	return if item.throwDamage then "Right mouse throw, G drop" else "F gun, G drop"
+	return if throws then "Right mouse throw, F gun, G drop" else "F gun, G drop"
 end
 
 -- What the ammunition corner says while the item is in hand; nil for the gun.
@@ -155,7 +165,7 @@ function MeleeController.hud(): Hud.Held?
 	if not item or not out then
 		return nil
 	end
-	return { name = item.displayName, uses = uses, hint = hints(item) }
+	return { name = item.displayName, uses = uses, hint = hints() }
 end
 
 local function render(dt: number)

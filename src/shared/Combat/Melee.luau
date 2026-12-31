@@ -21,7 +21,7 @@ export type Item = {
 	read windup: number, -- seconds from the swing to the blow
 	read cooldown: number, -- seconds from one swing to the next
 	read uses: number?, -- blows it survives; nil for ever
-	read throwDamage: number?, -- can be thrown
+	read throwDamage: number,
 }
 
 Melee.ITEMS = table.freeze({
@@ -36,6 +36,7 @@ Melee.ITEMS = table.freeze({
 		halfAngle = 45,
 		windup = 0.14,
 		cooldown = 0.62,
+		throwDamage = 60,
 	}),
 	WoodenStick = table.freeze({
 		id = "WoodenStick",
@@ -49,6 +50,7 @@ Melee.ITEMS = table.freeze({
 		windup = 0.24,
 		cooldown = 0.85,
 		uses = 10,
+		throwDamage = 35,
 	}),
 	GlassBottle = table.freeze({
 		id = "GlassBottle",
@@ -80,7 +82,7 @@ Melee.THROW_GRAVITY = 60
 Melee.THROW_SECONDS = 3 -- then it is gone, wherever it is
 local BEHIND_DOT = 0.5 -- the attacker within 60 degrees of straight behind
 local TOUCHING = 1.5 -- studs: this close, the angle says nothing
-local BODY_RADIUS, BODY_HALF_HEIGHT = 1.1, 2.7 -- of a soldier, for a thrown bottle
+local BODY_RADIUS, BODY_HALF_HEIGHT = 1.1, 2.7 -- of a soldier, for a thing in the air
 local MAX_HEIGHT = 6 -- studs of height between attacker and target
 
 function Melee.get(id: unknown): Item?
@@ -140,8 +142,8 @@ function Melee.isBehind(from: Vector3, target: Vector3, facing: Vector3): boolea
 	return distance > 1e-3 and cosine >= BEHIND_DOT
 end
 
--- How far along the step from `from` to `to` (0..1) a thrown bottle meets a
--- soldier standing at `target`; nil if it passes them. A bottle is wider than
+-- How far along the step from `from` to `to` (0..1) a thrown thing meets a
+-- soldier standing at `target`; nil if it passes them. It is wider than
 -- a ray, which would slip between a pair of legs.
 function Melee.meets(from: Vector3, to: Vector3, target: Vector3): number?
 	local x, z = to.X - from.X, to.Z - from.Z
@@ -154,6 +156,12 @@ function Melee.meets(from: Vector3, to: Vector3, target: Vector3): number?
 		return nil
 	end
 	return along
+end
+
+-- The uses left once a thrown thing has come down: a throw costs one, like a
+-- blow. 0 means it broke; nil, that it never wears out.
+function Melee.landed(uses: number?): number?
+	return if uses then math.max(uses - 1, 0) else nil
 end
 
 function Melee.damage(item: Item, behind: boolean): number

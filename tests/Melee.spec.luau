@@ -17,7 +17,7 @@ T.describe("Melee balance", function()
 	T.it("never kills from the front in one blow", function()
 		for _, item in Melee.ITEMS do
 			T.equal(item.damage < Damage.PLAYER_HEALTH, true)
-			T.equal((item.throwDamage or 0) < Damage.PLAYER_HEALTH, true)
+			T.equal(item.throwDamage < Damage.PLAYER_HEALTH, true)
 		end
 	end)
 
@@ -106,6 +106,22 @@ T.describe("Melee reach", function()
 end)
 
 T.describe("Melee throw", function()
+	T.it("lets everything be thrown, and never kills a fresh soldier with one", function()
+		for _, item in Melee.ITEMS do
+			T.equal(item.throwDamage > 0, true)
+			T.equal(math.ceil(Damage.PLAYER_HEALTH / item.throwDamage) >= 2, true)
+		end
+		T.equal(knife.throwDamage > bottle.throwDamage and bottle.throwDamage > stick.throwDamage, true)
+	end)
+
+	T.it("breaks the bottle, wears the stick and leaves the knife as it was", function()
+		T.equal(Melee.landed(bottle.uses), 0)
+		T.equal(Melee.landed(stick.uses), (stick.uses :: number) - 1)
+		T.equal(Melee.landed(1), 0)
+		T.equal(Melee.landed(0), 0)
+		T.equal(Melee.landed(knife.uses), nil)
+	end)
+
 	T.it("hits a standing soldier 25 studs away when aimed straight at them", function()
 		local seconds = 25 / Melee.THROW_SPEED
 		T.equal(Melee.THROW_GRAVITY * seconds * seconds / 2 < 3, true)
@@ -161,6 +177,7 @@ T.describe("Melee motion", function()
 		for id, item in Melee.ITEMS do
 			local pose = MeleeMotion.pose(MeleeMotion.moveFor(id, 1), item.windup / item.cooldown)
 			T.equal(pose.z < -0.3, true)
+			T.equal(MeleeMotion.pose("Throw", item.windup / item.cooldown).z < -0.3, true)
 		end
 	end)
 
